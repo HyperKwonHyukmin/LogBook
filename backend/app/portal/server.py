@@ -490,7 +490,7 @@ class Handler(BaseHTTPRequestHandler):
         url = self.config.get().members.get("register_url", "")
         state = register_member(url, employee_id, values) if url else "down"
         if state == "ok":
-            return self._page(HTTPStatus.OK, views.message("가입 신청 완료", "관리자가 승인하면 사용자 게시판, Download, WorkBench 를 쓸 수 있습니다.", font=font, ok=True), True)
+            return self._page(HTTPStatus.OK, views.message("가입 신청 완료", "관리자가 승인하면 사용자 게시판, 다운로드, WorkBench 를 쓸 수 있습니다.", font=font, ok=True), True)
         if state == "exists":
             return self._page(HTTPStatus.OK, views.message("승인 대기", "이미 가입 신청한 사번입니다. 관리자 승인을 기다려 주세요.", font=font), True)
         return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.join_form(employee_id, font, "WorkBench 서버에 가입 신청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.", values), True)
@@ -524,7 +524,7 @@ class Handler(BaseHTTPRequestHandler):
             fh = open(item["path"], "rb")
         except OSError as exc:
             print(f"WARNING: Download 파일을 열지 못했습니다({item['id']}: {type(exc).__name__})", flush=True)
-            return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("Download", "파일을 찾지 못했습니다. 관리자에게 알려 주세요.", user, self.page.font), send_body)
+            return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("다운로드", "파일을 찾지 못했습니다. 관리자에게 알려 주세요.", user, self.page.font), send_body)
         with fh:
             if send_body:
                 self._count(go="download")
@@ -709,30 +709,31 @@ def parse_materials(raw) -> list[dict]:
     return out
 
 
-def render_materials(items: list[dict], docs_dir: Path = DOCS_DIR) -> str:
+MATERIAL_PROGRAMS = ("WorkBench", "LogBook")    # 프로그램 행에 붙는 자료. 그 밖의 program 은 Hi-TESS 전체 자료로 모은다
+
+
+def render_materials(items: list[dict], docs_dir: Path = DOCS_DIR, program: str = "Hi-TESS") -> str:
+    """관련 자료 링크 목록(2026-12-01, 따로 두던 표 대신 각 프로그램 안내 안에 붙인다).
+    program 이 WorkBench, LogBook 이면 그 프로그램 자료만, 그 밖이면 나머지 전부. 파일이 없는 줄은 숨긴다."""
     import html as _html
 
     esc = _html.escape
     rows = []
     for item in items:
-        if not (docs_dir / item["file"]).is_file():
+        mine = item["program"] == program if program in MATERIAL_PROGRAMS else item["program"] not in MATERIAL_PROGRAMS
+        if not mine or not (docs_dir / item["file"]).is_file():
             continue
         size = (docs_dir / item["file"]).stat().st_size
         size_text = f"{size / 1048576:.1f} MB" if size >= 1048576 else f"{max(1, round(size / 1024))} KB"
-        note = f'<span class="mat-note">{esc(item["note"])}</span>' if item["note"] else ""
+        meta = ", ".join(x for x in (DOC_KIND_LABEL[item["kind"]], size_text, item["date"]) if x)
+        tip = f' title="{esc(item["note"])}"' if item["note"] else ""
         href = f"/docs/{item['file']}"
         rows.append(
-            f'<tr><th scope="row">{esc(item["program"])}</th>'
-            f'<td><b>{esc(item["title"])}</b>{note}</td>'
-            f'<td class="mat-kind">{DOC_KIND_LABEL[item["kind"]]}<span>{size_text}</span></td>'
-            f'<td class="mat-date">{esc(item["date"])}</td>'
-            f'<td class="mat-act"><a class="mat-open" href="{href}" target="_blank" rel="noopener" data-viewer="{item["kind"]}" '
-            f'data-title="{esc(item["title"])}">보기</a><a class="mat-raw" href="{href}" target="_blank" rel="noopener">새 창</a></td></tr>')
+            f'<li><a class="doc" href="{href}" target="_blank" rel="noopener" data-viewer="{item["kind"]}" '
+            f'data-title="{esc(item["title"])}"{tip}>{esc(item["title"])}</a><span>{esc(meta)}</span></li>')
     if not rows:
         return ""
-    return ('<div class="mat"><h3 id="materials-title">관련 자료</h3><div class="mat-wrap"><table aria-labelledby="materials-title">'
-            '<thead><tr><th scope="col">프로그램</th><th scope="col">자료</th><th scope="col">형식</th><th scope="col">날짜</th>'
-            '<th scope="col"><span class="sr">열기</span></th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></div></div>")
+    return '<div class="docs"><p>관련 자료</p><ul>' + "".join(rows) + "</ul></div>"
 
 
 class StatusCache:
@@ -779,8 +780,10 @@ STATUS_LABEL = {"ok": "정상", "maint": "점검 중", "down": "응답 없음"}
 def render_status(state: str | None, name: str) -> str:
     if state not in STATUS_LABEL:
         return ""
+    # 점검 중이거나 응답이 없으면 받기, 열기 단추 바로 옆에서 물어볼 곳을 알린다(2026-12-01)
+    help_link = '<a class="svc-help" href="#board">문의처</a>' if state != "ok" else ""
     return (f'<span class="svc {state}" title="{name} 서버 상태(1분마다 확인)"><i aria-hidden="true"></i>'
-            f'<span class="sr">{name} 서버 </span>{STATUS_LABEL[state]}</span>')
+            f'<span class="sr">{name} 서버 </span>{STATUS_LABEL[state]}</span>{help_link}')
 
 
 def parse_news(data) -> dict:
@@ -904,7 +907,8 @@ class Page:
         import html as _html
 
         version = self.versions.get(config.version_url)
-        line = f'최신 버전 <code>v{_html.escape(version)}</code>' if version else ""
+        line = (f'최신 버전 <code>v{_html.escape(version)}</code><a class="chg" href="#updates">바뀐 점</a>'
+                if version else "")
         news = render_updates(self.updates.get(config.updates_url))
         state = self.status.get()
         values = {
@@ -913,7 +917,8 @@ class Page:
             "{{WB_STATUS}}": render_status(state.get("workbench"), "WorkBench"),
             "{{LB_STATUS}}": render_status(state.get("logbook"), "LogBook"),
             "{{CONTACT}}": render_contact(config.contact),
-            "{{MATERIALS}}": render_materials(config.materials, self.docs_dir),
+            **{f"{{{{MATERIALS:{name}}}}}": render_materials(config.materials, self.docs_dir, name)
+               for name in (*MATERIAL_PROGRAMS, "Hi-TESS")},
             "{{DOWNLOADS}}": render_downloads(config.downloads, version),
         }
         text = self._template
@@ -948,7 +953,7 @@ STATS_FILE = REPO_ROOT / "backend" / "logs" / "portal" / "stats.json"   # git �
 STATS_KEEP_DAYS = 400
 STATS_SAVE_SEC = 30.0
 # 세는 문. 이름은 portal.json redirects 의 이름과 같다(화면의 열 이름은 STATS_COLUMNS)
-STATS_COLUMNS = (("logbook", "LogBook"), ("download", "Download"), ("wbupdates", "업데이트 안내"),
+STATS_COLUMNS = (("logbook", "LogBook"), ("download", "다운로드"), ("wbupdates", "업데이트 안내"),
                  ("docs", "관련 자료"), ("board", "게시판"), ("lab", "연구실 전용"), ("council", "협의체"))
 
 
@@ -1047,9 +1052,9 @@ def render_downloads(items: list[dict], wb_version: str = "") -> str:
         version = wb_version and f"v{wb_version}" if item["version"] == "auto" else item["version"]
         meta = " ".join(x for x in (esc(version or ""), esc(item["size"])) if x)
         rows.append(f'<tr><th scope="row">{esc(item["title"])}</th><td><span class="dl-desc">{esc(item["desc"])}</span></td>'
-                    f'<td class="dl-meta">{meta}</td><td class="dl-act"><a class="dl-go" href="/download/{esc(item["id"])}">Download</a></td></tr>')
+                    f'<td class="dl-meta">{meta}</td><td class="dl-act"><a class="dl-go" href="/download/{esc(item["id"])}">다운로드</a></td></tr>')
     return ('<div class="dl-wrap"><table aria-labelledby="download-title"><thead><tr><th scope="col">프로그램</th><th scope="col">설명</th>'
-            '<th scope="col">버전</th><th scope="col"><span class="sr">받기</span></th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></div>")
+            '<th scope="col">버전</th><th scope="col"><span class="sr">다운로드</span></th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></div>")
 
 
 def fetch_identity(url: str, token: str, timeout: float = 3.0) -> tuple[str, dict | None]:
@@ -1192,7 +1197,7 @@ tfoot td,tfoot th{{font-weight:600;background:#F5F8FD;border-bottom:0}}
 <h1>Hi-TESS 접속 통계</h1>
 <p>hitess.hd.com 을 거쳐 간 횟수입니다(최근 {days}일). 누가 들어왔는지는 기록하지 않고, 서로 다른 PC 는 그날 하루 안에서만 가려 셉니다.
 '예전 주소'는 logbook.hd.com 으로 들어와 LogBook 으로 넘긴 횟수로, 0 에 가까워지면 예전 이름을 정리할 수 있습니다.
-LogBook 안의 활동과 WorkBench 내려받기 횟수는 각 프로그램의 통계에서 봅니다.</p>
+LogBook 안의 활동과 WorkBench 다운로드 횟수는 각 프로그램의 통계에서 봅니다.</p>
 <div class="wrap"><table><thead><tr><th scope="col">날짜</th>{head}</tr></thead><tbody>{body}</tbody>
 <tfoot><tr><th scope="row">합계</th>{total}</tr></tfoot></table></div>
 <p><a href="/">Hi-TESS 첫 화면으로</a></p>

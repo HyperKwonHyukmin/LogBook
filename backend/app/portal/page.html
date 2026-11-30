@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hi-TESS</title>
-<meta name="description" content="Hi-TESS: 구조 전문가의 해석을 현업이 직접 쓰는 플랫폼. WorkBench 내려받기와 LogBook 열기.">
+<meta name="description" content="Hi-TESS: 구조 전문가의 해석을 현업이 직접 쓰는 플랫폼. WorkBench 다운로드와 LogBook 열기.">
 <meta name="theme-color" content="#002554">
 <link rel="icon" href="/favicon.png" type="image/png">
 <link rel="modulepreload" href="/static/three-0.184.0/three.module.min.js">
@@ -49,6 +49,8 @@ h1,h2,h3,p{margin:0}
 .nav a{font-size:14px;font-weight:500;color:var(--on-navy-muted);text-decoration:none;padding:6px 0;transition:color .15s}
 .nav a:hover{color:var(--on-navy)}
 .nav a[aria-current]{color:var(--on-navy);box-shadow:inset 0 -2px 0 var(--mint)}   /* 지금 보고 있는 구역 */
+.nav .ext{display:inline-flex;align-items:center;gap:6px;margin-left:-4px;padding-left:24px;box-shadow:inset 1px 0 0 var(--navy-600)}   /* 다른 페이지로 가는 링크는 선으로 떼어 둔다 */
+.nav .ext svg{width:14px;height:14px}
 .quick{display:flex;gap:8px;transition:opacity .25s var(--ease),transform .25s var(--ease),visibility .25s}
 .bar.is-clear .quick{opacity:0;visibility:hidden;transform:translateY(-4px)}
 .quick a{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px;border-radius:6px;font-size:13.5px;font-weight:600;text-decoration:none}
@@ -91,7 +93,7 @@ h1,h2,h3,p{margin:0}
 .tag{position:absolute;z-index:3;left:0;top:0;will-change:transform;opacity:0;transition:opacity .35s var(--ease)}
 .hero.gl-on .tag{opacity:1} .hero.gl-on .tag.is-off{opacity:0;pointer-events:none}
 .tag span,.tag a{position:absolute;white-space:nowrap}
-.tag.st span{transform:translate(-50%,8px);font-family:var(--mono);font-size:11px;color:var(--on-navy-subtle);letter-spacing:.02em}
+.tag.st span{transform:translate(-50%,8px);font-family:var(--mono);font-size:12px;color:var(--on-navy-subtle);letter-spacing:.02em}
 .tag.zn a{left:0;bottom:26px;transform:translateX(-50%);display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:5px;
   background:var(--navy-950);box-shadow:inset 0 0 0 1px var(--navy-600);font-size:12.5px;font-weight:500;color:var(--on-navy-muted);text-decoration:none;
   transition:color .15s,box-shadow .15s,background-color .15s}
@@ -100,7 +102,7 @@ h1,h2,h3,p{margin:0}
 .tag.zn.below a{bottom:auto;top:26px} .tag.zn.below::after{bottom:auto;top:3px}
 .tag.zn a:hover,.tag.zn a:focus-visible{color:var(--navy-950);background:var(--mint);box-shadow:none}
 
-.legend{position:absolute;z-index:3;left:40px;top:63%;transform:translateY(-50%);display:grid;gap:6px;font-size:11.5px;color:var(--on-navy-subtle);pointer-events:none;
+.legend{position:absolute;z-index:3;left:40px;top:63%;transform:translateY(-50%);display:grid;gap:6px;font-size:12.5px;color:var(--on-navy-muted);pointer-events:none;
   opacity:0;transition:opacity .5s var(--ease)}
 .hero.gl-on .legend{opacity:1}
 .legend ol{list-style:none;margin:0;padding:0;display:grid;grid-template-rows:repeat(12,9px);width:10px;border-radius:2px;overflow:hidden}
@@ -128,19 +130,16 @@ h1,h2,h3,p{margin:0}
 .meta{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--on-navy-subtle)}
 .meta code{color:var(--on-navy-muted)}
 .meta:empty{display:none}
+.meta .chg{color:var(--on-navy-muted);font-size:13px}
+.meta .chg:hover{color:var(--on-navy)}
+.svc-help{color:var(--mint);font-size:13px}
 .svc{display:inline-flex;align-items:center;gap:7px;color:var(--on-navy-muted);font-weight:500}
 .svc i{width:8px;height:8px;border-radius:50%;background:var(--ok-on-navy)}
 .svc.maint i{background:#F7C94F} .svc.down i{background:#F8A59B} .svc.down{color:#F8A59B}
-.note{position:absolute;z-index:3;right:40px;top:calc(var(--bar) + 14px);font-size:11.5px;color:var(--on-navy-subtle);pointer-events:none;text-align:right;max-width:22em;line-height:1.5}
+.note{position:absolute;z-index:3;right:40px;top:calc(var(--bar) + 14px);font-size:12.5px;color:var(--on-navy-muted);pointer-events:none;text-align:right;max-width:22em;line-height:1.5}
 
 /* ── 본문 ──────────────────────────────────────── */
 section{position:relative}
-.about{padding:128px 0 112px;background:var(--n-0)}
-.about .wrap{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);gap:72px;align-items:end}
-.about h2{font-size:clamp(28px,3.2vw,44px);line-height:1.28;font-weight:600;letter-spacing:-.028em;text-wrap:balance;color:var(--n-900)}
-.about h2 span{color:var(--n-500)}
-.about p{font-size:16px;line-height:1.8;color:var(--n-600);max-width:34em}
-.about p + p{margin-top:14px}
 
 /* 구역 머리: 번호와 이름. 구역 배경은 흰색과 옅은 회청색을 번갈아, 주소 안내만 초록 */
 .eyebrow{display:flex;align-items:center;gap:12px;margin-bottom:14px;font-size:13.5px;font-weight:600;letter-spacing:.01em;color:var(--brand)}
@@ -148,10 +147,12 @@ section{position:relative}
   font-family:var(--mono);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .eyebrow.on-green{color:#fff}
 .eyebrow.on-green span{background:#fff;color:var(--green-deep)}
-.sec-head{margin-bottom:8px}
-.sec-head h2{font-size:clamp(26px,2.6vw,36px);line-height:1.28;font-weight:600;letter-spacing:-.026em;color:var(--n-900);text-wrap:balance}
+.sec-head{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);gap:72px;align-items:end;margin-bottom:8px}
+.sec-head h2{font-size:clamp(28px,3vw,42px);line-height:1.28;font-weight:600;letter-spacing:-.028em;color:var(--n-900);text-wrap:balance}
+.sec-head h2 span{color:var(--n-500)}
+.sec-head .sub{margin-top:16px;font-size:16px;line-height:1.8;color:var(--n-600);max-width:38em}
 .programs,.updates,.download,.boardintro{border-top:1px solid var(--n-200)}
-.programs{padding:104px 0 112px;background:var(--n-50)}
+.programs{padding:112px 0 112px;background:var(--n-0)}
 .programs .prog:first-of-type{margin-top:40px}
 .prog{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:72px;padding:64px 0;border-top:1px solid var(--n-200)}
 .prog:last-child{border-bottom:1px solid var(--n-200)}
@@ -171,25 +172,15 @@ section{position:relative}
 .list span{display:block;margin-top:2px;font-size:14px;line-height:1.6;color:var(--n-600)}
 .more{margin-top:18px;font-size:13.5px;color:var(--n-500)}
 
-/* ── 관련 자료 표와 보기 창 ────────────────────── */
-.mat{padding-top:56px}
-.mat h3{margin:0 0 18px;font-size:22px;font-weight:600;letter-spacing:-.02em;color:var(--n-900)}
-.mat-wrap{border:1px solid var(--n-200);border-radius:8px;overflow:hidden;background:var(--n-0)}
-.mat table{width:100%;border-collapse:collapse;font-size:14.5px}
-.mat thead th{padding:11px 18px;background:var(--n-50);border-bottom:1px solid var(--n-200);text-align:left;font-size:12.5px;font-weight:500;color:var(--n-600)}
-.mat td,.mat th[scope=row]{padding:16px 18px;border-bottom:1px solid var(--n-200);text-align:left;vertical-align:middle}
-.mat tbody tr:last-child td,.mat tbody tr:last-child th{border-bottom:0}
-.mat tbody tr:hover{background:var(--n-25)}
-.mat th[scope=row]{width:130px;font-weight:600;color:var(--brand);white-space:nowrap}
-.mat td b{display:block;font-weight:600;color:var(--n-900)}
-.mat td .mat-note{display:block;margin-top:2px;font-size:13.5px;color:var(--n-600)}
-.mat td.mat-kind{white-space:nowrap;color:var(--n-700)}
-.mat td.mat-kind span{display:block;font-family:var(--mono);font-size:12px;color:var(--n-500)}
-.mat td.mat-date{white-space:nowrap;font-family:var(--mono);font-size:13px;color:var(--n-600)}
-.mat td.mat-act{white-space:nowrap;text-align:right}
-.mat .mat-open{display:inline-flex;align-items:center;height:36px;padding:0 16px;border-radius:6px;background:var(--brand);color:#fff;font-size:14px;font-weight:600;text-decoration:none}
-.mat .mat-open:hover{background:var(--brand-hover)}
-.mat .mat-raw{margin-left:12px;font-size:13.5px;color:var(--n-600)}
+/* ── 관련 자료(각 프로그램 안내 안의 링크)와 보기 창 ── */
+.docs{margin-top:22px}
+.docs p{font-size:13px;font-weight:500;color:var(--n-500)}
+.docs ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px}
+.docs li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.docs a{display:inline-block;padding:4px 0;font-size:15px;font-weight:500;color:var(--brand)}
+.docs a:hover{color:var(--brand-hover)}
+.docs span{font-size:13px;color:var(--n-500)}
+.sec-head .docs{margin:0;padding:18px 20px;border:1px solid var(--n-200);border-radius:8px;background:var(--n-50)}
 .viewer{width:min(1280px,calc(100vw - 48px));height:calc(100vh - 48px);max-height:none;max-width:none;padding:0;border:0;border-radius:12px;overflow:hidden;
   background:var(--n-0);box-shadow:0 24px 64px -12px rgb(0 0 0 / .45)}
 .viewer::backdrop{background:rgb(0 18 40 / .62)}
@@ -219,9 +210,13 @@ section{position:relative}
 .dl-act{white-space:nowrap;text-align:right}
 .dl-go{display:inline-flex;align-items:center;height:38px;padding:0 18px;border-radius:6px;background:var(--brand);color:#fff;font-size:14.5px;font-weight:600;text-decoration:none}
 .dl-go:hover{background:var(--brand-hover)}
-.boardintro{padding:96px 0;background:var(--n-0)}
-.boardintro .wrap{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:24px 48px}
+.boardintro{padding:96px 0;background:var(--n-50)}
+.boardintro .wrap{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);gap:24px 56px;align-items:end}
 .boardintro .go{margin-top:0}
+.help{display:grid;justify-items:end;gap:14px}
+.help .contact{font-size:14.5px;line-height:1.6;color:var(--n-700);text-align:right}
+.help .contact a{color:var(--brand)}
+.help .contact code{color:var(--n-900)}
 
 /* ── WorkBench 업데이트 안내 ───────────────────── */
 .updates{padding:104px 0 112px;background:var(--n-0)}
@@ -250,23 +245,20 @@ section{position:relative}
 .news-none{margin-top:0;padding:20px 0;border-top:1px solid var(--n-200);border-bottom:1px solid var(--n-200);font-size:15px;color:var(--n-600)}
 
 /* ── 주소 안내: 헤리티지 그린 면 ───────────────── */
-.addr{padding:96px 0;background:var(--green);color:#fff}
+.addr{padding:56px 0;background:var(--green);color:#fff}
 .addr ::selection{background:#fff;color:var(--green-deep)}
 .addr :focus-visible{outline-color:#fff}
-.addr .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:72px;align-items:center}
-.addr h2{font-size:clamp(26px,2.8vw,40px);line-height:1.25;font-weight:600;letter-spacing:-.028em;text-wrap:balance}
-.addr .sub{margin-top:14px;font-size:16px;line-height:1.75;color:var(--on-green-muted);max-width:26em}
+.addr .wrap{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:56px;align-items:center}
+.addr .eyebrow{margin-bottom:10px}
+.addr h2{font-size:clamp(22px,2vw,28px);line-height:1.3;font-weight:600;letter-spacing:-.022em;text-wrap:balance}
+.addr .sub{margin-top:8px;font-size:14.5px;line-height:1.6;color:var(--on-green-muted)}
 .rows{margin:0;padding:0;list-style:none;border-top:1px solid rgb(255 255 255 / .28)}
-.rows li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px 16px;padding:18px 0;border-bottom:1px solid rgb(255 255 255 / .28)}
-.rows code{font-size:clamp(16px,1.5vw,20px);font-weight:500;letter-spacing:-.01em}
-.rows .to{grid-column:1;font-size:14px;color:var(--on-green-muted)}
-.rows .open{grid-row:1 / span 2;grid-column:3;display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-radius:7px;background:#fff;color:var(--green-deep);
-  font-size:14.5px;font-weight:600;text-decoration:none;transition:transform .2s var(--ease),background-color .15s}
-.rows .open:hover{transform:translateY(-1px);background:#F1FAF4}
-.rows .open svg{width:16px;height:16px}
-.rows .copy{grid-row:1 / span 2;grid-column:2;display:inline-flex;align-items:center;gap:7px;height:42px;padding:0 13px;border:0;border-radius:7px;background:transparent;color:#fff;
-  box-shadow:inset 0 0 0 1px rgb(255 255 255 / .5);font:inherit;font-size:14px;font-weight:500;cursor:pointer;transition:background-color .15s}
-.rows .copy:hover{background:rgb(255 255 255 / .12)}
+.rows li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:4px 20px;padding:10px 0;border-bottom:1px solid rgb(255 255 255 / .28)}
+.rows code{font-size:16px;font-weight:500;letter-spacing:-.01em}
+.rows .to{font-size:14px;color:var(--on-green-muted)}
+.rows .copy{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 12px;border:0;border-radius:7px;background:#fff;color:var(--green-deep);
+  font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;transition:background-color .15s}
+.rows .copy:hover{background:#F1FAF4}
 .rows .copy svg{width:15px;height:15px}
 
 footer{background:var(--navy-950);color:var(--on-navy-subtle);font-size:13.5px}
@@ -275,13 +267,18 @@ footer .who{display:flex;align-items:center;gap:12px;color:var(--on-navy-muted)}
 footer .who img{width:24px;height:24px}
 footer .who b{font-weight:600;color:var(--on-navy)}
 footer a{color:var(--on-navy-muted)}
+footer .contact{color:var(--on-navy-muted)}
+footer .contact code{color:var(--on-navy-muted)}
+footer .links{display:flex;gap:24px}
 footer a:hover{color:var(--on-navy)}
 
 /* ── 좁은 화면 ─────────────────────────────────── */
 @media (max-width:1080px){
   .wrap{padding:0 28px}
   .legend{left:28px} .note{right:28px}
-  .about .wrap,.addr .wrap,.updates .wrap{grid-template-columns:1fr;gap:36px;align-items:start}
+  .sec-head,.addr .wrap,.updates .wrap{grid-template-columns:1fr;gap:36px;align-items:start}
+  .rows li{grid-template-columns:minmax(0,1fr) auto} .rows .to{grid-row:2;grid-column:1} .rows .copy{grid-row:1 / span 2;grid-column:2}
+  .boardintro .wrap{grid-template-columns:1fr}
   .prog{grid-template-columns:1fr;gap:36px}
   .bench .wrap{gap:40px}
 }
@@ -300,7 +297,7 @@ footer a:hover{color:var(--on-navy)}
   .seam i{top:50%} .legend,.note,.tag.st,.view{display:none}
   .still{left:2%;right:2%;width:96%;bottom:12%}
   .btn{height:48px;flex:1 1 auto}
-  .about{padding:80px 0 72px} .programs{padding-bottom:80px} .prog{padding:48px 0}
+  .programs{padding:80px 0} .prog{padding:48px 0}
   .list{columns:1}
   .updates,.download{padding:72px 0 80px}
   .boardintro{padding:64px 0}
@@ -310,19 +307,12 @@ footer a:hover{color:var(--on-navy)}
   .dl-wrap tbody tr:last-child{border-bottom:0}
   .dl-wrap td,.dl-wrap th[scope=row]{width:auto;padding:2px 0;border:0}
   .dl-wrap td.dl-act{padding-top:10px;text-align:left}
-  .mat table,.mat tbody,.mat tr,.mat td,.mat th{display:block}
-  .mat thead{display:none}
-  .mat tr{padding:16px 18px;border-bottom:1px solid var(--n-200)}
-  .mat tbody tr:last-child{border-bottom:0}
-  .mat td,.mat th[scope=row]{padding:2px 0;border:0}
-  .mat td.mat-act{padding-top:10px;text-align:left}
   .news a{grid-template-columns:1fr;gap:4px}
-  .addr{padding:72px 0}
-  .rows li{grid-template-columns:minmax(0,1fr) auto}
-  .rows .copy{grid-column:2;grid-row:1 / span 2}
-  .rows .open{grid-column:1 / -1;grid-row:auto;justify-content:center}
+  .addr{padding:48px 0}
+  .help{justify-items:start} .help .contact{text-align:left}
 }
 @media (min-width:761px){.stage{position:absolute;inset:0}}
+@media (max-height:800px) and (min-width:761px){.legend{top:58%} .legend ol{grid-template-rows:repeat(12,7px)}}
 @media (max-height:760px) and (min-width:761px){.lede p{display:none} .lede{top:calc(var(--bar) + 20px)} .bench{padding-bottom:20px}}
 @media (max-height:640px) and (min-width:761px){.side p{display:none} .side h2{font-size:24px} .act{margin-top:12px} .btn{height:44px}}
 @media (prefers-reduced-motion:reduce){
@@ -337,14 +327,14 @@ footer a:hover{color:var(--on-navy)}
     <a class="logo" href="/" aria-label="Hi-TESS 첫 화면"><img src="/mark.png" alt="" width="30" height="30"><b>Hi-TESS</b></a>
     <nav class="nav" aria-label="이 페이지 안에서 이동">
       <a href="#programs">프로그램 안내</a>
+      <a href="#download">다운로드</a>
       <a href="#updates">업데이트 안내</a>
-      <a href="#download">Download</a>
-      <a href="#board">사용자 게시판</a>
-      <a href="/lab">연구실 전용</a>
+      <a href="#board">게시판과 문의</a>
       <a href="#addr">주소 안내</a>
+      <a class="ext" href="/lab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>연구실 전용</a>
     </nav>
     <div class="quick">
-      <a class="q1" href="/download/workbench"><svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>WorkBench 내려받기</a>
+      <a class="q1" href="/download/workbench"><svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>WorkBench 다운로드</a>
       <a class="q2" href="/logbook">LogBook 열기</a>
     </div>
   </div>
@@ -406,9 +396,9 @@ footer a:hover{color:var(--on-navy)}
     <div class="wrap">
       <div class="side a" data-side="a">
         <h2>Hi-TESS <b>WorkBench</b></h2>
-        <p>구조해석 프로그램을 한 화면에 모은 데스크톱 프로그램. 설치 없이 내려받아 바로 실행합니다.</p>
+        <p>구조해석 프로그램을 한 화면에 모은 데스크톱 프로그램. 설치 없이 다운로드해 바로 실행합니다.</p>
         <div class="act">
-          <a class="btn btn-inv" href="/download/workbench"><svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>WorkBench 내려받기</a>
+          <a class="btn btn-inv" href="/download/workbench"><svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>WorkBench 다운로드</a>
           <span class="meta">{{WB_STATUS}}{{WB_VERSION_LINE}}</span>
         </div>
       </div>
@@ -424,28 +414,23 @@ footer a:hover{color:var(--on-navy)}
   </div>
 </section>
 
-<section class="about" id="about">
-  <div class="wrap">
-    <h2>해석은 한 번으로 끝나지 않습니다. <span>다음 호선은 지난 호선의 모델과 판단에서 시작합니다.</span></h2>
-    <div>
-      <p>Hi-TESS 는 구조시스템연구실이 해석 방법을 프로그램으로 만들어, 현업이 직접 쓸 수 있게 한 플랫폼입니다. 해석을 하는 프로그램과 해석을 남기는 프로그램, 둘로 이루어져 있습니다.</p>
-      <p>WorkBench 에서 끝낸 해석은 LogBook 으로 넘어가 호선, 구역, 대상별로 쌓이고, 다음에 비슷한 일을 맡은 사람이 그 자료에서 출발합니다.</p>
-    </div>
-  </div>
-</section>
-
 <section class="programs" id="programs" aria-labelledby="programs-title">
   <div class="wrap">
     <div class="sec-head">
-      <p class="eyebrow"><span>01</span>프로그램 안내</p>
-      <h2 id="programs-title">WorkBench 로 해석하고, LogBook 에 남깁니다</h2>
+      <div>
+        <p class="eyebrow"><span>01</span>프로그램 안내</p>
+        <h2 id="programs-title">해석은 한 번으로 끝나지 않습니다. <span>다음 호선은 지난 호선의 모델과 판단에서 시작합니다.</span></h2>
+        <p class="sub">WorkBench 에서 끝낸 해석은 LogBook 으로 넘어가 호선, 구역, 대상별로 쌓이고, 다음에 비슷한 일을 맡은 사람이 그 자료에서 출발합니다.</p>
+      </div>
+      {{MATERIALS:Hi-TESS}}
     </div>
     <article class="prog">
       <div>
         <h3>Hi-TESS <b>WorkBench</b></h3>
         <p class="what">모델 만들기부터 Nastran 해석, 결과 확인까지 한 창에서 합니다. 따로 돌리던 평가 프로그램도 같은 화면에 모았습니다.</p>
-        <a class="go" href="/download/workbench"><svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>WorkBench 내려받기</a>
-        <p class="how">Windows 데스크톱 프로그램. 내려받은 파일을 그대로 실행합니다.</p>
+        <a class="go" href="/download/workbench"><svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>WorkBench 다운로드</a>
+        <p class="how">Windows 데스크톱 프로그램. 다운로드한 파일을 그대로 실행합니다.</p>
+        {{MATERIALS:WorkBench}}
       </div>
       <div>
         <ul class="list">
@@ -468,28 +453,42 @@ footer a:hover{color:var(--on-navy)}
         <a class="go" href="/logbook">LogBook 열기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
         <p class="how">사내 PC 의 브라우저에서 열립니다. 설치할 것이 없습니다.</p>
         <p class="how"><a href="/lbmanual">LogBook 사용 설명서</a></p>
+        {{MATERIALS:LogBook}}
       </div>
       <div>
         <ul class="list">
           <li><b>자료 검색</b><span>호선, 제목, 구역, 파일 이름으로 찾기</span></li>
           <li><b>문서 본문 검색</b><span>보고서 안에 적힌 문장으로 찾기</span></li>
           <li><b>비슷한 모델 찾기</b><span>지금 모델과 닮은 지난 모델 찾기</span></li>
-          <li><b>3D 미리보기</b><span>BDF 모델을 내려받지 않고 화면에서 확인</span></li>
+          <li><b>3D 미리보기</b><span>BDF 모델을 다운로드하지 않고 화면에서 확인</span></li>
           <li><b>선박 지도</b><span>배의 어느 구역에 자료가 쌓였는지 한눈에</span></li>
           <li><b>호선과 업무별 모음</b><span>호선 하나, 업무 하나의 자료를 한 화면에</span></li>
         </ul>
       </div>
     </article>
-    {{MATERIALS}}
+  </div>
+</section>
+
+<section class="download" id="download" aria-labelledby="download-title">
+  <div class="wrap">
+    <div class="dl-head">
+      <div>
+        <p class="eyebrow"><span>02</span>다운로드</p>
+        <h2 id="download-title">프로그램과 설정 파일 다운로드</h2>
+        <p class="sub">Hi-TESS 프로그램과 설정 파일입니다. WorkBench 회원만 받을 수 있고, 누르면 Windows 계정으로 회원인지 확인합니다.</p>
+      </div>
+      <p class="dl-join">아직 회원이 아니면 다운로드를 누를 때 가입 화면으로 안내합니다.</p>
+    </div>
+    {{DOWNLOADS}}
   </div>
 </section>
 
 <section class="updates" id="updates" aria-labelledby="updates-title">
   <div class="wrap">
     <div>
-      <p class="eyebrow"><span>02</span>업데이트 안내</p>
-      <h2 id="updates-title">WorkBench 업데이트 안내</h2>
-      <p class="what">WorkBench 에서 사용 방법이 바뀐 내용을 프로그램별로 정리한 안내입니다. 로그인 없이 브라우저에서 열립니다.</p>
+      <p class="eyebrow"><span>03</span>업데이트 안내</p>
+      <h2 id="updates-title">WorkBench 에서 바뀐 사용 방법</h2>
+      <p class="what">새 버전에서 사용 방법이 바뀐 내용을 프로그램별로 정리한 안내입니다. 로그인 없이 브라우저에서 열립니다.</p>
       <a class="go" href="/wbupdates">업데이트 안내 모두 보기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       <p class="how">짧은 주소 <code>hitess.hd.com/wbupdates</code></p>
       {{WB_NEWS}}
@@ -500,28 +499,17 @@ footer a:hover{color:var(--on-navy)}
   </div>
 </section>
 
-<section class="download" id="download" aria-labelledby="download-title">
-  <div class="wrap">
-    <div class="dl-head">
-      <div>
-        <p class="eyebrow"><span>03</span>Download</p>
-        <h2 id="download-title">프로그램과 설정 파일 받기</h2>
-        <p class="sub">Hi-TESS 프로그램과 설정 파일입니다. WorkBench 회원만 받을 수 있고, 누르면 Windows 계정으로 회원인지 확인합니다.</p>
-      </div>
-      <p class="dl-join">아직 회원이 아니면 받기를 누를 때 가입 화면으로 안내합니다.</p>
-    </div>
-    {{DOWNLOADS}}
-  </div>
-</section>
-
 <section class="boardintro" id="board" aria-labelledby="board-title">
   <div class="wrap">
     <div>
-      <p class="eyebrow"><span>04</span>사용자 게시판</p>
+      <p class="eyebrow"><span>04</span>게시판과 문의</p>
       <h2 id="board-title">불편한 점과 바라는 기능을 남겨 주세요</h2>
       <p class="sub">WorkBench 와 LogBook 을 쓰며 겪은 오류, 바라는 기능을 적으면 담당자가 확인하고 상태와 답변을 적습니다. 회원만 쓸 수 있습니다.</p>
     </div>
-    <a class="go" href="/board">게시판 열기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+    <div class="help">
+      <a class="go" href="/board">게시판 열기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      {{CONTACT}}
+    </div>
   </div>
 </section>
 
@@ -530,26 +518,23 @@ footer a:hover{color:var(--on-navy)}
     <div>
       <p class="eyebrow on-green"><span>05</span>주소 안내</p>
       <h2 id="addr-title">주소는 하나만 기억하면 됩니다</h2>
-      <p class="sub">hitess.hd.com 뒤에 이름을 붙이면 해당 프로그램으로 바로 갑니다. 메일이나 메신저에 붙여 넣어 알려 주세요.</p>
+      <p class="sub">메일이나 메신저에 붙여 넣어 알려 주세요.</p>
     </div>
     <ul class="rows">
       <li>
         <code>hitess.hd.com/logbook</code>
-        <span class="to">LogBook 을 엽니다</span>
+        <span class="to">LogBook 열기</span>
         <button class="copy" type="button" data-copy="http://hitess.hd.com/logbook"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><span>주소 복사</span></button>
-        <a class="open" href="/logbook">열기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       </li>
       <li>
         <code>hitess.hd.com/wbdownload</code>
-        <span class="to">WorkBench 최신 파일을 내려받습니다</span>
+        <span class="to">WorkBench 다운로드</span>
         <button class="copy" type="button" data-copy="http://hitess.hd.com/wbdownload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><span>주소 복사</span></button>
-        <a class="open" href="/download/workbench">내려받기<svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></a>
       </li>
       <li>
         <code>hitess.hd.com/wbupdates</code>
-        <span class="to">WorkBench 업데이트 안내를 엽니다</span>
+        <span class="to">WorkBench 업데이트 안내</span>
         <button class="copy" type="button" data-copy="http://hitess.hd.com/wbupdates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><span>주소 복사</span></button>
-        <a class="open" href="/wbupdates">열기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       </li>
     </ul>
   </div>
@@ -568,7 +553,8 @@ footer a:hover{color:var(--on-navy)}
 <footer class="dark">
   <div class="wrap">
     <span class="who"><img src="/mark.png" alt="" width="24" height="24"><span><b>Hi-TESS</b> 구조시스템연구실 구조해석 플랫폼</span></span>
-    <span><a href="#top" data-top>맨 위로</a></span>
+    {{CONTACT}}
+    <span class="links"><a href="/lab">연구실 전용</a><a href="#top" data-top>맨 위로</a></span>
   </div>
 </footer>
 

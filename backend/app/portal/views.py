@@ -219,7 +219,7 @@ def shell(title: str, body: str, font: str = "", here: str = "", user: dict | No
 <title>{esc(title)} - Hi-TESS</title><link rel="icon" href="/favicon.png" type="image/png"><meta name="robots" content="noindex">
 <style>{font}{STYLE}</style></head><body>
 <header class="bar"><div class="in"><a class="home" href="/"><img src="/mark.png" alt="" width="26" height="26">Hi-TESS</a>
-<nav aria-label="Hi-TESS">{nav("/board", "사용자 게시판")}{nav("/lab", "연구실 전용")}{nav("/#download", "Download")}</nav>{me}</div></header>
+<nav aria-label="Hi-TESS">{nav("/board", "사용자 게시판")}{nav("/lab", "연구실 전용")}{nav("/#download", "다운로드")}</nav>{me}</div></header>
 <main{' class="narrow"' if narrow else ""}>{body}</main>{script}
 </body></html>"""
     return page.encode("utf-8")
@@ -387,7 +387,7 @@ def join_form(employee_id: str, font: str = "", error: str = "", values: dict | 
 
     err = f'<p class="err" role="alert">{esc(error)}</p>' if error else ""
     body = (f'<h1>회원 가입</h1><p class="lead">Hi-TESS 는 WorkBench 회원이 씁니다. 아직 가입하지 않은 사번이라 가입 신청을 받습니다. '
-            f'관리자가 승인하면 사용자 게시판, Download, WorkBench 를 모두 쓸 수 있습니다.</p>'
+            f'관리자가 승인하면 사용자 게시판, 다운로드, WorkBench 를 모두 쓸 수 있습니다.</p>'
             f'<form class="card" method="post" action="/join" data-once>{err}'
             f'<label class="field">사번<span class="hint">Windows 계정으로 확인한 사번입니다. 바꿀 수 없습니다.</span>'
             f'<input name="employee_id" value="{esc(employee_id)}" readonly></label>'

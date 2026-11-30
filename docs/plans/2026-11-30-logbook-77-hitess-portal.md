@@ -12,7 +12,7 @@
 | D1 | 80번은 LogBook 이 아니라 작은 안내 프로그램(`backend/app/portal/`, Server Manager 'Portal')이 받는다. LogBook 은 9095 만 연다. 넘기기만 하고 중계하지 않는다(접속 IP 와 Windows 자동 로그인 유지) |
 | D2 | 예전 이름 `logbook.hd.com` 으로 온 요청은 경로째 9095 로 넘긴다(`legacy_hosts`). 지우면 공유 주소와 `/sso` 가 404(그날 사고) |
 | D3 | 연구실 전용(`/lab`)은 구조시스템연구실만, 그 안의 협의체(`/lab/council`)는 관리자 등급(LV3)만 |
-| D4 | Download 는 **회원만**. 항목은 WorkBench, HiTESS BEAM, Server 주소 설정(ServerIP.txt). 이름은 '내려받기'가 아니라 'Download' |
+| D4 | Download 는 **회원만**. 항목은 WorkBench, HiTESS BEAM, Server 주소 설정(ServerIP.txt). 이름은 '내려받기'가 아니라 'Download'. 2026-12-01 화면 표기는 한글 '다운로드'로 통일(메뉴, 구역, 단추 모두. 주소 `/download`, `wbdownload` 는 그대로) |
 | D5 | 사용자 게시판은 **메인 페이지에** 둔다(WorkBench User Requests 대신). 쓰려면 로그인, 회원이 아니면 회원 가입으로 |
 | D6 | 본인 확인은 Windows 계정만. 사번만 로그인(비밀번호 없음)으로는 연구실 전용, Download, 게시판, 가입을 열지 않는다 |
 

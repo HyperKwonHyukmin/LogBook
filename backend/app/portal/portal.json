@@ -40,9 +40,9 @@
   },
   "contact": {
     "team": "구조시스템연구실",
-    "name": "",
-    "email": "",
-    "phone": ""
+    "name": "권혁민 책임연구원",
+    "email": "kwonhyukmin@hd.com",
+    "phone": "3-6465"
   },
   "lab": {
     "departments": [
@@ -82,7 +82,7 @@
     {
       "id": "workbench",
       "title": "Hi-TESS WorkBench",
-      "desc": "구조해석 프로그램을 한 화면에 모은 데스크톱 프로그램입니다. 받은 파일을 그대로 실행합니다.",
+      "desc": "구조해석 프로그램을 한 화면에 모은 데스크톱 프로그램입니다. 다운로드한 파일을 그대로 실행합니다.",
       "version": "auto",
       "kind": "redirect",
       "url": {
@@ -92,7 +92,7 @@
     },
     {
       "id": "beam",
-      "title": "HiTESS BEAM",
+      "title": "Hi-TESS BEAM",
       "desc": "1D Beam 구조해석을 위한 데스크톱 프로그램입니다. 압축을 풀어 실행합니다.",
       "version": "v1.1.0",
       "size": "131 MB",
@@ -103,7 +103,7 @@
     {
       "id": "serverip",
       "title": "Server 주소 설정 (ServerIP.txt)",
-      "desc": "외부 프로그램과 예전 프로그램이 Hi-TESS 서버 주소를 찾는 설정 파일입니다. 받은 파일을 C:\\temp 폴더에 넣어 주세요.",
+      "desc": "외부 프로그램과 예전 프로그램이 Hi-TESS 서버 주소를 찾는 설정 파일입니다. 다운로드한 파일을 C:\\temp 폴더에 넣어 주세요.",
       "kind": "text",
       "text": "http://10.14.42.145:9091",
       "filename": "ServerIP.txt"

@@ -166,7 +166,7 @@ def test_version_line(tmp_path, monkeypatch):
     monkeypatch.setattr(page.versions, "get", lambda url: "1.7.29<b>")
     assert b"<b>" not in page.render(cfg)                  # 값은 이스케이프
     monkeypatch.setattr(page.versions, "get", lambda url: "1.7.29")
-    assert page.render(cfg) == "[최신 버전 <code>v1.7.29</code>]".encode("utf-8")
+    assert page.render(cfg) == "[최신 버전 <code>v1.7.29</code><a class=\"chg\" href=\"#updates\">바뀐 점</a>]".encode("utf-8")
 
 
 def test_parse_updates_keeps_only_well_formed_entries():
@@ -332,6 +332,7 @@ def test_status_cache(monkeypatch):
     assert cache.get()["logbook"] == "down"
     html = portal.render_status("down", "LogBook")
     assert "응답 없음" in html and 'class="svc down"' in html and portal.render_status(None, "x") == ""
+    assert 'href="#board"' in html and 'href="#board"' not in portal.render_status("ok", "x")   # 점검이나 응답 없음이면 문의처로
 
 
 def test_parse_status_and_contact(tmp_path):
@@ -469,7 +470,7 @@ def test_materials_only_listed_files(tmp_path):
         {"program": "x", "title": "없는 파일", "file": "gone.pdf"},
         {"program": "x", "title": "나쁜 이름", "file": "../server.py"}, {"title": "", "file": "a.pdf"}]}), encoding="utf-8")
     page = tmp_path / "page.html"
-    page.write_text("[{{MATERIALS}}]", encoding="utf-8")
+    page.write_text("[{{MATERIALS:WorkBench}}|{{MATERIALS:LogBook}}|{{MATERIALS:Hi-TESS}}]", encoding="utf-8")
     stats = portal.Stats(tmp_path / "s.json", today=lambda: "2026-11-30")
     srv = portal.make_server(0, "127.0.0.1", portal.Config(cfg), page, tmp_path, tmp_path, stats=stats, docs_dir=docs)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -477,7 +478,8 @@ def test_materials_only_listed_files(tmp_path):
     try:
         status, _, body = _get(port, "/")
         text = body.decode("utf-8")
-        assert text.count('<tr><th scope="row">') == 2 and "&lt;소개&gt;" in text and "없는 파일" not in text   # 파일이 없는 줄은 숨긴다
+        assert text.count('<li><a class="doc"') == 2 and "&lt;소개&gt;" in text and "없는 파일" not in text   # 파일이 없는 줄은 숨긴다
+        assert text.startswith("[|") and text.index("deck.html") < text.index("talk.pdf")   # LogBook 자료는 LogBook 칸, 나머지는 Hi-TESS 칸
         status, headers, body = _get(port, "/docs/deck.html")
         assert status == 200 and body == b"<p>deck</p>" and "sandbox allow-scripts" in headers["Content-Security-Policy"]
         status, headers, body = _get(port, "/docs/talk.pdf")
@@ -687,14 +689,19 @@ def test_shipped_config_and_page():
     assert 'href="/wbupdates"' in html and 'href="#updates"' in html
     assert 'href="/lab"' in html and 'href="/council"' not in html and 'id="lab"' not in html
     assert 'id="flow"' not in html and "일의 흐름" not in html
-    for key in ("{{WB_STATUS}}", "{{LB_STATUS}}", "{{WB_NEWS}}", "{{MATERIALS}}"):
+    for key in ("{{WB_STATUS}}", "{{LB_STATUS}}", "{{WB_NEWS}}", "{{CONTACT}}", "{{MATERIALS:WorkBench}}", "{{MATERIALS:LogBook}}",
+                "{{MATERIALS:Hi-TESS}}"):
         assert key in html, key
     assert 'href="/lbmanual"' in html and 'id="start"' not in html and "시작하기" not in html
     # 관련 자료 3건: 목록의 파일이 docs 폴더에 실제로 있어야 표에 나온다
     assert [m["file"] for m in cfg.materials] == ["workbench-launch-briefing.html", "logbook-deck-v15.html",
                                                   "council-hitess-intro-v12.pdf"]
-    table = portal.render_materials(cfg.materials)
-    assert table.count("<tr><th scope=\"row\">") == 3 and 'data-viewer="pdf"' in table
+    docs = {name: portal.render_materials(cfg.materials, program=name) for name in ("WorkBench", "LogBook", "Hi-TESS")}
+    assert all(v.count('<li><a class="doc"') == 1 for v in docs.values()) and 'data-viewer="pdf"' in docs["Hi-TESS"]
+    # 구역 순서(2026-12-01 재배치): 프로그램 안내, Download, 업데이트 안내, 게시판과 문의, 주소 안내. 소개 구역(about)은 01 에 합쳤다
+    order = [html.index(f'id="{s}"') for s in ("programs", "download", "updates", "board", "addr")]
+    assert order == sorted(order) and 'id="about"' not in html
+    assert cfg.contact["email"] and cfg.contact["phone"]                  # 문의처는 게시판 구역과 footer 에 나온다
     rendered = portal.Page().render(cfg).decode("utf-8")
     assert "{{" not in rendered                                            # 채우지 못한 자리가 없다
     hero = (portal.STATIC_DIR / "hero.js").read_text(encoding="utf-8")
