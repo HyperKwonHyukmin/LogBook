@@ -90,6 +90,63 @@ def test_xlsx_full_content_beyond_old_caps(tmp_path, config):
     assert result["state"] == "partial"
 
 
+def test_xlsx_char_budget_stops_with_warning(tmp_path, config, monkeypatch):
+    # 2026-11-30 — 145 엑셀 하나가 1억 4천만 자가 된 일. 행·열이 아니라 파일당 글자로 끊고, 끊은 곳은 경고로 남긴다
+    from openpyxl import Workbook
+    from app.report_index import extractors
+    monkeypatch.setattr(extractors, "MAX_SHEET_CHARS", 400)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Loads"
+    for r in range(1, 51):
+        ws.cell(row=r, column=1, value=f"ROW_{r}_" + "x" * 20)
+    wb.create_sheet("Second")["A1"] = "SECOND_SHEET_TOKEN"
+    path = tmp_path / "big.xlsx"
+    wb.save(path)
+    result = extract_file(path, config)
+    text = "\n".join(c["text"] for c in result["chunks"])
+    assert "ROW_1_" in text and "ROW_50_" not in text and "SECOND_SHEET_TOKEN" not in text
+    assert sum(len(c["text"]) for c in result["chunks"]) <= 400
+    assert any("Loads: 글자 수 상한" in w and "행부터 색인하지 않음" in w for w in result["warnings"])
+    assert any("Second: 글자 수 상한" in w for w in result["warnings"])
+    assert result["state"] == "partial"
+
+
+def test_xlsx_header_is_short(tmp_path, config):
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = "H" * 2000
+    ws["A2"] = "BODY"
+    path = tmp_path / "head.xlsx"
+    wb.save(path)
+    row2 = next(c for c in extract_file(path, config)["chunks"] if c["locator"].endswith("row:2"))
+    assert row2["text"].split("\n")[1] == "Headers: A1=" + "H" * (300 - len("A1="))
+
+
+def test_ocr_limits_tesseract_threads(tmp_path, monkeypatch):
+    # 2026-11-30 — 145 에 Tesseract 를 들이면서: OCR 이 같은 서버의 API 에서 CPU 를 뺏지 않게 OpenMP 스레드 1개
+    import io
+    from PIL import Image
+    from app.report_index import extractors
+    from app.report_index.config import IndexConfig
+    seen = {}
+
+    def fake_run(args, **kw):
+        seen["env"] = kw.get("env")
+        return SimpleNamespace(stdout="OCR_TEXT".encode())
+    monkeypatch.setattr(extractors, "tesseract_executable", lambda: str(tmp_path / "tesseract.exe"))
+    monkeypatch.setattr(extractors.subprocess, "run", fake_run)
+    monkeypatch.delenv("OMP_THREAD_LIMIT", raising=False)
+    data = io.BytesIO()
+    Image.new("RGB", (8, 8), "white").save(data, format="PNG")
+    assert extractors._ocr(data.getvalue(), IndexConfig(ocr=True)) == "OCR_TEXT"
+    assert seen["env"]["OMP_THREAD_LIMIT"] == "1"
+    monkeypatch.setenv("OMP_THREAD_LIMIT", "4")   # 운영에서 따로 정하면 그 값
+    extractors._ocr(data.getvalue(), IndexConfig(ocr=True))
+    assert seen["env"]["OMP_THREAD_LIMIT"] == "4"
+
+
 def test_docx_tables_headers_and_body(tmp_path, config):
     from docx import Document
     document = Document()

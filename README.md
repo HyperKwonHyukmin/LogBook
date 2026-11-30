@@ -174,3 +174,8 @@ entry.json `assignees`(사람 정보 사본)가 재구축 원천이다.
   2026-10-20 부터 `app/main.py` 의 `_quiet_connection_reset` 가 이 한 종류만 걸러 [API] 로그에 남지 않는다(다른 예외는 그대로).
 - **`logbook_test` 는 개발 PC 전용**이다. 145 운영 서버에는 만들 필요가 없다(위 SQL 참고, `create_db.py` 도 145 에서는 실행하지 않는다). 테스트는 개발 PC 에서만 돌린다.
 - **145 는 Server Manager**(`Logbook_Server.bat`)가 API·Worker·보고서 색인 워커를 띄운다(41). 자동 시작은 로그온 때만이라, 145 를 재부팅하면 그 계정으로 한 번 로그온해야 한다. 작업 스케줄러 방식과 함께 쓰지 않는다 — `ops/README.md` 6절.
+- **보고서 그림 속 글자(OCR) = 145 에 Tesseract 설치 필요**(2026-11-30). 없으면 보고서 색인 워커가 그림과 글자 없는 쪽을 건너뛰고 경고만 남긴다("이미지 속 글자 미색인"). 2026-11-30 까지 145 에 없어서 색인 261건 중 238건이 이 경고였고, PDF 126건 중 46건은 한글이 30자도 안 나왔다(글자를 윤곽선이나 그림으로 넣은 문서).
+  - 설치 파일: UB Mannheim **5.3.3**(`tesseract-ocr-w64-setup-5.3.3.20231005.exe`, SHA256 `79AF1F91…ED674B21`, 서명 유효). 최신 5.4.0 은 서명 인증서가 서명 전에 만료돼 Windows 가 서명을 유효하지 않다고 본다 — 쓰지 않는다.
+  - 기본 위치 `C:\Program Files\Tesseract-OCR` 에 설치한다(PATH 등록은 필요 없다 — `report_index/extractors.py` 가 이 경로를 직접 찾는다). 한국어 데이터 `kor.traineddata`(tesseract-ocr/tessdata, 15,317,715 바이트, SHA256 `9520BFE9…DD20595B`)를 그 아래 `tessdata` 폴더에 넣는다. 영어 `eng.traineddata` 는 설치 파일에 들어 있다.
+  - 확인: `& 'C:\Program Files\Tesseract-OCR\tesseract.exe' --list-langs` 에 `eng`, `kor` 가 보이면 된다. 다시 시작할 것은 없다 — 색인 워커가 다음 주기(5분)에 추출 조건이 바뀐 것을 보고 모든 보고서를 다시 뽑는다(OCR 때문에 몇 시간 걸린다). Tesseract 는 스레드 1개로 돌린다(`OMP_THREAD_LIMIT`, API 가 CPU 를 뺏기지 않게).
+  - 문서 화면 본문 검색만 OCR 을 쓴다. 검색 화면의 자료 검색(올릴 때 본문 추출)은 OCR 을 하지 않는다.

@@ -9,9 +9,17 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-VERSION = "report-fulltext-v2"
+# v3(2026-11-30) — 엑셀 글자 상한·머리 줄 300자. 판이 바뀌면 캐시 위치가 달라져 모든 보고서를 다시 뽑는다
+VERSION = "report-fulltext-v3"
 SUPPORTED = {".pdf", ".docx", ".xlsx", ".xlsm", ".pptx", ".ppt"}
 NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+# 2026-11-30 — 엑셀 한 파일에서 색인하는 글자 상한(행 수·열 수는 자르지 않는다). 145 의 해석 결과 엑셀 하나가
+# 행마다 머리 줄을 붙여 1억 4천만 자(84,658조각, 색인 전체의 93%)가 됐다. 넘으면 그 행부터 빼고 경고로 남긴다('일부 추출').
+# 올릴 때 본문 추출(extract.base.MAX_TOTAL_CHARS)과 같은 값
+MAX_SHEET_CHARS = 2_000_000
+SHEET_HEADER_CHARS = 300
+# Tesseract 가 쓰는 OpenMP 스레드 수 — 1 이면 OCR 은 느려도 같은 서버의 API 가 CPU 를 뺏기지 않는다(환경 변수가 있으면 그 값)
+OCR_THREADS = "1"
 
 
 def _add(chunks, locator, text):
@@ -89,7 +97,8 @@ try {
         args = [executable, str(source), "stdout", "-l", config.ocr_languages]
         if tessdata and tessdata.is_dir():
             args.extend(["--tessdata-dir", str(tessdata)])
-        result = subprocess.run(args,
+        env = {**os.environ, "OMP_THREAD_LIMIT": os.environ.get("OMP_THREAD_LIMIT", OCR_THREADS)}
+        result = subprocess.run(args, env=env,
                                 capture_output=True, timeout=config.conversion_timeout, check=True)
         return result.stdout.decode("utf-8", errors="replace")
 
@@ -138,7 +147,12 @@ def extract_file(path, config, source_ext=None):
         try:
             formulas = load_workbook(formula_stream, read_only=True, data_only=False)
             values = load_workbook(value_stream, read_only=True, data_only=True)
+            used = 0          # 이 파일에서 담은 글자(조각 본문 기준)
+            stopped = False
             for sheet in formulas:
+                if stopped:
+                    warnings.append(f"{sheet.title}: 글자 수 상한({MAX_SHEET_CHARS:,}자)에 닿아 이 시트는 색인하지 않음")
+                    continue
                 sheet.reset_dimensions()
                 value_sheet = values[sheet.title]
                 value_sheet.reset_dimensions()
@@ -160,8 +174,14 @@ def extract_file(path, config, source_ext=None):
                         cells.append(f"{coordinate}={value}")
                     if cells:
                         if not header:
-                            header = " | ".join(cells)[:1000]
-                        _add(chunks, f"sheet:{sheet.title}:row:{row_no}", f"Sheet: {sheet.title}\nHeaders: {header}\n" + " | ".join(cells))
+                            header = " | ".join(cells)[:SHEET_HEADER_CHARS]
+                        text = f"Sheet: {sheet.title}\nHeaders: {header}\n" + " | ".join(cells)
+                        if used + len(text) > MAX_SHEET_CHARS:
+                            warnings.append(f"{sheet.title}: 글자 수 상한({MAX_SHEET_CHARS:,}자)에 닿아 {row_no}행부터 색인하지 않음")
+                            stopped = True
+                            break
+                        used += len(text)
+                        _add(chunks, f"sheet:{sheet.title}:row:{row_no}", text)
         finally:
             if formulas:
                 formulas.close()
