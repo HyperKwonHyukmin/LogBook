@@ -1,5 +1,5 @@
 {
-  "_설명": "Hi-TESS 안내 페이지(80번) 설정. redirects = 짧은 주소 이름과 넘길 곳(port 는 접속한 주소와 같은 이름에 포트만 바꿈, path 는 그 앞에 붙는 경로, url 은 다른 PC 주소). 고치면 다시 시작하지 않아도 넘기기에 바로 반영된다. hosts = 넘길 때 쓰는 이름(Host 머리가 이 목록에 없으면 첫째로). legacy_hosts = 예전 호스트 이름으로 온 요청을 경로째 넘길 곳(logbook.hd.com 의 즐겨찾기와 공유 주소가 계속 열리게). status = 서비스 상태 검사 주소(ready, health, maintenance), contact = 처음 쓰는 분께 안내의 문의처(team, name, email, phone, 빈 값이면 숨김).",
+  "_설명": "Hi-TESS 안내 페이지(80번) 설정. redirects = 짧은 주소 이름과 넘길 곳(port 는 접속한 주소와 같은 이름에 포트만 바꿈, path 는 그 앞에 붙는 경로, url 은 다른 PC 주소). 고치면 다시 시작하지 않아도 넘기기에 바로 반영된다. hosts = 넘길 때 쓰는 이름(Host 머리가 이 목록에 없으면 첫째로). legacy_hosts = 예전 호스트 이름으로 온 요청을 경로째 넘길 곳(logbook.hd.com 의 즐겨찾기와 공유 주소가 계속 열리게). status = 서비스 상태 검사 주소(ready, health, maintenance), contact = 처음 쓰는 분께 안내의 문의처(team, name, email, phone, 빈 값이면 숨김). lab = 연구실 전용(/lab): departments 소속만 열리고, 협의체(/lab/council)는 관리자 등급만. 본인 확인은 LogBook 의 Windows 계정 확인(/portal/login)과 whoami. materials = 프로그램 안내의 관련 자료 표(파일은 portal/docs/, 여기 적힌 것만 /docs/<file> 로 내준다). downloads = Download(회원만, kind redirect|file|text), members.register_url = 회원 가입 신청을 보낼 WorkBench 주소. /wbdownload 는 /download/workbench 로 넘어가 회원 확인을 거친다.",
   "hosts": [
     "hitess.hd.com",
     "10.14.42.145"
@@ -8,16 +8,9 @@
     "logbook": {
       "port": 9095
     },
-    "wbdownload": {
-      "port": 9091,
-      "path": "download"
-    },
     "wbupdates": {
       "port": 9091,
       "path": "updates"
-    },
-    "council": {
-      "url": "https://10.14.42.145:9091/council/"
     },
     "wbnews": {
       "port": 9091,
@@ -50,5 +43,73 @@
     "name": "",
     "email": "",
     "phone": ""
+  },
+  "lab": {
+    "departments": [
+      "구조시스템연구실"
+    ],
+    "whoami_url": "http://127.0.0.1:9095/api/portal/whoami",
+    "login": {
+      "port": 9095,
+      "path": "portal/login"
+    },
+    "council_url": "https://10.14.42.145:9091/council/"
+  },
+  "materials": [
+    {
+      "program": "WorkBench",
+      "title": "WorkBench 런칭 설명회 발표",
+      "note": "무엇을 하는 프로그램인지, 어떤 해석 앱이 들어 있는지",
+      "date": "2026-07",
+      "file": "workbench-launch-briefing.html"
+    },
+    {
+      "program": "LogBook",
+      "title": "LogBook 소개 발표",
+      "note": "자료를 올리고 찾는 법, 화면 구성",
+      "date": "2026-11-18",
+      "file": "logbook-deck-v15.html"
+    },
+    {
+      "program": "Hi-TESS",
+      "title": "구조해석 자동화 협의체 발표: Hi-TESS 소개",
+      "note": "협의체에서 발표한 Hi-TESS 전체 소개",
+      "date": "2026-11-23",
+      "file": "council-hitess-intro-v12.pdf"
+    }
+  ],
+  "downloads": [
+    {
+      "id": "workbench",
+      "title": "Hi-TESS WorkBench",
+      "desc": "구조해석 프로그램을 한 화면에 모은 데스크톱 프로그램입니다. 받은 파일을 그대로 실행합니다.",
+      "version": "auto",
+      "kind": "redirect",
+      "url": {
+        "port": 9091,
+        "path": "download"
+      }
+    },
+    {
+      "id": "beam",
+      "title": "HiTESS BEAM",
+      "desc": "1D Beam 구조해석을 위한 데스크톱 프로그램입니다. 압축을 풀어 실행합니다.",
+      "version": "v1.1.0",
+      "size": "131 MB",
+      "kind": "file",
+      "path": "\\\\storage.hpc.hd.com\\a476854\\00_PROJECT\\AA_300_CF44\\[Hi-TESS]\\6_DownloadProgram\\HiTESSBEAM.zip",
+      "filename": "HiTESSBEAM.zip"
+    },
+    {
+      "id": "serverip",
+      "title": "Server 주소 설정 (ServerIP.txt)",
+      "desc": "외부 프로그램과 예전 프로그램이 Hi-TESS 서버 주소를 찾는 설정 파일입니다. 받은 파일을 C:\\temp 폴더에 넣어 주세요.",
+      "kind": "text",
+      "text": "http://10.14.42.145:9091",
+      "filename": "ServerIP.txt"
+    }
+  ],
+  "members": {
+    "register_url": "http://127.0.0.1:9091/api/register"
   }
 }

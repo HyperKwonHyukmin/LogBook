@@ -30,6 +30,7 @@ from .routers import inbox as inbox_router
 from .routers import targets as targets_router
 from .routers import news as news_router
 from .routers import teams as teams_router
+from .routers import portal_auth as portal_auth_router
 from .spa import mount_spa
 from .vocab import safe_seed
 from .wb_targets import safe_seed as safe_seed_wb_rules
@@ -118,6 +119,8 @@ def create_app(frontend_dist: Path | None | object = _USE_DEFAULT) -> FastAPI:
     app = FastAPI(title="Hi-TESS LogBook", version=APP_VERSION, lifespan=lifespan)
     app.include_router(auth.router)
     app.include_router(auth.page_router)   # 55 — /auth/windows, SPA 보다 먼저
+    app.include_router(portal_auth_router.page_router)   # Hi-TESS 메인 페이지 '연구실 전용' 본인 확인(/portal/login), SPA 보다 먼저
+    app.include_router(portal_auth_router.router)        # /api/portal/whoami(메인 페이지가 서버끼리 부른다)
     app.include_router(users.router)
     app.include_router(system.router)
     app.include_router(batches.router)

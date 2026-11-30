@@ -1,0 +1,36 @@
+# 77 — Hi-TESS 메인 페이지(hitess.hd.com)
+
+작성 2026-11-30, 상태: **구현**(메인 페이지, 연구실 전용, 관련 자료, 접속 통계는 배포, Download, 사용자 게시판, 회원 가입은 이번 판), 관련: 55(Windows 로그인), 76(LeaderBoard, 같은 날 다른 세션)
+
+## 왜
+- 사내 DNS 가 IP 하나에 이름 하나라 `hitess.hd.com`(= 10.14.42.145)의 80번을 Hi-TESS 전체의 입구로 쓴다.
+- WorkBench 앱 안에만 있던 Download Center 와 User Requests 를 로그인 없이 닿는 곳으로 옮긴다(User Requests 는 WorkBench 에서 지울 예정, 사용자 결정).
+
+## 결정 (사용자, 2026-11-30)
+| 번호 | 결정 |
+|---|---|
+| D1 | 80번은 LogBook 이 아니라 작은 안내 프로그램(`backend/app/portal/`, Server Manager 'Portal')이 받는다. LogBook 은 9095 만 연다. 넘기기만 하고 중계하지 않는다(접속 IP 와 Windows 자동 로그인 유지) |
+| D2 | 예전 이름 `logbook.hd.com` 으로 온 요청은 경로째 9095 로 넘긴다(`legacy_hosts`). 지우면 공유 주소와 `/sso` 가 404(그날 사고) |
+| D3 | 연구실 전용(`/lab`)은 구조시스템연구실만, 그 안의 협의체(`/lab/council`)는 관리자 등급(LV3)만 |
+| D4 | Download 는 **회원만**. 항목은 WorkBench, HiTESS BEAM, Server 주소 설정(ServerIP.txt). 이름은 '내려받기'가 아니라 'Download' |
+| D5 | 사용자 게시판은 **메인 페이지에** 둔다(WorkBench User Requests 대신). 쓰려면 로그인, 회원이 아니면 회원 가입으로 |
+| D6 | 본인 확인은 Windows 계정만. 사번만 로그인(비밀번호 없음)으로는 연구실 전용, Download, 게시판, 가입을 열지 않는다 |
+
+## 구조
+- 본인 확인: 쿠키가 없으면 LogBook `/portal/login`(`routers/portal_auth.py`)이 Windows 계정으로 확인하고 서명 쿠키 `hitess_portal`(사번.만료.HMAC, HttpOnly, SameSite=Lax, 8시간)을 남긴다. 쿠키는 포트를 가리지 않아 80번도 받는다. 회원이 아니어도(가입 전, 승인 대기) 본인 확인은 끝났으므로 쿠키를 준다.
+- 80번은 쿠키 값을 `127.0.0.1:9095/api/portal/whoami` 로 보내 상태를 받는다: `member`(WorkBench 활성), `pending`(가입했지만 승인 전), `new`(가입 안 함). 상태는 매번 WorkBench 사용자 표에서 다시 읽는다.
+- 회원 관문(`Handler._identify`): 확인 전이면 `/portal/login` 으로, `new` 면 `/join`, `pending` 이면 '승인 대기' 안내.
+- 회원 가입(`/join`): 사번은 Windows 로 확인한 값만 쓰고(화면에서 못 바꿈) 이름, 회사, 부서, 직급을 받아 WorkBench `POST /api/register` 로 대신 보낸다. 승인은 지금처럼 WorkBench 관리 화면에서.
+- 사용자 게시판(`/board`): `backend/logs/portal/board.sqlite3`(SQLite, git 밖). 대상(WorkBench, LogBook, Hi-TESS 전체, 기타), 상태(접수, 검토 중, 진행 중, 완료, 보류). 글은 회원 누구나 보고 쓴다. 답변과 상태는 LV3, 지우기는 쓴 사람이나 LV3(표시만, `deleted_at`). 사번은 화면에 보이지 않는다.
+- Download(`/download/<id>`, `portal.json` `downloads`): WorkBench 는 확인 뒤 9091 `/download` 로 넘기고, HiTESS BEAM 은 공유 폴더(UNC)의 zip 을 1MB씩 보내며, ServerIP.txt 는 설정값으로 만든다. 먼저 알린 `/wbdownload` 는 `/download/workbench` 로.
+- 양식(POST)은 Origin, Referer 가 이 이름(hitess.hd.com 등)일 때만 받는다(쿠키도 SameSite=Lax).
+
+## 145 에서 챙길 것
+- `board.sqlite3` 는 MySQL 백업에 들어가지 않는다. 주기적으로 복사해 둔다.
+- HiTESS BEAM 은 145 의 Server Manager 계정이 `\\storage.hpc.hd.com\...\[Hi-TESS]\6_DownloadProgram\HiTESSBEAM.zip` 을 읽을 수 있어야 한다(못 읽으면 '파일을 찾지 못했습니다').
+- WorkBench 서버(9091)의 `/download`, `/api/download/client` 는 여전히 로그인 없이 열린다(먼저 알린 주소). 막으려면 WorkBench 쪽에서.
+
+## 한계
+- http 라 같은 망에서 쿠키를 엿보면 만료까지 쓸 수 있다(LogBook 로그인 토큰과 같은 수준). '다시 확인'은 그 브라우저 쿠키만 지운다.
+- 도메인 밖 PC 처럼 Windows 계정을 보내지 못하는 곳에서는 연구실 전용, Download, 게시판을 쓸 수 없다.
+- 게시판 알림(새 글, 답변)은 없다.

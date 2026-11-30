@@ -34,7 +34,7 @@ def running(tmp_path):
     """임시 portal.json, page.html, 글꼴 폴더로 0번 포트(빈 포트)에 띄운다."""
     cfg = tmp_path / "portal.json"
     cfg.write_text(json.dumps({
-        "redirects": {"logbook": {"port": 9095}, "download": {"port": 9091, "path": "download"},
+        "redirects": {"logbook": {"port": 9095}, "wbget": {"port": 9091, "path": "download"},
                       "other": {"url": "http://10.1.2.3:8080/app/"}, "Bad Name": {"port": 1}, "assets": {"port": 2}},
         "legacy_hosts": {"logbook.hd.com": {"port": 9095}, "bad host!": {"port": 1}, "x.hd.com": {"nope": 1}},
         "workbench_version_url": "",
@@ -72,7 +72,7 @@ def test_redirect_keeps_host_path_and_query(running):
 
 
 def test_redirect_path_prefix_and_url(running):
-    assert _get(running, "/download", host="hitess.hd.com")[1]["Location"] == "http://hitess.hd.com:9091/download"
+    assert _get(running, "/wbget", host="hitess.hd.com")[1]["Location"] == "http://hitess.hd.com:9091/download"
     assert _get(running, "/other/x?q=1")[1]["Location"] == "http://10.1.2.3:8080/app/x?q=1"
 
 
@@ -356,6 +356,287 @@ def test_parse_news_takes_latest_and_drops_middle_dots():
     assert portal.parse_news({"issues": []}) == {} and portal.render_news({}) == ""
 
 
+@pytest.fixture
+def lab_server(tmp_path, monkeypatch):
+    """/lab 을 시험하는 서버. fetch_identity 를 바꿔 LogBook 에 묻지 않는다(쿠키 값 → 사용자)."""
+    cfg = tmp_path / "portal.json"
+    cfg.write_text(json.dumps({"lab": {
+        "departments": ["구조시스템연구실"], "whoami_url": "http://lb.test/api/portal/whoami",
+        "login": {"port": 9095, "path": "portal/login"}, "council_url": "https://wb.test:9091/council/"}}), encoding="utf-8")
+    page = tmp_path / "page.html"
+    page.write_text("<p>hi</p>", encoding="utf-8")
+    people = {
+        "lab-admin": {"employee_id": "A1", "name": "연구실관리자", "department": "구조시스템연구실", "level": 3, "is_admin": True},
+        "lab-member": {"employee_id": "A2", "name": "연구원", "department": "구조시스템연구실", "level": 2, "is_admin": False},
+        "outsider": {"employee_id": "A3", "name": "<외부>", "department": "설계부", "level": 3, "is_admin": True},
+    }
+    asked = []
+
+    def fake(url, token, timeout=3.0):
+        asked.append(token)
+        if token == "down":
+            return "down", None
+        return ("ok", people[token]) if token in people else ("invalid", None)
+
+    monkeypatch.setattr(portal, "fetch_identity", fake)
+    stats = portal.Stats(tmp_path / "s.json", today=lambda: "2026-11-30")
+    srv = portal.make_server(0, "127.0.0.1", portal.Config(cfg), page, tmp_path, tmp_path, stats=stats)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        yield srv.server_address[1], asked, stats
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def _lab(port, path, cookie=None):
+    headers = {"Host": "hitess.hd.com"}
+    if cookie:
+        headers["Cookie"] = f"other=1; hitess_portal={cookie}"
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers=headers)
+    try:
+        resp = _opener.open(req, timeout=5)
+    except urllib.error.HTTPError as err:
+        return err.code, dict(err.headers), err.read().decode("utf-8")
+    return resp.status, dict(resp.headers), resp.read().decode("utf-8")
+
+
+def test_lab_without_cookie_goes_to_windows_check(lab_server):
+    port, asked, _ = lab_server
+    status, headers, _ = _lab(port, "/lab")
+    assert status == 302 and headers["Location"] == "http://hitess.hd.com:9095/portal/login?next=/lab"
+    assert asked == []                                                 # 쿠키가 없으면 LogBook 에 묻지도 않는다
+    status, headers, _ = _lab(port, "/lab/council")
+    assert headers["Location"] == "http://hitess.hd.com:9095/portal/login?next=/lab/council"
+    status, _, text = _lab(port, "/lab?login=unavailable")             # 확인하러 갔다 돌아왔는데 없으면 되풀이하지 않는다
+    assert status == 401 and "Windows 계정으로 자동 확인을 할 수 없습니다" in text
+    status, _, text = _lab(port, "/lab?login=ok")                      # 확인은 됐는데 쿠키가 없다(차단) → 되돌지 않는다
+    assert status == 401 and "쿠키" in text
+    status, _, text = _lab(port, "/lab?login=ok", "lab-member")         # 쿠키가 있으면 표시는 무시
+    assert status == 200
+
+
+def test_lab_only_for_department(lab_server):
+    port, _, stats = lab_server
+    status, headers, text = _lab(port, "/lab", "outsider")
+    assert status == 403 and "구조시스템연구실만 접근 가능합니다." in text and "과제 관리 열기" not in text
+    assert "&lt;외부&gt;" in text and "<외부>" not in text and headers["Cache-Control"] == "no-store"
+    status, _, text = _lab(port, "/lab/council", "outsider")           # 다른 부서는 관리자여도 협의체로 못 간다
+    assert status == 403 and "구조시스템연구실만 접근 가능합니다." in text
+    status, _, text = _lab(port, "/lab", "lab-member")
+    assert status == 200 and "구조해석 자동화 협의체 과제 관리" in text and "지금 계정은 관리자가 아닙니다" in text
+    assert stats.recent(1)[0][1]["go"] == {"lab": 1}
+
+
+def test_lab_council_only_for_admin(lab_server):
+    port, _, stats = lab_server
+    status, _, text = _lab(port, "/lab/council", "lab-member")
+    assert status == 403 and "관리자 등급만 들어갈 수 있습니다" in text
+    status, headers, _ = _lab(port, "/lab/council", "lab-admin")
+    assert status == 302 and headers["Location"] == "https://wb.test:9091/council/"
+    status, _, text = _lab(port, "/lab", "lab-admin")
+    assert status == 200 and "지금 계정은 관리자가 아닙니다" not in text and '<a class="btn" href="/lab/council">' in text
+    assert _lab(port, "/council")[1]["Location"] == "/lab/council"    # 먼저 알린 짧은 주소는 확인을 거친다
+    assert stats.recent(1)[0][1]["go"]["council"] == 1
+
+
+def test_lab_bad_cookie_and_logbook_down(lab_server):
+    port, _, _ = lab_server
+    status, headers, _ = _lab(port, "/lab", "forged")
+    assert status == 302 and "/portal/login?next=/lab" in headers["Location"]
+    status, _, text = _lab(port, "/lab", "down")
+    assert status == 503 and "LogBook 서버에 연결할 수 없어" in text
+    status, headers, _ = _lab(port, "/lab/logout", "lab-member")
+    assert status == 302 and headers["Location"] == "/lab" and "hitess_portal=; Max-Age=0" in headers["Set-Cookie"]
+
+
+def test_read_cookie():
+    assert portal.read_cookie("a=1; hitess_portal=X.1.y; b=2", "hitess_portal") == "X.1.y"
+    assert portal.read_cookie(None, "hitess_portal") == "" and portal.read_cookie("hitess_portalx=1", "hitess_portal") == ""
+
+
+def test_materials_only_listed_files(tmp_path):
+    """관련 자료: portal.json materials 에 적힌 파일만 /docs/ 로 내준다. 발표 HTML 은 다른 출처처럼(sandbox) 돈다."""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "deck.html").write_text("<p>deck</p>", encoding="utf-8")
+    (docs / "talk.pdf").write_bytes(b"%PDF-1.3 x")
+    (docs / "secret.html").write_text("no", encoding="utf-8")
+    cfg = tmp_path / "portal.json"
+    cfg.write_text(json.dumps({"materials": [
+        {"program": "LogBook", "title": "<소개>", "date": "2026-11-18", "file": "deck.html"},
+        {"program": "Hi-TESS", "title": "발표", "file": "talk.pdf"},
+        {"program": "x", "title": "없는 파일", "file": "gone.pdf"},
+        {"program": "x", "title": "나쁜 이름", "file": "../server.py"}, {"title": "", "file": "a.pdf"}]}), encoding="utf-8")
+    page = tmp_path / "page.html"
+    page.write_text("[{{MATERIALS}}]", encoding="utf-8")
+    stats = portal.Stats(tmp_path / "s.json", today=lambda: "2026-11-30")
+    srv = portal.make_server(0, "127.0.0.1", portal.Config(cfg), page, tmp_path, tmp_path, stats=stats, docs_dir=docs)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    try:
+        status, _, body = _get(port, "/")
+        text = body.decode("utf-8")
+        assert text.count('<tr><th scope="row">') == 2 and "&lt;소개&gt;" in text and "없는 파일" not in text   # 파일이 없는 줄은 숨긴다
+        status, headers, body = _get(port, "/docs/deck.html")
+        assert status == 200 and body == b"<p>deck</p>" and "sandbox allow-scripts" in headers["Content-Security-Policy"]
+        status, headers, body = _get(port, "/docs/talk.pdf")
+        assert status == 200 and headers["Content-Type"] == "application/pdf" and "Content-Security-Policy" not in headers
+        for bad in ("/docs/secret.html", "/docs/gone.pdf", "/docs/../server.py", "/docs/", "/docs"):
+            assert _get(port, bad)[0] == 404, bad
+        assert stats.recent(1)[0][1]["go"]["docs"] == 2
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+@pytest.fixture
+def member_server(tmp_path, monkeypatch):
+    """회원 관문(게시판, 가입, Download)을 시험하는 서버. 쿠키 값 → 사용자 상태(member, pending, new)."""
+    beam = tmp_path / "HiTESSBEAM.zip"
+    beam.write_bytes(b"PK" + b"x" * (3 << 20))                      # 3MB(1MB씩 나눠 보내는지)
+    cfg = tmp_path / "portal.json"
+    cfg.write_text(json.dumps({
+        "lab": {"departments": ["구조시스템연구실"], "whoami_url": "http://lb.test/whoami", "login": {"port": 9095, "path": "portal/login"}},
+        "members": {"register_url": "http://wb.test/api/register"},
+        "downloads": [
+            {"id": "workbench", "title": "WorkBench", "version": "auto", "kind": "redirect", "url": {"port": 9091, "path": "download"}},
+            {"id": "beam", "title": "BEAM", "kind": "file", "path": str(beam), "filename": "HiTESSBEAM.zip"},
+            {"id": "gone", "title": "없음", "kind": "file", "path": str(tmp_path / "none.zip"), "filename": "none.zip"},
+            {"id": "serverip", "title": "ServerIP", "kind": "text", "text": "http://10.14.42.145:9091", "filename": "ServerIP.txt"}]}),
+        encoding="utf-8")
+    page = tmp_path / "page.html"
+    page.write_text("[{{DOWNLOADS}}]", encoding="utf-8")
+    people = {
+        "admin": {"state": "member", "employee_id": "A1", "name": "관리자", "department": "구조시스템연구실", "level": 3, "is_admin": True},
+        "kim": {"state": "member", "employee_id": "A2", "name": "<김>", "department": "선체설계부", "level": 2, "is_admin": False},
+        "lee": {"state": "member", "employee_id": "A3", "name": "이", "department": "선체설계부", "level": 2, "is_admin": False},
+        "wait": {"state": "pending", "employee_id": "A4", "name": "대기", "department": "", "level": 0, "is_admin": False},
+        "fresh": {"state": "new", "employee_id": "A5", "name": "", "department": "", "level": 0, "is_admin": False},
+    }
+    monkeypatch.setattr(portal, "fetch_identity", lambda url, token, timeout=3.0:
+                        ("ok", people[token]) if token in people else ("invalid", None))
+    sent = []
+
+    def fake_register(url, employee_id, values, timeout=5.0):
+        sent.append((url, employee_id, values))
+        return "exists" if employee_id == "A9" else "ok"
+
+    monkeypatch.setattr(portal, "register_member", fake_register)
+    from app.portal import board as board_mod
+    store = board_mod.Board(tmp_path / "board.sqlite3")
+    srv = portal.make_server(0, "127.0.0.1", portal.Config(cfg), page, tmp_path, tmp_path,
+                             stats=portal.Stats(tmp_path / "s.json", today=lambda: "2026-11-30"), board_store=store)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        yield srv.server_address[1], store, sent
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def _post(port, path, data, cookie=None, origin=None):
+    from urllib.parse import urlencode
+
+    headers = {"Host": "hitess.hd.com", "Content-Type": "application/x-www-form-urlencoded"}
+    if cookie:
+        headers["Cookie"] = f"hitess_portal={cookie}"
+    if origin:
+        headers["Origin"] = origin
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=urlencode(data).encode(), headers=headers, method="POST")
+    try:
+        resp = _opener.open(req, timeout=5)
+    except urllib.error.HTTPError as err:
+        return err.code, dict(err.headers), err.read().decode("utf-8")
+    return resp.status, dict(resp.headers), resp.read().decode("utf-8")
+
+
+def test_board_requires_member(member_server):
+    port, _, _ = member_server
+    assert _lab(port, "/board")[1]["Location"] == "http://hitess.hd.com:9095/portal/login?next=/board"   # 확인 전
+    assert _lab(port, "/board", "fresh")[1]["Location"] == "/join"                                    # 미가입 → 회원 가입
+    status, _, text = _lab(port, "/board", "wait")
+    assert status == 403 and "관리자 승인을 기다리고" in text                                          # 승인 대기
+    status, _, text = _lab(port, "/board", "kim")
+    assert status == 200 and "아직 등록된 요청이 없습니다" in text and "요청 등록" in text
+
+
+def test_board_write_answer_delete(member_server):
+    port, store, _ = member_server
+    status, headers, _ = _post(port, "/board/new", {"target": "LogBook", "title": "검색  느림", "content": "<b>느려요</b>"}, "kim")
+    assert status == 302 and headers["Location"].startswith("/board/1")
+    status, _, text = _lab(port, "/board/1?done=new", "kim")
+    assert status == 200 and "&lt;b&gt;느려요&lt;/b&gt;" in text and "<b>느려요</b>" not in text and "요청을 등록했습니다" in text
+    assert "관리자 답변" not in text and "이 요청 지우기" in text                                    # 쓴 사람: 지우기만
+    _, _, other = _lab(port, "/board/1", "lee")
+    assert "이 요청 지우기" not in other and "관리자 답변" not in other
+    assert _post(port, "/board/1/answer", {"status": "완료", "answer": "고쳤습니다"}, "kim")[0] == 403   # 답변은 관리자만
+    assert _post(port, "/board/1/delete", {}, "lee")[0] == 403                                        # 남의 글은 못 지움
+    status, headers, _ = _post(port, "/board/1/answer", {"status": "완료", "answer": "고쳤습니다"}, "admin")
+    assert status == 302 and store.get(1)["status"] == "완료" and store.get(1)["answer"] == "고쳤습니다"
+    _, _, listing = _lab(port, "/board", "lee")
+    assert "검색 느림" in listing and "완료" in listing and "&lt;김&gt;" in listing and "A2" not in listing   # 사번은 보이지 않는다
+    assert _post(port, "/board/1/delete", {}, "kim")[0] == 302 and store.get(1) is None
+    assert _lab(port, "/board/1", "kim")[0] == 404
+
+
+def test_board_rejects_bad_input_and_cross_site(member_server):
+    port, store, _ = member_server
+    status, _, text = _post(port, "/board/new", {"target": "엉뚱", "title": "t", "content": "c"}, "kim")
+    assert status == 400 and "대상을 골라 주세요" in text
+    status, _, text = _post(port, "/board/new", {"target": "LogBook", "title": "", "content": "c"}, "kim")
+    assert status == 400 and "제목을 적어 주세요" in text
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "t", "content": "c"}, "kim", origin="http://evil.example")[0] == 403
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "t", "content": "c"}, "fresh")[1]["Location"] == "/join"
+    assert store.list() == []
+    # 같은 이름의 다른 포트(LogBook 9095, WorkBench 9091)에서 보낸 양식도 막는다
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "t", "content": "c"}, "kim", origin="http://hitess.hd.com:9095")[0] == 403
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "t", "content": "c"}, "kim", origin="https://hitess.hd.com")[0] == 403
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "t", "content": "c"}, "kim", origin="http://hitess.hd.com")[0] == 302
+
+
+def test_board_answer_on_deleted_post(member_server):
+    port, store, _ = member_server
+    new_id = store.add(author_id="A2", author_name="김", author_department="", target="기타", title="t", content="c")
+    store.delete(new_id, by="A2")
+    assert _post(port, f"/board/{new_id}/answer", {"status": "완료", "answer": "x"}, "admin")[0] == 404
+
+
+def test_join_sends_signup_for_new_only(member_server):
+    port, _, sent = member_server
+    status, _, text = _lab(port, "/join", "fresh")
+    assert status == 200 and 'value="A5" readonly' in text and "가입 신청" in text
+    status, _, text = _post(port, "/join", {"employee_id": "A999999", "name": "새사람", "company": "HD 현대중공업",
+                                             "department": "구조시스템연구실", "position": "연구원"}, "fresh")
+    assert status == 200 and "가입 신청 완료" in text
+    assert sent == [("http://wb.test/api/register", "A5", {"name": "새사람", "company": "HD 현대중공업",
+                                                        "department": "구조시스템연구실", "position": "연구원"})]   # 사번은 Windows 확인 값
+    status, _, text = _post(port, "/join", {"name": "", "company": "x", "department": "y", "position": "z"}, "fresh")
+    assert status == 400 and len(sent) == 1
+    assert _lab(port, "/join", "kim")[1]["Location"] == "/board"                                     # 이미 회원
+    assert _lab(port, "/join", "wait")[0] == 403
+
+
+def test_download_members_only(member_server):
+    port, _, _ = member_server
+    assert "portal/login?next=/download/beam" in _lab(port, "/download/beam")[1]["Location"]
+    assert _lab(port, "/download/beam", "fresh")[1]["Location"] == "/join"
+    assert _lab(port, "/download/beam", "wait")[0] == 403
+    status, headers, body = _lab(port, "/download/serverip", "kim")
+    assert status == 200 and body == "http://10.14.42.145:9091" and 'filename="ServerIP.txt"' in headers["Content-Disposition"]
+    status, headers, _ = _lab(port, "/download/workbench", "kim")
+    assert status == 302 and headers["Location"] == "http://hitess.hd.com:9091/download"
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/download/beam", headers={"Host": "hitess.hd.com", "Cookie": "hitess_portal=kim"})
+    resp = _opener.open(req, timeout=10)
+    data = resp.read()
+    assert resp.status == 200 and len(data) == 2 + (3 << 20) and data[:2] == b"PK"
+    assert 'filename="HiTESSBEAM.zip"' in resp.headers["Content-Disposition"]
+    status, _, text = _lab(port, "/download/gone", "kim")
+    assert status == 503 and "파일을 찾지 못했습니다" in text
+    assert _lab(port, "/download/nope", "kim")[0] == 404
+    assert _lab(port, "/wbdownload")[1]["Location"] == "/download/workbench"                          # 먼저 알린 주소도 확인을 거친다
+
+
 def test_does_not_reuse_busy_port():
     """⚠ Windows 에서 SO_REUSEADDR 를 켜면 남이 듣는 포트에 겹쳐 열린다(serve.py 와 같은 규칙)."""
     assert portal.PortalServer.allow_reuse_address is False
@@ -372,24 +653,35 @@ def test_shipped_config_and_page():
     cfg = portal.Config().get()
     assert cfg.redirects["logbook"] == {"port": 9095, "scheme": "http", "path": ""}
     # WorkBench 내려받기는 /wbdownload(2026-11-30 사용자 결정: 다른 프로그램이 들어올 수 있어 /download 는 비워 둔다)
-    assert cfg.redirects["wbdownload"]["port"] == 9091 and cfg.redirects["wbdownload"]["path"] == "download"
-    assert "download" not in cfg.redirects
+    # WorkBench 내려받기는 /download/workbench(회원만, 2026-11-30). 먼저 알린 /wbdownload 는 그리로 넘긴다
+    assert "wbdownload" not in cfg.redirects and "download" not in cfg.redirects
+    assert [d["id"] for d in cfg.downloads] == ["workbench", "beam", "serverip"]
+    assert cfg.downloads[0]["url"] == {"port": 9091, "scheme": "http", "path": "download"}
+    assert cfg.downloads[2]["text"] == "http://10.14.42.145:9091" and cfg.members["register_url"].endswith("/api/register")
     assert cfg.redirects["wbupdates"] == {"port": 9091, "scheme": "http", "path": "updates"}     # WorkBench 업데이트 안내
     assert cfg.updates_url == "http://127.0.0.1:9091/updates/updates.json"
-    # 연구실 전용 공간: 협의체 과제 관리는 WorkBench 서버의 화면으로 넘긴다(사용자가 준 주소 그대로)
-    assert cfg.redirects["council"] == {"url": "https://10.14.42.145:9091/council/"}
     assert cfg.redirects["wbnews"]["path"] == "newsletter" and cfg.redirects["lbmanual"]["path"] == "manual/index.html"
     assert set(cfg.status) == {"workbench", "logbook"} and cfg.news_url.endswith("/newsletter/issues.json")
-    assert portal.target_url(cfg.redirects["council"], "hitess.hd.com", "", "") == "https://10.14.42.145:9091/council/"
     assert cfg.legacy["logbook.hd.com"]["port"] == 9095                    # 예전 이름은 통째로 LogBook 으로
+    # 연구실 전용(/lab): 구조시스템연구실만, 협의체는 관리자만. /council 은 넘기기 목록에 없다(우회 금지)
+    assert "council" not in cfg.redirects and "lab" not in cfg.redirects
+    assert cfg.lab["departments"] == ("구조시스템연구실",) and cfg.lab["council_url"] == "https://10.14.42.145:9091/council/"
+    assert cfg.lab["login"] == {"port": 9095, "scheme": "http", "path": "portal/login"}
     html = portal.PAGE_FILE.read_text(encoding="utf-8")
-    assert 'href="/wbdownload"' in html and 'href="/logbook"' in html and 'href="/download"' not in html
+    assert 'href="/download/workbench"' in html and 'href="/logbook"' in html and 'href="/wbdownload"' not in html
+    assert "{{DOWNLOADS}}" in html and 'href="/board"' in html and 'id="download"' in html
     assert "{{WB_VERSION_LINE}}" in html and "/static/hero.js?v={{ASSET_V}}" in html and "{{WB_UPDATES}}" in html
     assert 'href="/wbupdates"' in html and 'href="#updates"' in html
-    assert 'href="/council"' in html and 'href="#lab"' in html
-    for key in ("{{WB_STATUS}}", "{{LB_STATUS}}", "{{WB_NEWS}}", "{{CONTACT}}"):
+    assert 'href="/lab"' in html and 'href="/council"' not in html and 'id="lab"' not in html
+    assert 'id="flow"' not in html and "일의 흐름" not in html
+    for key in ("{{WB_STATUS}}", "{{LB_STATUS}}", "{{WB_NEWS}}", "{{MATERIALS}}"):
         assert key in html, key
-    assert 'href="/lbmanual"' in html and 'id="start"' in html
+    assert 'href="/lbmanual"' in html and 'id="start"' not in html and "시작하기" not in html
+    # 관련 자료 3건: 목록의 파일이 docs 폴더에 실제로 있어야 표에 나온다
+    assert [m["file"] for m in cfg.materials] == ["workbench-launch-briefing.html", "logbook-deck-v15.html",
+                                                  "council-hitess-intro-v12.pdf"]
+    table = portal.render_materials(cfg.materials)
+    assert table.count("<tr><th scope=\"row\">") == 3 and 'data-viewer="pdf"' in table
     rendered = portal.Page().render(cfg).decode("utf-8")
     assert "{{" not in rendered                                            # 채우지 못한 자리가 없다
     hero = (portal.STATIC_DIR / "hero.js").read_text(encoding="utf-8")

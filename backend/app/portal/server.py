@@ -28,6 +28,9 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import board as board_mod
+from . import views
+
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[2]                       # backend/app/portal → 저장소
 CONFIG_FILE = HERE / "portal.json"
@@ -48,7 +51,7 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 # LogBook 화면이 쓰는 글꼴 파일(빌드 결과 frontend/dist/assets)만 내준다. 그 밖의 assets 는 404
 FONT_FILE_RE = re.compile(r"^(PretendardVariable\.subset\.\d+|jetbrains-mono-[a-z-]+-\d00-normal)-[A-Za-z0-9_-]+\.woff2?$")
 FONT_FAMILIES = ("Pretendard Variable", "JetBrains Mono")
-RESERVED = {"assets", "healthz", "static", "stats"}
+RESERVED = {"assets", "healthz", "static", "stats", "lab", "council", "docs", "board", "join", "download", "wbdownload"}
 # /static/ 아래에서 내주는 이름(폴더는 한 단까지). 점으로 시작하는 이름, 역슬래시, 상위 폴더(..)는 여기서 걸러진다
 STATIC_RE = re.compile(r"(?:[a-z0-9][a-z0-9._-]*/)?[a-z0-9][A-Za-z0-9._-]*\.(js|css|svg|png|webp|woff2)")
 STATIC_TYPES = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "svg": "image/svg+xml",
@@ -104,6 +107,10 @@ class Config:
         self.news_url: str = ""                  # WorkBench 웹 소식지 호 목록(JSON)
         self.status: dict[str, list[tuple[str, str]]] = {}   # 서비스 이름 → [(검사 종류, 주소)]
         self.contact: dict[str, str] = {}        # 처음 쓰는 분께 안내의 문의처(빈 값이면 줄을 숨긴다)
+        self.lab: dict = parse_lab(None)         # 연구실 전용(/lab): 소속, 본인 확인 주소, 협의체 주소
+        self.materials: list[dict] = []          # 프로그램 안내의 관련 자료(/docs/<file>)
+        self.downloads: list[dict] = []          # Download(회원만): workbench, beam, serverip
+        self.members: dict = {}                  # 회원 가입 신청을 보낼 WorkBench 주소(register_url)
 
     def get(self) -> "Config":
         try:
@@ -135,6 +142,12 @@ class Config:
                     self.updates_url = news if re.match(r"https?://", news) else ""
                     self.news_url = letter if re.match(r"https?://", letter) else ""
                     self.status, self.contact = status, contact
+                    self.lab = parse_lab(data.get("lab"))
+                    self.materials = parse_materials(data.get("materials"))
+                    self.downloads = parse_downloads(data.get("downloads"))
+                    members = data.get("members") if isinstance(data.get("members"), dict) else {}
+                    url = str(members.get("register_url") or "").strip()
+                    self.members = {"register_url": url if re.fullmatch(r"https?://[^\s\"'<>]+", url) else ""}
                 except (OSError, ValueError, TypeError, AttributeError) as exc:
                     print(f"WARNING: {self.path.name} 을 읽지 못했습니다({type(exc).__name__}: {exc}). 직전 설정을 씁니다", flush=True)
                 self._mtime = mtime
@@ -211,9 +224,11 @@ def font_css(assets: Path = DIST_ASSETS) -> str:
 # ── HTTP ──────────────────────────────────────────────────────────────
 class Handler(BaseHTTPRequestHandler):
     server_version = "HiTESS-Portal"
+    timeout = 60          # 읽기와 쓰기가 60초 멈추면 연결을 끊는다(느린 연결이 스레드를 붙잡지 않게, Codex 검토)
     sys_version = ""
     config: Config
     page: Page
+    board: "board_mod.Board"
     stats: Stats | None = None
     assets: Path = DIST_ASSETS
     static_dir: Path = STATIC_DIR
@@ -239,6 +254,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._count(page=True)
             body = self.page.render(self.config.get())
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-cache")
+        if path.startswith("/docs/"):
+            return self._doc(path[len("/docs/"):], send_body)
+        if path in ("/lab", "/lab/", "/lab/council", "/lab/logout", "/council"):
+            return self._lab(path.rstrip("/") or "/lab", query, send_body)
+        if path in ("/board", "/board/", "/board/new") or re.fullmatch(r"/board/\d+", path):
+            return self._board_get(path.rstrip("/") or "/board", query, send_body)
+        if path == "/join":
+            return self._join(query, send_body)
+        if path.startswith("/download/"):
+            return self._download(path, query, send_body)
+        if path == "/wbdownload":                  # 먼저 알린 짧은 주소 → 회원 확인을 거친다
+            return self._redirect("/download/workbench")
         if path == "/stats":
             body = render_stats(self.stats, font=self.page.font) if self.stats is not None else b"stats off"
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-store")
@@ -270,6 +297,274 @@ class Handler(BaseHTTPRequestHandler):
             return self._not_found(send_body)
         self._count(go=name.lower())
         self._redirect(target_url(spec, request_host(self.headers.get("Host"), self.config.hosts), rest, query))
+
+    def _doc(self, name: str, send_body: bool):
+        """관련 자료 한 건. portal.json materials 에 적힌 파일만 내준다(폴더에 있다고 다 내주지 않는다)."""
+        item = next((m for m in self.config.get().materials if m["file"] == name), None)
+        if item is None:
+            return self._not_found(send_body)
+        try:
+            body = (self.page.docs_dir / name).read_bytes()
+        except OSError:
+            return self._not_found(send_body)
+        if send_body:
+            self._count(go="docs")
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", DOC_TYPES[item["kind"]])
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-cache")
+        if item["kind"] == "html":
+            # 발표 HTML 은 이 페이지와 다른 출처처럼 돌게 한다(쿠키, 다른 화면에 손대지 못하게). 스크립트와 창 열기는 허용
+            self.send_header("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads")
+        self.end_headers()
+        if send_body:
+            self.wfile.write(body)
+        return None
+
+    # ── 회원 관문: 연구실 전용, 사용자 게시판, Download, 회원 가입이 함께 쓴다 ──────────────
+    def _identify(self, path: str, query: str, send_body: bool, *, allow_new: bool = False):
+        """→ 사용자(dict) 또는 None(이미 응답을 보냄). 누가 왔는지는 LogBook 의 Windows 계정 확인(쿠키)으로만 안다.
+        쿠키가 없거나 무효면 확인하러 보내고, 미가입이면 회원 가입으로, 승인 대기면 안내로 끝낸다."""
+        from urllib.parse import parse_qs
+
+        cfg = self.config.get()
+        lab = cfg.lab
+        params = parse_qs(query)
+        tried = "login" in params
+        token = read_cookie(self.headers.get("Cookie"), LAB_COOKIE)
+        host = request_host(self.headers.get("Host"), cfg.hosts)
+        login_url = target_url(lab["login"], host, "", "next=" + path) if lab["login"] else ""
+        if not lab["whoami_url"] or not login_url:
+            self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("확인할 수 없음", "회원 확인이 아직 설정되지 않았습니다.", font=self.page.font), send_body)
+            return None
+        state, user = fetch_identity(lab["whoami_url"], token) if token else ("invalid", None)
+        if state == "down":
+            self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message(
+                "확인할 수 없음", "LogBook 서버에 연결할 수 없어 회원 여부를 확인하지 못했습니다. 잠시 뒤 다시 열어 주세요.", font=self.page.font), send_body)
+            return None
+        if state == "invalid":
+            if tried:                                # 한 번 확인하러 갔다가 돌아왔는데도 없다 → 되풀이하지 않는다
+                reason = (params.get("login") or [""])[0]
+                self._page(HTTPStatus.UNAUTHORIZED, views.message("본인 확인", LAB_REASONS.get(
+                    reason, "Windows 계정으로 본인을 확인하지 못했습니다. 사내 PC 에서 다시 열어 주세요."), font=self.page.font), send_body)
+                return None
+            self._redirect(login_url)
+            return None
+        assert user is not None
+        kind = str(user.get("state") or "member")
+        if kind == "new" and not allow_new:
+            self._redirect("/join")
+            return None
+        if kind == "pending":
+            self._page(HTTPStatus.FORBIDDEN, views.message(
+                "승인 대기", "가입 신청이 접수되어 관리자 승인을 기다리고 있습니다. 승인되면 바로 쓸 수 있습니다.", user, self.page.font), send_body)
+            return None
+        return user
+
+    def _page(self, status, body: bytes, send_body: bool):
+        self._send(status, body, "text/html; charset=utf-8", send_body, "no-store")
+
+    def _lab(self, path: str, query: str, send_body: bool):
+        """연구실 전용. 소속(구조시스템연구실)은 /lab 에서, 관리자 등급은 /lab/council 에서 확인한다."""
+        if path == "/council":                      # 먼저 알린 짧은 주소
+            return self._redirect("/lab/council")
+        if path == "/lab/logout":
+            self.send_response(HTTPStatus.FOUND)
+            self.send_header("Location", "/lab")
+            self.send_header("Set-Cookie", f"{LAB_COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        lab = self.config.get().lab
+        if not lab["departments"]:
+            return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("연구실 전용", "연구실 전용 공간이 아직 설정되지 않았습니다.", font=self.page.font), send_body)
+        user = self._identify(path, query, send_body)
+        if user is None:
+            return None
+        if str(user.get("department") or "").strip() not in lab["departments"]:
+            return self._page(HTTPStatus.FORBIDDEN, views.message("연구실 전용", "구조시스템연구실만 접근 가능합니다.", user, self.page.font), send_body)
+        admin = bool(user.get("is_admin"))
+        if path == "/lab/council":
+            if not admin:
+                return self._page(HTTPStatus.FORBIDDEN, views.message(
+                    "연구실 전용", "구조해석 자동화 협의체 과제 관리는 관리자 등급만 들어갈 수 있습니다.", user, self.page.font), send_body)
+            if not lab["council_url"]:
+                return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("연구실 전용", "협의체 화면 주소가 설정되지 않았습니다.", user, self.page.font), send_body)
+            self._count(go="council")
+            return self._redirect(lab["council_url"])
+        if send_body:
+            self._count(go="lab")
+        return self._page(HTTPStatus.OK, views.lab_page(user, self.page.font, council=admin), send_body)
+
+    # ── 사용자 게시판 ──────────────────────────────────────────────
+    def _board_get(self, path: str, query: str, send_body: bool):
+        user = self._identify(path, query, send_body)
+        if user is None:
+            return None
+        font = self.page.font
+        if path == "/board":
+            if send_body:
+                self._count(go="board")
+            return self._page(HTTPStatus.OK, views.board_list(self.board.list(), user, font), send_body)
+        if path == "/board/new":
+            return self._page(HTTPStatus.OK, views.board_new(user, font), send_body)
+        post = self._post_of(path)
+        if post is None:
+            return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "없거나 지워진 요청입니다.", user, font), send_body)
+        from urllib.parse import parse_qs
+        note = {"saved": "답변을 저장했습니다.", "new": "요청을 등록했습니다. 담당자가 확인하면 상태와 답변이 여기에 적힙니다."}.get(
+            (parse_qs(query).get("done") or [""])[0], "")
+        return self._page(HTTPStatus.OK, views.board_post(post, user, font, note), send_body)
+
+    def _post_of(self, path: str):
+        parts = path.strip("/").split("/")
+        if len(parts) >= 2 and parts[1].isdigit():
+            return self.board.get(int(parts[1]))
+        return None
+
+    def _board_post(self, path: str, form: dict):
+        user = self._identify(path if path == "/board/new" else "/board", "", True)
+        if user is None:
+            return None
+        font = self.page.font
+        by = str(user.get("employee_id") or "")
+        if path == "/board/new":
+            values = {k: form.get(k, "") for k in ("target", "title", "content")}
+            try:
+                new_id = self.board.add(author_id=by, author_name=str(user.get("name") or ""),
+                                        author_department=str(user.get("department") or ""), **values)
+            except ValueError as exc:
+                text = BOARD_ERRORS.get(str(exc), "입력을 다시 확인해 주세요.")
+                return self._page(HTTPStatus.BAD_REQUEST, views.board_new(user, font, text, values), True)
+            return self._redirect(f"/board/{new_id}?done=new")
+        post = self._post_of(path)
+        if post is None:
+            return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "없거나 지워진 요청입니다.", user, font), True)
+        is_admin = bool(user.get("is_admin"))
+        if path.endswith("/answer"):
+            if not is_admin:
+                return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "답변은 관리자 등급만 적을 수 있습니다.", user, font), True)
+            try:
+                saved = self.board.answer(post["id"], status=form.get("status", ""), answer=form.get("answer", ""), by=by)
+            except ValueError:
+                return self._page(HTTPStatus.BAD_REQUEST, views.message("사용자 게시판", "상태나 답변 길이를 다시 확인해 주세요.", user, font), True)
+            if not saved:                        # 그 사이 지워졌다
+                return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "그 사이 지워진 요청이라 저장하지 못했습니다.", user, font), True)
+            return self._redirect(f"/board/{post['id']}?done=saved")
+        if path.endswith("/delete"):
+            if not (is_admin or post["author_id"] == by):
+                return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "자기가 쓴 요청만 지울 수 있습니다.", user, font), True)
+            self.board.delete(post["id"], by=by)
+            return self._redirect("/board")
+        return self._not_found(True)
+
+    # ── 회원 가입(WorkBench 가입 신청을 대신 보낸다) ─────────────────────────
+    def _join(self, query: str, send_body: bool, form: dict | None = None):
+        user = self._identify("/join", query, send_body, allow_new=True)
+        if user is None:
+            return None
+        font = self.page.font
+        if user.get("state") != "new":               # 이미 회원이면 게시판으로
+            return self._redirect("/board")
+        employee_id = str(user.get("employee_id") or "")
+        if form is None:
+            return self._page(HTTPStatus.OK, views.join_form(employee_id, font), send_body)
+        values = {k: " ".join(str(form.get(k, "")).split()) for k in ("name", "company", "department", "position")}
+        limits = {"name": 50, "company": 50, "department": 100, "position": 50}
+        if any(not values[k] or len(values[k]) > n for k, n in limits.items()):
+            return self._page(HTTPStatus.BAD_REQUEST, views.join_form(employee_id, font, "이름, 회사, 부서, 직급을 모두 적어 주세요(너무 길면 줄여 주세요).", values), True)
+        url = self.config.get().members.get("register_url", "")
+        state = register_member(url, employee_id, values) if url else "down"
+        if state == "ok":
+            return self._page(HTTPStatus.OK, views.message("가입 신청 완료", "관리자가 승인하면 사용자 게시판, Download, WorkBench 를 쓸 수 있습니다.", font=font, ok=True), True)
+        if state == "exists":
+            return self._page(HTTPStatus.OK, views.message("승인 대기", "이미 가입 신청한 사번입니다. 관리자 승인을 기다려 주세요.", font=font), True)
+        return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.join_form(employee_id, font, "WorkBench 서버에 가입 신청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.", values), True)
+
+    # ── Download(회원만) ───────────────────────────────────────────
+    def _download(self, path: str, query: str, send_body: bool):
+        item_id = path[len("/download/"):]
+        item = next((d for d in self.config.get().downloads if d["id"] == item_id), None)
+        if item is None:
+            return self._not_found(send_body)
+        user = self._identify(path, query, send_body)
+        if user is None:
+            return None
+        if item["kind"] == "redirect":
+            self._count(go="download")
+            return self._redirect(target_url(item["url"], request_host(self.headers.get("Host"), self.config.hosts), "", ""))
+        if item["kind"] == "text":
+            if send_body:
+                self._count(go="download")
+            body = item["text"].encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{item["filename"]}"')
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if send_body:
+                self.wfile.write(body)
+            return None
+        try:
+            fh = open(item["path"], "rb")
+        except OSError as exc:
+            print(f"WARNING: Download 파일을 열지 못했습니다({item['id']}: {type(exc).__name__})", flush=True)
+            return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("Download", "파일을 찾지 못했습니다. 관리자에게 알려 주세요.", user, self.page.font), send_body)
+        with fh:
+            if send_body:
+                self._count(go="download")
+            # 크기를 먼저 알리지 않는다(DRM 이 크기를 바꿔 놓을 수 있다 — spa.py 규칙). 끝까지 보내고 연결을 닫는다
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", f'attachment; filename="{item["filename"]}"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if send_body:
+                while chunk := fh.read(1 << 20):
+                    self.wfile.write(chunk)
+        self.close_connection = True
+        return None
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        if not self._same_origin():
+            return self._send(HTTPStatus.FORBIDDEN, b"forbidden", "text/plain; charset=utf-8", True, "no-store")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0 or length > 64 * 1024:
+            return self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, b"too large", "text/plain; charset=utf-8", True, "no-store")
+        from urllib.parse import parse_qs
+
+        raw = self.rfile.read(length).decode("utf-8", errors="replace") if length else ""
+        form = {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
+        if path == "/join":
+            return self._join("", True, form)
+        if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|delete)", path):
+            return self._board_post(path, form)
+        return self._not_found(True)
+
+    def _same_origin(self) -> bool:
+        """다른 사이트나 같은 이름의 다른 포트(9091, 9095 …)에서 보낸 양식을 막는다. SameSite=Lax 는 같은 이름의
+        다른 포트를 같은 사이트로 보므로 이름과 포트를 함께 맞춘다(Codex 검토). 브라우저 양식은 늘 Origin 을 싣는다."""
+        from urllib.parse import urlsplit
+
+        source = self.headers.get("Origin") or self.headers.get("Referer") or ""
+        if not source:
+            return True                         # 브라우저가 아닌 호출(쿠키가 있어야 무엇이든 된다)
+        parts = urlsplit(source)
+        host, port = (parts.hostname or "").lower(), parts.port
+        mine = self.server.server_address[1] if hasattr(self, "server") else 80
+        if port is None:
+            port = 443 if parts.scheme == "https" else 80
+        if parts.scheme != "http" or port not in (80, mine):
+            return False
+        return host in self.config.get().hosts or host in ("127.0.0.1", "localhost")
 
     def _count(self, **kind):
         if self.stats is not None:
@@ -375,6 +670,57 @@ class VersionCache(Fetched):
 
     def __init__(self):
         super().__init__(parse_version, "")
+
+
+# ── 관련 자료(발표 자료 등) ──────────────────────────────────────────
+DOCS_DIR = HERE / "docs"                         # git 에 함께 둔다(145 는 Update 로 받는다)
+DOC_FILE_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,80}\.(html|pdf)")
+DOC_TYPES = {"html": "text/html; charset=utf-8", "pdf": "application/pdf"}
+DOC_KIND_LABEL = {"html": "발표(HTML)", "pdf": "PDF"}
+
+
+def parse_materials(raw) -> list[dict]:
+    """portal.json materials → [{program, title, date, file, kind}]. 목록에 있는 파일만 /docs/ 로 내준다."""
+    out: list[dict] = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("file") or "").strip()
+        match = DOC_FILE_RE.fullmatch(name)
+        title = str(item.get("title") or "").strip()
+        if not match or not title:
+            print(f"WARNING: 관련 자료 줄을 건너뜁니다(file 이름이나 title 이 없음): {name or title}", flush=True)
+            continue
+        out.append({"program": str(item.get("program") or "").strip()[:30], "title": title[:80],
+                    "note": str(item.get("note") or "").strip()[:120], "date": str(item.get("date") or "").strip()[:20],
+                    "file": name, "kind": match.group(1)})
+    return out
+
+
+def render_materials(items: list[dict], docs_dir: Path = DOCS_DIR) -> str:
+    import html as _html
+
+    esc = _html.escape
+    rows = []
+    for item in items:
+        if not (docs_dir / item["file"]).is_file():
+            continue
+        size = (docs_dir / item["file"]).stat().st_size
+        size_text = f"{size / 1048576:.1f} MB" if size >= 1048576 else f"{max(1, round(size / 1024))} KB"
+        note = f'<span class="mat-note">{esc(item["note"])}</span>' if item["note"] else ""
+        href = f"/docs/{item['file']}"
+        rows.append(
+            f'<tr><th scope="row">{esc(item["program"])}</th>'
+            f'<td><b>{esc(item["title"])}</b>{note}</td>'
+            f'<td class="mat-kind">{DOC_KIND_LABEL[item["kind"]]}<span>{size_text}</span></td>'
+            f'<td class="mat-date">{esc(item["date"])}</td>'
+            f'<td class="mat-act"><a class="mat-open" href="{href}" target="_blank" rel="noopener" data-viewer="{item["kind"]}" '
+            f'data-title="{esc(item["title"])}">보기</a><a class="mat-raw" href="{href}" target="_blank" rel="noopener">새 창</a></td></tr>')
+    if not rows:
+        return ""
+    return ('<div class="mat"><h3 id="materials-title">관련 자료</h3><div class="mat-wrap"><table aria-labelledby="materials-title">'
+            '<thead><tr><th scope="col">프로그램</th><th scope="col">자료</th><th scope="col">형식</th><th scope="col">날짜</th>'
+            '<th scope="col"><span class="sr">열기</span></th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></div></div>")
 
 
 class StatusCache:
@@ -531,7 +877,9 @@ def asset_version(static_dir: Path = STATIC_DIR) -> str:
 class Page:
     """page.html 의 {{이름}} 자리를 채운다. 글꼴 CSS 와 틀은 처음 한 번 읽고, 버전 줄과 업데이트 목록만 요청마다 바꾼다."""
 
-    def __init__(self, page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS, static_dir: Path = STATIC_DIR):
+    def __init__(self, page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS, static_dir: Path = STATIC_DIR,
+                 docs_dir: Path = DOCS_DIR):
+        self.docs_dir = docs_dir
         text = page_file.read_text(encoding="utf-8")
         self.font = font_css(assets)
         self._template = text.replace("{{FONT_CSS}}", self.font).replace("{{ASSET_V}}", asset_version(static_dir))
@@ -553,6 +901,8 @@ class Page:
             "{{WB_STATUS}}": render_status(state.get("workbench"), "WorkBench"),
             "{{LB_STATUS}}": render_status(state.get("logbook"), "LogBook"),
             "{{CONTACT}}": render_contact(config.contact),
+            "{{MATERIALS}}": render_materials(config.materials, self.docs_dir),
+            "{{DOWNLOADS}}": render_downloads(config.downloads, version),
         }
         text = self._template
         for key, value in values.items():
@@ -586,8 +936,132 @@ STATS_FILE = REPO_ROOT / "backend" / "logs" / "portal" / "stats.json"   # git �
 STATS_KEEP_DAYS = 400
 STATS_SAVE_SEC = 30.0
 # 세는 문. 이름은 portal.json redirects 의 이름과 같다(화면의 열 이름은 STATS_COLUMNS)
-STATS_COLUMNS = (("logbook", "LogBook"), ("wbdownload", "WorkBench 내려받기"), ("wbupdates", "업데이트 안내"),
-                 ("council", "협의체"))
+STATS_COLUMNS = (("logbook", "LogBook"), ("download", "Download"), ("wbupdates", "업데이트 안내"),
+                 ("docs", "관련 자료"), ("board", "게시판"), ("lab", "연구실 전용"), ("council", "협의체"))
+
+
+# ── 연구실 전용(/lab) ─────────────────────────────────────────────
+LAB_COOKIE = "hitess_portal"       # LogBook routers/portal_auth.py 가 남기는 쿠키(포트를 가리지 않아 80번도 받는다)
+LAB_REASONS = {
+    "unavailable": "이 PC 에서는 Windows 계정으로 자동 확인을 할 수 없습니다. 회사 도메인에 로그인한 사내 PC 에서 다시 열어 주세요.",
+    "windows_account_not_employee": "사번 계정이 아닌 Windows 계정으로 로그인되어 있습니다.",
+    "not_registered": "WorkBench 에 가입되지 않은 사번입니다. WorkBench 에 먼저 가입해 주세요.",
+    "wb_inactive": "WorkBench 계정이 비활성 상태입니다.",
+    "too_many_attempts": "확인 시도가 너무 많습니다. 잠시 뒤 다시 열어 주세요.",
+    "windows_login_disabled": "지금은 Windows 계정 확인이 꺼져 있습니다.",
+    "ok": "본인 확인은 됐지만 브라우저가 확인 쿠키를 받지 않았습니다. 브라우저의 쿠키 차단 설정을 확인해 주세요.",
+}
+
+
+def parse_lab(raw) -> dict:
+    lab = raw if isinstance(raw, dict) else {}
+    deps = lab.get("departments")
+    login = lab.get("login") if isinstance(lab.get("login"), dict) else {}
+    port = login.get("port")
+    path = str(login.get("path") or "").strip("/")
+    out = {
+        "departments": tuple(str(d).strip() for d in deps if str(d or "").strip()) if isinstance(deps, list) else (),
+        "whoami_url": str(lab.get("whoami_url") or "").strip(),
+        "login": {"port": port, "scheme": "http", "path": path}
+        if isinstance(port, int) and 0 < port < 65536 and re.fullmatch(r"[A-Za-z0-9._~/-]*", path) else None,
+        "council_url": str(lab.get("council_url") or "").strip(),
+    }
+    for key in ("whoami_url", "council_url"):
+        if not re.fullmatch(r"https?://[^\s\"'<>]+", out[key]):
+            out[key] = ""
+    return out
+
+
+BOARD_ERRORS = {"target": "대상을 골라 주세요.", "title_empty": "제목을 적어 주세요.", "title_too_long": "제목이 너무 깁니다.",
+                "content_empty": "내용을 적어 주세요.", "content_too_long": "내용이 너무 깁니다(5,000자까지)."}
+
+
+def register_member(url: str, employee_id: str, values: dict, timeout: float = 5.0) -> str:
+    """WorkBench 에 가입 신청을 보낸다(POST /api/register, 인증 없음, 가입하면 승인 대기) → "ok" | "exists" | "down"."""
+    import urllib.error
+    import urllib.request
+
+    data = json.dumps({"employee_id": employee_id, **values}).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method="POST", headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            resp.read(65536)
+    except urllib.error.HTTPError as exc:
+        return "exists" if exc.code == 400 else "down"
+    except Exception:  # noqa: BLE001 — WorkBench 가 꺼져 있음
+        return "down"
+    return "ok"
+
+
+DOWNLOAD_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,30}")
+FILENAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
+
+
+def parse_downloads(raw) -> list[dict]:
+    """portal.json downloads → [{id, title, desc, version, size, kind, url|path|text, filename}]. kind 는 redirect, file, text."""
+    out: list[dict] = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        ident, kind = str(item.get("id") or ""), str(item.get("kind") or "")
+        row: dict = {"id": ident, "kind": kind, "title": str(item.get("title") or "").strip()[:60],
+               "desc": str(item.get("desc") or "").strip()[:200], "version": str(item.get("version") or "").strip()[:20],
+               "size": str(item.get("size") or "").strip()[:20], "filename": str(item.get("filename") or "").strip()}
+        if not DOWNLOAD_ID_RE.fullmatch(ident) or not row["title"]:
+            continue
+        if kind == "redirect":
+            spec = parse_redirects({"x": item.get("url")}).get("x")
+            if not spec:
+                continue
+            row["url"] = spec
+        elif kind == "file" and FILENAME_RE.fullmatch(row["filename"]) and str(item.get("path") or "").strip():
+            row["path"] = str(item["path"]).strip()
+        elif kind == "text" and FILENAME_RE.fullmatch(row["filename"]):
+            row["text"] = str(item.get("text") or "")
+        else:
+            continue
+        out.append(row)
+    return out
+
+
+def render_downloads(items: list[dict], wb_version: str = "") -> str:
+    import html as _html
+
+    esc = _html.escape
+    if not items:
+        return ""
+    rows = []
+    for item in items:
+        version = wb_version and f"v{wb_version}" if item["version"] == "auto" else item["version"]
+        meta = " ".join(x for x in (esc(version or ""), esc(item["size"])) if x)
+        rows.append(f'<tr><th scope="row">{esc(item["title"])}</th><td><span class="dl-desc">{esc(item["desc"])}</span></td>'
+                    f'<td class="dl-meta">{meta}</td><td class="dl-act"><a class="dl-go" href="/download/{esc(item["id"])}">Download</a></td></tr>')
+    return ('<div class="dl-wrap"><table aria-labelledby="download-title"><thead><tr><th scope="col">프로그램</th><th scope="col">설명</th>'
+            '<th scope="col">버전</th><th scope="col"><span class="sr">받기</span></th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></div>")
+
+
+def fetch_identity(url: str, token: str, timeout: float = 3.0) -> tuple[str, dict | None]:
+    """LogBook 에 쿠키 값의 주인을 묻는다 → ("ok", 사용자) | ("invalid", None) | ("down", None)."""
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"X-Portal-Token": token})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read(65536).decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return ("invalid", None) if exc.code == 401 else ("down", None)
+    except Exception:  # noqa: BLE001 — LogBook 이 꺼져 있음
+        return "down", None
+    return ("ok", data) if isinstance(data, dict) and data.get("employee_id") else ("invalid", None)
+
+
+def read_cookie(header: str | None, name: str) -> str:
+    for part in (header or "").split(";"):
+        key, _, value = part.strip().partition("=")
+        if key == name:
+            return value.strip()
+    return ""
 
 
 class Stats:
@@ -736,9 +1210,9 @@ class PortalServer(ThreadingHTTPServer):
 
 def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
                 page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS, static_dir: Path = STATIC_DIR,
-                stats: Stats | None = None) -> PortalServer:
+                stats: Stats | None = None, docs_dir: Path = DOCS_DIR, board_store=None) -> PortalServer:
     config = (config or Config()).get()
-    page = Page(page_file, assets, static_dir)
+    page = Page(page_file, assets, static_dir, docs_dir)
     page.versions.warm(config.version_url, wait=1.5)   # 첫 화면에도 버전과 목록이 보이게 잠깐 기다려 읽는다
     page.updates.warm(config.updates_url)
     page.news.warm(config.news_url, wait=1.5)
@@ -747,7 +1221,7 @@ def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
         warm.start()
         warm.join(4.0)
     handler = type("PortalHandler", (Handler,), {"config": config, "page": page, "assets": assets, "static_dir": static_dir,
-                                                 "stats": stats})
+                                                 "stats": stats, "board": board_store or board_mod.Board()})
     server = PortalServer((host, port), handler)
     server.config = config
     threading.Thread(target=keep_fresh, args=(page, config, server.stop), daemon=True).start()
