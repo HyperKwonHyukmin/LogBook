@@ -1,6 +1,6 @@
 // Hi-TESS 메인 페이지 첫 화면 — 선체 하나를 두 프로그램의 눈으로 나눠 그린다(2026-11-30).
 // 왼쪽 = WorkBench 가 본 선체(요소망 + 응력 색띠), 오른쪽 = LogBook 이 본 선체(유리 선체 + 구역 칸).
-// 배는 멤브레인형 LNG 운반선이다(트렁크 갑판, 구상 선수, 탱크 4개). 특정 호선의 도색과 이름은 싣지 않는다.
+// 배는 멤브레인형 LNG 운반선이다(트렁크 갑판, 구상 선수, 탱크 4개). 특정 호선의 도색과 이름, 갑판 위 기둥류는 싣지 않는다.
 // 같은 카메라로 장면 두 개를 가위(scissor)로 나눠 그리므로 이음매를 어디로 옮겨도 선체가 이어진다.
 // 응력 분포는 선체 거더 굽힘(호깅, 새깅)과 전단을 흉내 낸 설명용 그림이다. 실제 해석 결과가 아니다.
 // 구역 경계는 LogBook 선박 지도(frontend/src/lib/shipZones.js)와 같은 값이다.
@@ -41,6 +41,8 @@ function start() {
   const keelRise = (u) => D * (0.6 * Math.pow(1 - sm(0, 0.2, u), 2) + 0.05 * Math.pow(sm(0.95, 1, u), 2));
   const deckAt = (u) => D * (1 + 0.15 * sm(0.87, 1, u) + 0.025 * (1 - sm(0, 0.12, u)));
   const trunkAt = (u) => TRUNK.height * lin(TRUNK.from, TRUNK.from + TRUNK.ramp, u) * (1 - lin(TRUNK.to - TRUNK.ramp, TRUNK.to, u));
+  // 구상 선수: 물 아래(높이 0.25 부근)에서 선수 끝이 앞으로 나오고 옆으로 부푼다. 선체 면 자체를 부풀려 매끈하게 잇는다
+  const BULB = { from: 0.87, length: 0.5, radius: 0.17, at: 0.24, spread: 0.19 };
   function hullPoint(u, s) {
     const [z0, y0] = midSection(s);
     const t = y0 / D;
@@ -48,15 +50,18 @@ function start() {
     const low = sm(0, 0.26 - 0.12 * t, u);
     const stern = low + (1 - low) * 0.66 * t * t;                          // 아래가 먼저 좁아지고 갑판은 넓게 남는다
     const rise = keelRise(u);
+    const bell = Math.exp(-Math.pow(Math.abs(t - BULB.at) / BULB.spread, 3));   // 구상 선수가 있는 높이(끝이 뭉툭하게 3제곱)
+    const v = lin(BULB.from, 1, u);                                        // 구상 선수 시작 0 → 코끝 1
+    const swell = sm(0, 0.55, v) * Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, v - 0.55) / 0.45, 2)));   // 코끝에서 둥글게 닫힌다
     return {
-      x: (u - 0.5) * LEN + 0.5 * Math.pow(t, 1.3) * sm(0.9, 1, u),
+      x: (u - 0.5) * LEN + 0.5 * Math.pow(t, 1.3) * sm(0.9, 1, u) + BULB.length * bell * v * v,
       y: rise + t * (deckAt(u) - rise),
-      z: z0 * (1 - bow) * stern,
+      z: z0 * (1 - bow) * stern + BULB.radius * bell * swell * Math.min(1, z0 / (B * 0.25)),
       t,
     };
   }
 
-  const NU = 120, NS = 18;
+  const NU = 168, NS = 32;                    // 구상 선수가 각지지 않을 만큼 촘촘하게
   const ACROSS = [-1, -TRUNK.foot, -TRUNK.top, -0.2, 0.2, TRUNK.top, TRUNK.foot, 1];   // 갑판을 가로지르는 꺾임 자리
   const pos = [], aU = [], aT = [], aHot = [], aKind = [], idx = [], edge = [];
   const bump = (u, at, w) => Math.exp(-Math.pow((u - at) / w, 2));
@@ -119,31 +124,12 @@ function start() {
     }
   }
   const ux = (u) => (u - 0.5) * LEN;
-  {                                           // 구상 선수 — 물 아래로 앞으로 내민 둥근 코
-    const SW = 12, SH = 8, g = new THREE.SphereGeometry(1, SW, SH);
-    g.rotateZ(Math.PI / 2);                    // 극점을 배 길이 방향으로
-    g.scale(0.5, 0.19, 0.17);
-    g.translate(LEN / 2 - 0.2, 0.25, 0);
-    const p = g.getAttribute('position'), gi = g.getIndex(), base = pos.length / 3;
-    for (let i = 0; i < p.count; i++) push({ x: p.getX(i), y: p.getY(i), z: p.getZ(i) }, Math.min(1, p.getX(i) / LEN + 0.5), p.getY(i) / D, 0, 0);
-    for (let i = 0; i < gi.count; i++) idx.push(base + gi.getX(i));
-    for (let r = 0; r <= SH; r++) for (let c = 0; c < SW; c++) {
-      const v = base + r * (SW + 1) + c;
-      if (r > 0 && r < SH) line(v, v + 1);
-      if (r < SH) line(v, v + SW + 1);
-    }
-  }
   const HOUSE_TOP = D * 1.66, BRIDGE_TOP = D * 1.84, TRUNK_TOP = D + TRUNK.height;
   box(ux(0.112), ux(0.196), deckAt(0.15), HOUSE_TOP, B * 0.66, 5, 4, 4);              // 거주구
   box(ux(0.15), ux(0.19), HOUSE_TOP, BRIDGE_TOP, B * 0.92, 2, 1, 6);                  // 선교와 날개
   box(ux(0.058), ux(0.094), deckAt(0.08), D * 1.72, B * 0.24, 2, 5, 2);               // 연돌
   box(ux(0.285), ux(0.335), TRUNK_TOP, TRUNK_TOP + 0.17, B * 0.2, 3, 1, 2, 3, B * 0.3);   // 화물 기기실
-  for (const zc of [B * 0.38, -B * 0.38]) box(ux(0.56) - 0.03, ux(0.56) + 0.03, TRUNK_TOP, TRUNK_TOP + 0.34, 0.03, 1, 3, 1, 3, zc);   // 매니폴드 크레인 기둥
-  for (let i = 0; i < TANKS; i++) {            // 탱크마다 벤트 마스트
-    const u = (holdEdges[i] + holdEdges[i + 1]) / 2 + 0.03;
-    box(ux(u) - 0.035, ux(u) + 0.035, TRUNK_TOP, TRUNK_TOP + 0.58, 0.035, 1, 4, 1, 3);
-  }
-  box(ux(0.935) - 0.03, ux(0.935) + 0.03, deckAt(0.935), deckAt(0.935) + 0.5, 0.03, 1, 3, 1, 3);   // 선수 마스트
+  // 벤트 마스트, 크레인 기둥 같은 기둥류는 그리지 않는다(2026-11-30 사용자 결정: 탱크 위를 깨끗하게)
 
   const hull = new THREE.BufferGeometry();
   hull.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -208,9 +194,9 @@ function start() {
   const shipA = new THREE.Group(), shipB = new THREE.Group();
   sceneA.add(shipA); sceneB.add(shipB);
   shipA.add(new THREE.Mesh(hull, stressMat));
-  shipA.add(new THREE.LineSegments(mesh, lineMat(0x00183b, 0.5)));
+  shipA.add(new THREE.LineSegments(mesh, lineMat(0x00183b, 0.36)));
   shipB.add(new THREE.Mesh(hull, glassMat));
-  shipB.add(new THREE.LineSegments(mesh, lineMat(0x98c0f8, 0.13)));
+  shipB.add(new THREE.LineSegments(mesh, lineMat(0x98c0f8, 0.09)));
 
   {                                           // 구역을 나누는 가로 격벽과 이중저 안쪽 바닥
     const fill = [], rim = [];
@@ -285,7 +271,7 @@ function start() {
 
   // ── 카메라와 이음매 ────────────────────────────────────────────
   const camera = new THREE.PerspectiveCamera(22, 1, 0.1, 100);
-  const view = { az: 0.22, el: 0.25, px: 0, py: 0, tx: 0, ty: 0 };
+  const view = { az: 0.16, el: 0.24, px: 0, py: 0, tx: 0, ty: 0 };
   const stage = canvas.parentElement, lede = host.querySelector('.lede'), bench = host.querySelector('.bench');
   let W = 1, H = 1, dirty = true;
   const band = { top: 0, bottom: 1 };                      // 선체를 둘 세로 띠(제목 아래 ~ 두 프로그램 칸 위), 화면 높이에 대한 비
@@ -293,12 +279,12 @@ function start() {
     const narrow = W < 760;
     const vt = Math.tan((camera.fov * Math.PI) / 360), hf = Math.atan(vt * camera.aspect);
     const azBase = narrow ? 0.6 : view.az, elBase = narrow ? 0.3 : view.el;
-    const fitW = (LEN * (narrow ? 0.52 : 0.72)) / Math.tan(hf);
-    const fitH = 3.7 / (2 * vt * Math.max(0.12, band.bottom - band.top));   // 선교 꼭대기부터 뱃머리 아래 눈금까지가 띠 안에 들게
+    const fitW = (LEN * (narrow ? 0.58 : 0.62)) / Math.tan(hf);
+    const fitH = 3.1 / (2 * vt * Math.max(0.12, band.bottom - band.top));   // 선교 꼭대기부터 뱃머리 아래 눈금까지가 띠 안에 들게
     const dist = Math.max(9, fitW, fitH);
     const az = azBase + view.px * 0.07, el = elBase - view.py * 0.035;
     const centre = 1 - (band.top + band.bottom);           // 띠 가운데의 화면 좌표(-1 아래 ~ 1 위)
-    const ty = 0.7 - centre * dist * vt;
+    const ty = 0.6 - centre * dist * vt;
     camera.position.set(Math.sin(az) * Math.cos(el) * dist + 0.25, ty + Math.sin(el) * dist, Math.cos(az) * Math.cos(el) * dist);
     camera.lookAt(0.25, ty, 0);
     camera.updateMatrixWorld();
@@ -375,7 +361,7 @@ function start() {
       v3.project(camera);
       const x = (v3.x * 0.5 + 0.5) * W, y = (-v3.y * 0.5 + 0.5) * H;
       a.el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
-      const show = a.zone ? x > sx + 14 : true;
+      const show = a.zone ? x > sx + 14 : y < band.bottom * H - 10;      // 눈금 이름은 아래 프로그램 칸과 겹치면 숨긴다
       a.el.classList.toggle('is-off', !show);
       if (a.zone) a.el.tabIndex = show ? 0 : -1;
     }
