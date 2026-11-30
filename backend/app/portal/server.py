@@ -404,19 +404,26 @@ class Handler(BaseHTTPRequestHandler):
         if user is None:
             return None
         font = self.page.font
+        from urllib.parse import parse_qs
+        params = parse_qs(query)
         if path == "/board":
             if send_body:
                 self._count(go="board")
-            return self._page(HTTPStatus.OK, views.board_list(self.board.list(), user, font), send_body)
+            status = (params.get("status") or [""])[0]
+            status = status if status in board_mod.STATUSES else ""
+            mine = (params.get("mine") or [""])[0] == "1"
+            q = (params.get("q") or [""])[0].strip()[:60]
+            me = str(user.get("employee_id") or "") if mine else ""
+            rows = self.board.list(status=status, author_id=me, q=q)
+            return self._page(HTTPStatus.OK, views.board_list(rows, user, font, self.board.counts(author_id=me), status, mine, q), send_body)
         if path == "/board/new":
             return self._page(HTTPStatus.OK, views.board_new(user, font), send_body)
         post = self._post_of(path)
         if post is None:
             return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "없거나 지워진 요청입니다.", user, font), send_body)
-        from urllib.parse import parse_qs
-        note = {"saved": "답변을 저장했습니다.", "new": "요청을 등록했습니다. 담당자가 확인하면 상태와 답변이 여기에 적힙니다."}.get(
-            (parse_qs(query).get("done") or [""])[0], "")
-        return self._page(HTTPStatus.OK, views.board_post(post, user, font, note), send_body)
+        note = {"saved": "답변을 등록했습니다.", "new": "요청을 등록했습니다. 개발자가 확인하면 이 글에 답변과 처리 상태가 적힙니다."}.get(
+            (params.get("done") or [""])[0], "")
+        return self._page(HTTPStatus.OK, views.board_post(post, user, font, note, self.board.replies(post["id"])), send_body)
 
     def _post_of(self, path: str):
         parts = path.strip("/").split("/")
@@ -443,16 +450,21 @@ class Handler(BaseHTTPRequestHandler):
         if post is None:
             return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "없거나 지워진 요청입니다.", user, font), True)
         is_admin = bool(user.get("is_admin"))
-        if path.endswith("/answer"):
-            if not is_admin:
-                return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "답변은 관리자 등급만 적을 수 있습니다.", user, font), True)
+        if path.endswith("/reply") or path.endswith("/answer"):
+            if not (is_admin or post["author_id"] == by):
+                return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "답변은 개발자와 이 요청을 쓴 사람만 남길 수 있습니다.", user, font), True)
+            content = form.get("content", form.get("answer", ""))
             try:
-                saved = self.board.answer(post["id"], status=form.get("status", ""), answer=form.get("answer", ""), by=by)
-            except ValueError:
-                return self._page(HTTPStatus.BAD_REQUEST, views.message("사용자 게시판", "상태나 답변 길이를 다시 확인해 주세요.", user, font), True)
+                saved = self.board.reply(post["id"], author_id=by, author_name=str(user.get("name") or ""), is_dev=is_admin,
+                                         content=content, status=form.get("status", "") if is_admin else "")
+            except ValueError as exc:
+                text = {"content_empty": "내용을 적어 주세요." + (" 상태만 바꾸려면 다른 상태를 고르세요." if is_admin else ""),
+                        "content_too_long": "내용이 너무 깁니다(5,000자까지).", "status": "상태를 다시 골라 주세요."}.get(str(exc), "입력을 다시 확인해 주세요.")
+                return self._page(HTTPStatus.BAD_REQUEST, views.board_post(post, user, font, replies=self.board.replies(post["id"]),
+                                                                          error=text, draft=content), True)
             if not saved:                        # 그 사이 지워졌다
                 return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "그 사이 지워진 요청이라 저장하지 못했습니다.", user, font), True)
-            return self._redirect(f"/board/{post['id']}?done=saved")
+            return self._redirect(f"/board/{post['id']}?done=saved#composer-title")
         if path.endswith("/delete"):
             if not (is_admin or post["author_id"] == by):
                 return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "자기가 쓴 요청만 지울 수 있습니다.", user, font), True)
@@ -545,7 +557,7 @@ class Handler(BaseHTTPRequestHandler):
         form = {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
         if path == "/join":
             return self._join("", True, form)
-        if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|delete)", path):
+        if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply|delete)", path):
             return self._board_post(path, form)
         return self._not_found(True)
 

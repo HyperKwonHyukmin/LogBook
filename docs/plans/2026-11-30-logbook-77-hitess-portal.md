@@ -21,7 +21,7 @@
 - 80번은 쿠키 값을 `127.0.0.1:9095/api/portal/whoami` 로 보내 상태를 받는다: `member`(WorkBench 활성), `pending`(가입했지만 승인 전), `new`(가입 안 함). 상태는 매번 WorkBench 사용자 표에서 다시 읽는다.
 - 회원 관문(`Handler._identify`): 확인 전이면 `/portal/login` 으로, `new` 면 `/join`, `pending` 이면 '승인 대기' 안내.
 - 회원 가입(`/join`): 사번은 Windows 로 확인한 값만 쓰고(화면에서 못 바꿈) 이름, 회사, 부서, 직급을 받아 WorkBench `POST /api/register` 로 대신 보낸다. 승인은 지금처럼 WorkBench 관리 화면에서.
-- 사용자 게시판(`/board`): `backend/logs/portal/board.sqlite3`(SQLite, git 밖). 대상(WorkBench, LogBook, Hi-TESS 전체, 기타), 상태(접수, 검토 중, 진행 중, 완료, 보류). 글은 회원 누구나 보고 쓴다. 답변과 상태는 LV3, 지우기는 쓴 사람이나 LV3(표시만, `deleted_at`). 사번은 화면에 보이지 않는다.
+- 사용자 게시판(`/board`): `backend/logs/portal/board.sqlite3`(SQLite, git 밖). 대상(WorkBench, LogBook, Hi-TESS 전체, 기타), 상태(접수, 검토 중, 진행 중, 완료, 보류). 글은 회원 누구나 보고 쓴다. 답변은 대화로 쌓인다(`replies` 표): 개발자(LV3) 답변, 쓴 사람의 덧붙임, 개발자가 바꾼 상태 기록. 상태는 LV3 만 바꾸고(답변과 함께 또는 상태만), 지우기는 쓴 사람이나 LV3(표시만, `deleted_at`). 목록은 상태 거르기, 내 요청만, 제목과 내용 찾기. 사번은 화면에 보이지 않는다(2026-11-30 같은 날 대화형으로 바꿈).
 - Download(`/download/<id>`, `portal.json` `downloads`): WorkBench 는 확인 뒤 9091 `/download` 로 넘기고, HiTESS BEAM 은 공유 폴더(UNC)의 zip 을 1MB씩 보내며, ServerIP.txt 는 설정값으로 만든다. 먼저 알린 `/wbdownload` 는 `/download/workbench` 로.
 - 양식(POST)은 Origin, Referer 가 이 이름(hitess.hd.com 등)일 때만 받는다(쿠키도 SameSite=Lax).
 

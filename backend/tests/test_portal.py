@@ -567,15 +567,28 @@ def test_board_write_answer_delete(member_server):
     assert status == 302 and headers["Location"].startswith("/board/1")
     status, _, text = _lab(port, "/board/1?done=new", "kim")
     assert status == 200 and "&lt;b&gt;느려요&lt;/b&gt;" in text and "<b>느려요</b>" not in text and "요청을 등록했습니다" in text
-    assert "관리자 답변" not in text and "이 요청 지우기" in text                                    # 쓴 사람: 지우기만
+    assert "덧붙이기" in text and "개발자 답변" not in text and "이 요청 지우기" in text             # 쓴 사람: 덧붙이기와 지우기
     _, _, other = _lab(port, "/board/1", "lee")
-    assert "이 요청 지우기" not in other and "관리자 답변" not in other
-    assert _post(port, "/board/1/answer", {"status": "완료", "answer": "고쳤습니다"}, "kim")[0] == 403   # 답변은 관리자만
+    assert "이 요청 지우기" not in other and 'name="content"' not in other and "남길 수 있습니다" in other
+    assert _post(port, "/board/1/reply", {"content": "저도요"}, "lee")[0] == 403                        # 남의 글에는 답변 못 함
     assert _post(port, "/board/1/delete", {}, "lee")[0] == 403                                        # 남의 글은 못 지움
-    status, headers, _ = _post(port, "/board/1/answer", {"status": "완료", "answer": "고쳤습니다"}, "admin")
-    assert status == 302 and store.get(1)["status"] == "완료" and store.get(1)["answer"] == "고쳤습니다"
+    # 쓴 사람은 덧붙이되 상태는 못 바꾼다(보낸 status 는 무시)
+    assert _post(port, "/board/1/reply", {"content": "화면 번호는 3", "status": "완료"}, "kim")[0] == 302 and store.get(1)["status"] == "접수"
+    status, headers, _ = _post(port, "/board/1/reply", {"status": "완료", "content": "<i>고쳤습니다</i>"}, "admin")
+    assert status == 302 and store.get(1)["status"] == "완료"
+    kinds = [(r["kind"], r["is_dev"]) for r in store.replies(1)]
+    assert kinds == [("reply", 0), ("reply", 1), ("status", 1)]
+    _, _, page = _lab(port, "/board/1", "lee")
+    assert "&lt;i&gt;고쳤습니다&lt;/i&gt;" in page and "상태를" in page and "개발자" in page
+    assert _post(port, "/board/1/reply", {"status": "완료", "content": ""}, "admin")[0] == 400       # 내용도 상태 변화도 없음
+    assert _post(port, "/board/1/reply", {"status": "보류", "content": ""}, "admin")[0] == 302       # 상태만 바꾸기
     _, _, listing = _lab(port, "/board", "lee")
-    assert "검색 느림" in listing and "완료" in listing and "&lt;김&gt;" in listing and "A2" not in listing   # 사번은 보이지 않는다
+    assert "검색 느림" in listing and "보류" in listing and "&lt;김&gt;" in listing and "A2" not in listing   # 사번은 보이지 않는다
+    assert "개발자 답변" in listing
+    assert "검색 느림" in _lab(port, "/board?status=%EB%B3%B4%EB%A5%98", "lee")[2]                   # 상태로 거르기(보류)
+    assert "검색 느림" not in _lab(port, "/board?status=%EC%99%84%EB%A3%8C", "lee")[2]
+    assert "검색 느림" not in _lab(port, "/board?mine=1", "lee")[2] and "검색 느림" in _lab(port, "/board?mine=1", "kim")[2]
+    assert "검색 느림" in _lab(port, "/board?q=%EB%8A%90%EB%A6%BC", "lee")[2]
     assert _post(port, "/board/1/delete", {}, "kim")[0] == 302 and store.get(1) is None
     assert _lab(port, "/board/1", "kim")[0] == 404
 
@@ -599,7 +612,7 @@ def test_board_answer_on_deleted_post(member_server):
     port, store, _ = member_server
     new_id = store.add(author_id="A2", author_name="김", author_department="", target="기타", title="t", content="c")
     store.delete(new_id, by="A2")
-    assert _post(port, f"/board/{new_id}/answer", {"status": "완료", "answer": "x"}, "admin")[0] == 404
+    assert _post(port, f"/board/{new_id}/reply", {"status": "완료", "content": "x"}, "admin")[0] == 404
 
 
 def test_join_sends_signup_for_new_only(member_server):
