@@ -183,3 +183,4 @@ entry.json `assignees`(사람 정보 사본)가 재구축 원천이다.
   - 기본 위치 `C:\Program Files\Tesseract-OCR` 에 설치한다(PATH 등록은 필요 없다 — `report_index/extractors.py` 가 이 경로를 직접 찾는다). 한국어 데이터 `kor.traineddata`(tesseract-ocr/tessdata, 15,317,715 바이트, SHA256 `9520BFE9…DD20595B`)를 그 아래 `tessdata` 폴더에 넣는다. 영어 `eng.traineddata` 는 설치 파일에 들어 있다.
   - 확인: `& 'C:\Program Files\Tesseract-OCR\tesseract.exe' --list-langs` 에 `eng`, `kor` 가 보이면 된다. 다시 시작할 것은 없다 — 색인 워커가 다음 주기(5분)에 추출 조건이 바뀐 것을 보고 모든 보고서를 다시 뽑는다(OCR 때문에 몇 시간 걸린다). Tesseract 는 스레드 1개로 돌린다(`OMP_THREAD_LIMIT`, API 가 CPU 를 뺏기지 않게).
   - 문서 화면 본문 검색만 OCR 을 쓴다. 검색 화면의 자료 검색(올릴 때 본문 추출)은 OCR 을 하지 않는다.
+  - 한국어 OCR 은 음절마다 띄어 써서 한글 음절 사이 공백을 붙여 저장한다(v4). 그래서 '입력 문구 그대로' 로 띄어 쓴 한글 문구는 OCR 본문에서 못 찾는다(기본 검색은 찾는다).

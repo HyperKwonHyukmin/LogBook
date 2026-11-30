@@ -41,6 +41,8 @@ Hi-TESS LogBook(구조해석 자료 창고). 무엇·어떻게 쓰는지는 `REA
 - **알려진 결함(2026-11-20 설명서 촬영 중 발견)**: ~~올린 직후 확정하면 MySQL 1213 교착으로 500~~ → **2026-11-23 고침**(68 0단계): 본문 추출 작업이 파일 행(외래 키 공유 잠금) → 자료 행 순서로 잠가 확정(자료 → 파일)과 엇갈렸다. 추출이 호선을 찾으면 자료 행부터 잠그고(`extract/job.run_extract`), 확정 API 와 자동 확정은 1213 이면 다시 시도한다(`service.with_deadlock_retry`, 파일 이동이 멱등이라 안전). 활동 기록에 검토 서명자가 사번으로 보이는 경우는 아직 원인 미확인.
 - **휴지통은 버린 사람의 것(2026-11-25 사용자 결정)**: 목록은 자기가 버린 것만, LV3 은 [모두]로 전체(`GET /api/trash?scope=all`). 영구 삭제는 LV3 또는 자기가 버린 자기 자료(`DELETE /api/trash/{id}`, `entries/trash_owner.py`). 버린 사람은 감사 기록 `ENTRY_TRASH`, `DRAFT_DISCARD` 의 가장 최근 사람(없으면 올린 사람) — 휴지통으로 보내는 새 경로를 만들면 이 두 감사 동작 중 하나를 꼭 남길 것.
 - 스키마를 바꾸는 테스트에는 `@pytest.mark.fresh_schema`(README '개발 PC' 끝).
+  전체 시험이 출력 없이 멈추면 끊기 전에 `SHOW FULL PROCESSLIST` 를 본다 — 2026-11-30 `test_access_15` 에서 같은 pytest 프로세스의 쉬는 연결(트랜잭션 연 채)이 conftest 의 표 재생성(`drop_all`)을 'Waiting for table metadata lock' 으로 40분 막았다(재현 안 됨, 원인 미확정). 끊으면 기다리던 ALTER 가 실행돼 위 `Can't DROP` 상태가 된다.
+- **보고서 본문 색인 추출기(22, `report_index/extractors.py`)의 결과를 바꾸면 `VERSION` 을 올린다** — 캐시 폴더가 바뀌어 145 가 보고서 전부를 다시 뽑는다(OCR 포함 몇 시간, 2026-11-30 v4). 145 에는 Tesseract 5.3.3 + kor 가 있다(README 운영 참고).
 - 계획 문서는 `docs/plans/YYYY-MM-DD-logbook-NN-<주제>.md`, 번호는 `docs/plans/README.md` 표에 올린다. 다른 계획이 미리 잡아 둔 번호(예: 32 가 33·34 예약)는 건너뛴다. 다른 세션이 커밋 전에 번호를 잡았을 수 있으니 문서를 만들기 직전에 `docs/plans` 폴더와 표를 다시 본다(2026-11-05 — 52 가 두 세션에서 겹쳐 결론·검토 서명을 53 으로 옮김).
 - **개발 이력(업데이트 이력)** = `backend/app/changelog/changelog.json`, 관리자가 관리 › 업데이트 이력(`/admin/updates`)에서 본다(46).
   사용자가 **"변경사항 기록해" · "업데이트 이력 작성해" · "개발 이력에 등록해"** 라고 하면 지난 기록 뒤의 커밋을 보고 이 파일의 `items` 맨 앞에 더한다(2026-10-22 지시).
