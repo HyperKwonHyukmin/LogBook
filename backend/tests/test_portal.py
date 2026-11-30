@@ -264,11 +264,15 @@ def test_shipped_config_and_page():
     assert "download" not in cfg.redirects
     assert cfg.redirects["wbupdates"] == {"port": 9091, "scheme": "http", "path": "updates"}     # WorkBench 업데이트 안내
     assert cfg.updates_url == "http://127.0.0.1:9091/updates/updates.json"
+    # 연구실 전용 공간: 협의체 과제 관리는 WorkBench 서버의 화면으로 넘긴다(사용자가 준 주소 그대로)
+    assert cfg.redirects["council"] == {"url": "https://10.14.42.145:9091/council/"}
+    assert portal.target_url(cfg.redirects["council"], "hitess.hd.com", "", "") == "https://10.14.42.145:9091/council/"
     assert cfg.legacy["logbook.hd.com"]["port"] == 9095                    # 예전 이름은 통째로 LogBook 으로
     html = portal.PAGE_FILE.read_text(encoding="utf-8")
     assert 'href="/wbdownload"' in html and 'href="/logbook"' in html and 'href="/download"' not in html
     assert "{{WB_VERSION_LINE}}" in html and "/static/hero.js?v={{ASSET_V}}" in html and "{{WB_UPDATES}}" in html
     assert 'href="/wbupdates"' in html and 'href="#updates"' in html
+    assert 'href="/council"' in html and 'href="#lab"' in html
     rendered = portal.Page().render(cfg).decode("utf-8")
     assert "{{" not in rendered                                            # 채우지 못한 자리가 없다
     hero = (portal.STATIC_DIR / "hero.js").read_text(encoding="utf-8")

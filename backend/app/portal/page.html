@@ -189,6 +189,24 @@ section{position:relative}
 .news-more,.news-none{margin-top:16px;font-size:13.5px;line-height:1.7;color:var(--n-500)}
 .news-none{margin-top:0;padding:20px 0;border-top:1px solid var(--n-200);border-bottom:1px solid var(--n-200);font-size:15px;color:var(--n-600)}
 
+/* ── 연구실 전용 공간 ──────────────────────────── */
+.lab{padding:112px 0 120px;background:var(--n-50);border-top:1px solid var(--n-200)}
+.lab .wrap{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:72px;align-items:start}
+.lab h2{font-size:clamp(26px,2.6vw,36px);line-height:1.28;font-weight:600;letter-spacing:-.026em;color:var(--n-900);text-wrap:balance}
+.lab .what{margin-top:14px;font-size:16px;line-height:1.75;color:var(--n-600);max-width:24em}
+.rooms{list-style:none;margin:0;padding:0;border-top:1px solid var(--n-200)}
+.rooms li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 32px;padding:22px 0;border-bottom:1px solid var(--n-200)}
+.rooms b{display:block;font-size:18px;line-height:1.4;font-weight:600;letter-spacing:-.012em;color:var(--n-900)}
+.rooms .desc{display:block;margin-top:4px;font-size:14.5px;line-height:1.65;color:var(--n-600)}
+.rooms .who{display:block;margin-top:10px;font-size:13px;line-height:1.7;color:var(--n-600)}
+.rooms .who svg{display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;color:var(--n-500)}
+.rooms .who code{color:var(--n-700)}
+.rooms .enter{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 18px;border-radius:7px;background:var(--brand);color:#fff;font-size:15px;font-weight:600;
+  text-decoration:none;white-space:nowrap;transition:background-color .15s,transform .2s var(--ease)}
+.rooms .enter:hover{background:var(--brand-hover);transform:translateY(-1px)}
+.rooms .enter svg{width:17px;height:17px;transition:transform .2s var(--ease)}
+.rooms .enter:hover .arrow{transform:translateX(4px)}
+
 /* ── 주소 안내: 헤리티지 그린 면 ───────────────── */
 .addr{padding:96px 0;background:var(--green);color:#fff}
 .addr ::selection{background:#fff;color:var(--green-deep)}
@@ -221,7 +239,7 @@ footer a:hover{color:var(--on-navy)}
 @media (max-width:1080px){
   .wrap{padding:0 28px}
   .legend{left:28px} .note{right:28px}
-  .about .wrap,.addr .wrap,.updates .wrap{grid-template-columns:1fr;gap:36px;align-items:start}
+  .about .wrap,.addr .wrap,.updates .wrap,.lab .wrap{grid-template-columns:1fr;gap:36px;align-items:start}
   .prog{grid-template-columns:1fr;gap:36px}
   .bench .wrap{gap:40px}
 }
@@ -243,7 +261,9 @@ footer a:hover{color:var(--on-navy)}
   .about{padding:80px 0 72px} .programs{padding-bottom:80px} .prog{padding:48px 0}
   .list{columns:1}
   .flow{padding:72px 0 80px}
-  .updates{padding:72px 0 80px}
+  .updates,.lab{padding:72px 0 80px}
+  .rooms li{grid-template-columns:1fr}
+  .rooms .enter{justify-content:center}
   .news a{grid-template-columns:1fr;gap:4px}
   .track{grid-template-columns:1fr;gap:36px;margin-top:44px}
   .track li{padding:0 0 0 40px}
@@ -270,6 +290,7 @@ footer a:hover{color:var(--on-navy)}
       <a href="#programs">프로그램</a>
       <a href="#flow">일의 흐름</a>
       <a href="#updates">업데이트 안내</a>
+      <a href="#lab">연구실 전용</a>
       <a href="#addr">주소 안내</a>
     </nav>
     <div class="quick">
@@ -429,6 +450,25 @@ footer a:hover{color:var(--on-navy)}
     <div>
       {{WB_UPDATES}}
     </div>
+  </div>
+</section>
+
+<section class="lab" id="lab" aria-labelledby="lab-title">
+  <div class="wrap">
+    <div>
+      <h2 id="lab-title">연구실 전용 공간</h2>
+      <p class="what">구조시스템연구실과 관리자가 쓰는 화면입니다. 누구에게나 이 목록은 보이지만, 들어갈 때 각 화면이 로그인을 확인합니다.</p>
+    </div>
+    <ul class="rooms">
+      <li>
+        <div>
+          <b>구조해석 자동화 협의체 과제 관리</b>
+          <span class="desc">부서별 자동화 수요 과제와 진행 기록을 과제, 보드, 타임라인으로 봅니다.</span>
+          <span class="who"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>WorkBench 관리자 계정으로 로그인해야 열립니다. 짧은 주소 <code>hitess.hd.com/council</code></span>
+        </div>
+        <a class="enter" href="/council">과제 관리 열기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      </li>
+    </ul>
   </div>
 </section>
 

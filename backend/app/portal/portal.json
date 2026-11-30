@@ -15,6 +15,9 @@
     "wbupdates": {
       "port": 9091,
       "path": "updates"
+    },
+    "council": {
+      "url": "https://10.14.42.145:9091/council/"
     }
   },
   "legacy_hosts": {
