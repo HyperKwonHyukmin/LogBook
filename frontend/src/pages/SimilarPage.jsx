@@ -8,6 +8,7 @@ import { ErrorNote } from '../components/ui/Page.jsx';
 import { RowsSkeleton } from '../components/ui/Skeleton.jsx';
 import { HullChip } from '../components/ui/Status.jsx';
 import { Segmented } from '../components/ui/Tabs.jsx';
+import SearchModeTabs from '../components/search/SearchModeTabs.jsx';
 import ModelPicker from '../components/similar/ModelPicker.jsx';
 import ModelThumb from '../components/viewer/ModelThumb.jsx';
 import { errorText } from '../lib/labels.js';
@@ -127,9 +128,11 @@ export default function SimilarPage() {
 
   return (
     <div className="px-6 pb-10 pt-5 min-[1441px]:px-8">
-      <header className="mb-4 border-b border-n-200 pb-4">
+      {/* 2026-11-30 — 메뉴에서 빠져 검색 아래 셋째 탭이 됐다. 문서 화면처럼 머리말 아래에 [자료 | 문서 본문 | 비슷한 모델] */}
+      <header className="mb-4 border-b border-n-200">
         <h1 className="text-title font-semibold tracking-[-0.018em] text-n-900">비슷한 모델 찾기</h1>
-        <p className="mt-1 text-ui text-n-600">새 해석을 시작하기 전에, 비슷한 모델을 누가 해석했고 결과가 어땠는지 찾습니다. 기준 BDF 와 같은 점·다른 점을 함께 보여 줍니다.</p>
+        <p className="mt-1 mb-3 text-ui text-n-600">새 해석을 시작하기 전에, 비슷한 모델을 누가 해석했고 결과가 어땠는지 찾습니다. 기준 BDF 와 같은 점·다른 점을 함께 보여 줍니다.</p>
+        <SearchModeTabs current="similar" />
       </header>
 
       <section aria-label="기준 BDF"

@@ -25,6 +25,15 @@ function renderPage(path = '/similar?file=1', map = {}) {
   render(<MemoryRouter initialEntries={[path]}><SimilarPage /></MemoryRouter>);
 }
 
+test('2026-11-30 — 검색 아래 셋째 탭이다: [자료 | 문서 본문 | 비슷한 모델] 중 비슷한 모델이 현재', async () => {
+  renderPage();
+  const tabs = screen.getByRole('navigation', { name: '검색 대상' });
+  expect(within(tabs).getByRole('link', { name: '비슷한 모델' })).toHaveAttribute('aria-current', 'page');
+  expect(within(tabs).getByRole('link', { name: '자료' })).toHaveAttribute('href', '/');
+  expect(within(tabs).getByRole('link', { name: '문서 본문' })).toHaveAttribute('href', '/reports');
+  await screen.findByRole('listbox', { name: '찾은 모델' });
+});
+
 test('같은 설계를 한 줄로 묶고 같은 점·다른 점을 보인다', async () => {
   renderPage();
   const list = await screen.findByRole('listbox', { name: '찾은 모델' });

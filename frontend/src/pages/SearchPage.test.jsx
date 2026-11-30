@@ -539,6 +539,8 @@ test('48 — [자료 | 문서 본문] 전환은 검색어만 들고 문서 화�
   const tabs = screen.getByRole('navigation', { name: '검색 대상' });
   expect(within(tabs).getByRole('link', { name: '자료' })).toHaveAttribute('aria-current', 'page');
   expect(within(tabs).getByRole('link', { name: '문서 본문' })).toHaveAttribute('href', '/reports?q=9999+%EA%B0%95%EB%8F%84');
+  // 2026-11-30 — 비슷한 모델은 기준이 BDF 라 검색어를 들고 가지 않는다
+  expect(within(tabs).getByRole('link', { name: '비슷한 모델' })).toHaveAttribute('href', '/similar');
 });
 
 test('찾는 자료가 없으면 같은 검색어로 문서 본문 검색에 가는 길을 준다(2026-11-18)', async () => {

@@ -1,11 +1,12 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Anchor, Grid2x2Check, Inbox, Library, NotebookPen, ScanSearch, Search, Settings, Trash2 } from 'lucide-react';
+import { Anchor, Grid2x2Check, Inbox, Library, NotebookPen, Search, Settings, Trash2 } from 'lucide-react';
 import Spinner from '../ui/Spinner.jsx';
 import { useInboxSummary } from './InboxSummary.jsx';
 import { countText, useNews } from '../../lib/news.js';
 
 // 48 — 문서 본문 검색(/reports)·분류(/browse, 태그 동의어 /tags)는 검색 화면 안에서 들어가므로 '검색' 아래에서 강조한다
-const IN_SEARCH = ['/reports', '/browse', '/tags'];
+// 2026-11-30 — 비슷한 모델 찾기(/similar)도 검색 화면의 셋째 탭으로 옮겼다(사용자 결정, 메뉴 8 → 7)
+const IN_SEARCH = ['/reports', '/browse', '/tags', '/similar'];
 
 // 48 — 업무별 묶음(찾기 9 → 6). 문서·분류·최근 비교는 메뉴에서 빼고 화면 안 단추로 옮겼다(옛 주소는 그대로 열린다).
 // 2026-11-05 — 즐겨찾기는 검색 머리말의 '즐겨찾기만'(fav=1)으로, 갖춤 현황·관계 지도는 '살펴보기' 하나(위쪽 탭)로,
@@ -17,7 +18,6 @@ const GROUPS = [
     { to: '/hulls', label: '호선', icon: Anchor, also: ['/h/'] }, // 호선 화면(/h/9999)도 '호선' 메뉴 아래
     // 69 — 업무별 모음(대상 화면 /t/Unit). 2026-11-23 사용자 결정으로 메뉴 8 → 9(호선과 같은 목적지 화면이라 탭으로 숨기면 찾지 못한다)
     { to: '/targets', label: '업무별 모음', icon: Library, also: ['/t/'] },
-    { to: '/similar', label: '비슷한 모델 찾기', icon: ScanSearch }, // 27 — 기준 BDF 와 비슷한 확정 모델
     { to: '/graph', label: '자료 현황', icon: Grid2x2Check, also: ['/coverage'] }, // 25 관계 지도 · 26 갖춤 현황(첫 탭이 관계 지도, 2026-11-06)
     // 64 — 나의 메모(개인 지식 노트). 2026-11-19 사용자 결정으로 메뉴 7 → 8(날마다 따로 찾아 들어가는 화면이라)
     { to: '/notes', label: '나의 메모', icon: NotebookPen },
