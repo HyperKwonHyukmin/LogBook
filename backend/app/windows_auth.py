@@ -6,7 +6,7 @@
 
 - NTLM 은 한 TCP 연결에서 두 번 오간다(협상 → 도전 → 응답). 진행 중인 SSPI 상태를 연결(클라이언트 IP + 포트)마다
   30초 들고 있는다. ⚠ 프로세스 메모리라 API 는 uvicorn 프로세스 하나여야 한다(server_manager.API_CMD, --workers 금지).
-- 받는 계정은 설정된 도메인(LOGBOOK_AD_DOMAIN, 기본 HHI)의 사번 모양 이름뿐이다.
+- 받는 계정은 설정된 도메인(LOGBOOK_AD_DOMAIN, 기본 HHI, 그리고 LOGBOOK_AD_WINDOWS_DOMAINS, 기본 VMDC)의 사번 모양 이름뿐이다.
 - 틀린 시도는 사번·IP 별로 세어 도메인 컨트롤러에 묻기 전에 막는다(직원 회사 계정 잠금 방지).
 - 토큰은 기록하지 않는다."""
 from __future__ import annotations
@@ -154,11 +154,21 @@ def ntlm_claimed_account(authorization: str) -> str | None:
     return f"{domain}\\{user}" if user else None
 
 
+def windows_domains() -> frozenset[str]:
+    """자동 로그인이 받는 도메인 = LOGBOOK_AD_DOMAIN(기본 HHI) + LOGBOOK_AD_WINDOWS_DOMAINS(쉼표, 기본 VMDC).
+
+    왜(2026-12-01): VMDC(가상 PC) 사용자는 Windows 계정이 VMDC\\<사번> 이다. 145(HHI)가 트러스트로 인증까지 마친 뒤
+    도메인이 HHI 가 아니라고 거절해 메인 페이지 게시판에서 '사번 계정이 아닌 Windows 계정' 이 떴다.
+    WorkBench 는 2026-11-09 에 같은 일로 VMDC 를 넣었다(docs/platform/auth.md). 넣는 도메인은 계정 이름 = 본인 사번이
+    보장되는 곳만 — 아니면 남의 사번으로 들어온다. 기본 도메인은 늘 포함한다(목록에서 빠뜨려도 일반 PC 가 멈추지 않게)."""
+    return frozenset({settings.ad_domain.upper(), *settings.ad_extra_domains})
+
+
 def employee_id_from_account(account: str, domain: str | None = None) -> str | None:
-    """'HHI\\a476854' → 'A476854'. 다른 도메인·로컬 계정·사번 모양이 아니면 None."""
-    expected = (domain or settings.ad_domain).upper()
+    """'HHI\\a476854' → 'A476854'. 받는 도메인(windows_domains)이 아니거나 로컬 계정·사번 모양이 아니면 None."""
+    allowed = frozenset({domain.upper()}) if domain else windows_domains()
     dom, sep, name = (account or "").partition("\\")
-    if not sep or dom.strip().upper() != expected:
+    if not sep or dom.strip().upper() not in allowed:
         return None
     employee_id = name.strip().upper()
     return employee_id if EMPLOYEE_ID_PATTERN.fullmatch(employee_id) else None

@@ -140,7 +140,7 @@ SHOW GRANTS FOR '<logbook 계정>'@'<호스트>';
 서버는 pywin32 `sspi` 로 확인하고 사번 로그인과 같은 절차(WorkBench 표 활성 확인)를 밟는다. 설계·남은 일은 `docs/plans/2026-11-06-logbook-55-windows-login.md`.
 
 - `LOGBOOK_AUTH_MODE` — 비움(기본) = 사번만 로그인도 열림(개발 PC·테스트). `windows` = 사번만 로그인을 닫는다(403 `employee_id_login_disabled`). 들어오는 길은 Windows 계정과 WorkBench(`/sso`)뿐이다.
-- `LOGBOOK_WINDOWS_LOGIN=0` 이면 Windows 계정 로그인을 끈다. `LOGBOOK_AD_DOMAIN` 기본 `HHI`.
+- `LOGBOOK_WINDOWS_LOGIN=0` 이면 Windows 계정 로그인을 끈다. `LOGBOOK_AD_DOMAIN` 기본 `HHI`. `LOGBOOK_AD_WINDOWS_DOMAINS`(쉼표, 기본 `VMDC`)는 자동 로그인이 더 받는 도메인이다. VMDC(가상 PC) 계정은 `VMDC\<사번>` 이라 넣었다(2026-12-01, WorkBench `AD_WINDOWS_DOMAINS` 와 같음). 계정 이름이 본인 사번인 도메인만 넣는다.
 - 스크립트·관리 작업: `curl.exe --negotiate -u : -X POST http://10.14.42.145:9095/api/auth/windows` → `{token, user}`(본문 없이 보낸다).
 - ⚠ NTLM 상태를 프로세스 메모리에 두므로 API 는 uvicorn 프로세스 하나로 돈다(`server_manager.py` `API_CMD` = `python -m app.serve`, 포트가 둘이어도 프로세스는 하나. `--workers` 나 포트별 서버를 따로 띄우지 않는다).
 
