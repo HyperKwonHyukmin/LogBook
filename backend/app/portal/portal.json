@@ -11,6 +11,10 @@
     "wbdownload": {
       "port": 9091,
       "path": "download"
+    },
+    "wbupdates": {
+      "port": 9091,
+      "path": "updates"
     }
   },
   "legacy_hosts": {
@@ -18,5 +22,6 @@
       "port": 9095
     }
   },
-  "workbench_version_url": "http://127.0.0.1:9091/api/version"
+  "workbench_version_url": "http://127.0.0.1:9091/api/version",
+  "workbench_updates_url": "http://127.0.0.1:9091/updates/updates.json"
 }

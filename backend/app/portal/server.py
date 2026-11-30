@@ -99,6 +99,7 @@ class Config:
         self.legacy: dict[str, dict] = {}         # 예전 호스트 이름 → 통째로 넘길 곳(logbook.hd.com → 9095)
         self.hosts: tuple[str, ...] = DEFAULT_HOSTS
         self.version_url: str = ""
+        self.updates_url: str = ""               # WorkBench 업데이트 안내 목록(JSON)
 
     def get(self) -> "Config":
         try:
@@ -117,11 +118,13 @@ class Config:
                         raise ValueError("hosts 는 목록이어야 합니다")
                     hosts = tuple(h.strip().lower() for h in hosts if isinstance(h, str) and HOST_RE.fullmatch(h.strip()))
                     url = str(data.get("workbench_version_url") or "").strip()
+                    news = str(data.get("workbench_updates_url") or "").strip()
                     redirects = parse_redirects(data.get("redirects"))
                     legacy = parse_redirects(data.get("legacy_hosts"), hosts=True)
                     # 다 읽은 뒤 한꺼번에 바꾼다(반쯤 바뀐 설정을 요청이 보지 않게)
                     self.redirects, self.legacy, self.hosts = redirects, legacy, hosts or DEFAULT_HOSTS
                     self.version_url = url if re.match(r"https?://", url) else ""
+                    self.updates_url = news if re.match(r"https?://", news) else ""
                 except (OSError, ValueError, TypeError, AttributeError) as exc:
                     print(f"WARNING: {self.path.name} 을 읽지 못했습니다({type(exc).__name__}: {exc}). 직전 설정을 씁니다", flush=True)
                 self._mtime = mtime
@@ -272,22 +275,24 @@ NOT_FOUND = """<!doctype html><html lang="ko"><meta charset="utf-8"><title>Hi-TE
 <p style="font-size:15px">없는 주소입니다.</p><p><a href="/" style="color:#002554">Hi-TESS 첫 화면으로</a></p></body></html>"""
 
 
-class VersionCache:
-    """WorkBench 버전(9091 /api/version)을 서버에서 읽어 둔다. 브라우저가 9091 을 직접 부르면 CORS 에 막힌다
-    (WorkBench 허용 목록이 고정). 요청을 막지 않게 뒤에서 읽고, 못 읽으면 버전 줄을 비운다."""
+class Fetched:
+    """WorkBench 서버(9091)의 JSON 을 서버에서 읽어 둔다. 브라우저가 9091 을 직접 부르면 CORS 에 막힌다
+    (WorkBench 허용 목록이 고정). 요청을 막지 않게 뒤에서 읽고, 못 읽으면 직전 값을 그대로 쓴다."""
 
     TTL = 600.0
     TIMEOUT = 2.0
+    LIMIT = 2_000_000
 
-    def __init__(self):
-        self.value = ""
+    def __init__(self, parse, empty):
+        self.value = empty
+        self._parse = parse
         self._at = 0.0
         self._busy = False
         self._lock = threading.Lock()
 
-    def get(self, url: str) -> str:
+    def get(self, url: str):
         if not url:
-            return ""
+            return self.value
         with self._lock:
             stale = time.monotonic() - self._at > self.TTL
             if stale and not self._busy:
@@ -295,18 +300,80 @@ class VersionCache:
                 threading.Thread(target=self._refresh, args=(url,), daemon=True).start()
         return self.value
 
+    def warm(self, url: str, wait: float = 2.5) -> None:
+        """처음 한 번은 잠깐 기다려 읽는다(서버가 뜬 직후의 첫 화면에도 값이 보이게)."""
+        if not url:
+            return
+        with self._lock:
+            self._busy = True
+        thread = threading.Thread(target=self._refresh, args=(url,), daemon=True)
+        thread.start()
+        thread.join(wait)
+
     def _refresh(self, url: str) -> None:
         import urllib.request
 
         try:
             with urllib.request.urlopen(url, timeout=self.TIMEOUT) as resp:
-                version = str(json.loads(resp.read().decode("utf-8")).get("version") or "")
-            self.value = version if re.fullmatch(r"[0-9][0-9A-Za-z.+-]{0,30}", version) else ""
+                self.value = self._parse(json.loads(resp.read(self.LIMIT).decode("utf-8")))
         except Exception:  # noqa: BLE001 — WorkBench 가 꺼져 있어도 안내 페이지는 열린다
-            self.value = ""
+            pass
         finally:
             with self._lock:
                 self._at, self._busy = time.monotonic(), False
+
+
+def parse_version(data) -> str:
+    version = str(data.get("version") or "") if isinstance(data, dict) else ""
+    return version if re.fullmatch(r"[0-9][0-9A-Za-z.+-]{0,30}", version) else ""
+
+
+class VersionCache(Fetched):
+    """WorkBench 버전(9091 /api/version)."""
+
+    def __init__(self):
+        super().__init__(parse_version, "")
+
+
+UPDATES_SHOWN = 5
+UPDATE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}")
+
+
+def parse_updates(data) -> dict:
+    """WorkBench 업데이트 안내(9091 /updates/updates.json) → {"total": 건수, "items": 최근 몇 건}.
+    남의 서버가 준 값이라 모양을 확인하고 길이를 자른다(화면에 넣을 때 한 번 더 이스케이프한다)."""
+    entries = data.get("entries") if isinstance(data, dict) else None
+    items: list[dict] = []
+    total = 0
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        ident, date, title = str(entry.get("id") or ""), str(entry.get("date") or ""), str(entry.get("title") or "").strip()
+        if not UPDATE_ID_RE.fullmatch(ident) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) or not title:
+            continue
+        total += 1
+        if len(items) < UPDATES_SHOWN:
+            items.append({"id": ident, "date": date, "title": title[:120],
+                          "app": str(entry.get("app") or "").strip()[:60],
+                          "summary": str(entry.get("summary") or "").strip()[:240]})
+    return {"total": total, "items": items}
+
+
+def render_updates(found: dict) -> str:
+    """메인 페이지의 'WorkBench 업데이트 안내' 목록. 못 읽었으면 안내 한 줄(모두 보기 단추는 페이지에 늘 있다)."""
+    import html as _html
+
+    esc = _html.escape
+    if not found.get("items"):
+        return '<p class="news-none">지금은 최근 목록을 불러오지 못했습니다. 왼쪽 단추로 WorkBench 업데이트 안내를 열어 주세요.</p>'
+    rows = []
+    for item in found["items"]:
+        app = f'<span class="app">{esc(item["app"])}</span>' if item["app"] else ""
+        summary = f'<span class="sum">{esc(item["summary"])}</span>' if item["summary"] else ""
+        rows.append(f'<li><a href="/wbupdates/{esc(item["id"])}"><time datetime="{esc(item["date"])}">{esc(item["date"])}</time>'
+                    f'<span class="body">{app}<b>{esc(item["title"])}</b>{summary}</span></a></li>')
+    more = f'<p class="news-more">WorkBench 업데이트 안내에 모두 {found["total"]}건이 있습니다.</p>' if found["total"] > len(rows) else ""
+    return '<ol class="news">' + "".join(rows) + "</ol>" + more
 
 
 def asset_version(static_dir: Path = STATIC_DIR) -> str:
@@ -325,19 +392,21 @@ def asset_version(static_dir: Path = STATIC_DIR) -> str:
 
 
 class Page:
-    """page.html 의 {{이름}} 자리를 채운다. 글꼴 CSS 와 틀은 처음 한 번 읽고, 버전 줄만 요청마다 바꾼다."""
+    """page.html 의 {{이름}} 자리를 채운다. 글꼴 CSS 와 틀은 처음 한 번 읽고, 버전 줄과 업데이트 목록만 요청마다 바꾼다."""
 
     def __init__(self, page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS, static_dir: Path = STATIC_DIR):
         text = page_file.read_text(encoding="utf-8")
         self._template = text.replace("{{FONT_CSS}}", font_css(assets)).replace("{{ASSET_V}}", asset_version(static_dir))
         self.versions = VersionCache()
+        self.updates = Fetched(parse_updates, {"total": 0, "items": []})
 
     def render(self, config: Config) -> bytes:
         import html as _html
 
         version = self.versions.get(config.version_url)
         line = f'최신 버전 <code>v{_html.escape(version)}</code>' if version else ""
-        return self._template.replace("{{WB_VERSION_LINE}}", line).encode("utf-8")
+        news = render_updates(self.updates.get(config.updates_url))
+        return self._template.replace("{{WB_VERSION_LINE}}", line).replace("{{WB_UPDATES}}", news).encode("utf-8")
 
 
 class PortalServer(ThreadingHTTPServer):
@@ -357,6 +426,7 @@ def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
     config = (config or Config()).get()
     page = Page(page_file, assets, static_dir)
     page.versions.get(config.version_url)      # 첫 화면에도 버전이 보이게 미리 읽기 시작
+    page.updates.warm(config.updates_url)      # 업데이트 목록은 잠깐 기다려 읽는다(빈 목록으로 첫 화면이 나가지 않게)
     handler = type("PortalHandler", (Handler,), {"config": config, "page": page, "assets": assets, "static_dir": static_dir})
     server = PortalServer((host, port), handler)
     server.config = config

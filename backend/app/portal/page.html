@@ -141,12 +141,13 @@ section{position:relative}
 .prog h3{font-size:30px;line-height:1.2;font-weight:600;letter-spacing:-.024em;color:var(--n-900)}
 .prog h3 b{font-weight:600;color:var(--brand)}
 .prog .what{margin-top:16px;font-size:16px;line-height:1.75;color:var(--n-700);max-width:26em}
-.prog .go{display:inline-flex;align-items:center;gap:8px;margin-top:24px;height:44px;padding:0 18px;border-radius:7px;background:var(--brand);color:#fff;
+.prog .go,.updates .go{display:inline-flex;align-items:center;gap:8px;margin-top:24px;height:44px;padding:0 18px;border-radius:7px;background:var(--brand);color:#fff;
   font-size:15px;font-weight:600;text-decoration:none;transition:background-color .15s,transform .2s var(--ease)}
-.prog .go:hover{background:var(--brand-hover);transform:translateY(-1px)}
-.prog .go svg{width:17px;height:17px;transition:transform .2s var(--ease)}
-.prog .go:hover .arrow{transform:translateX(4px)} .prog .go:hover .down{transform:translateY(2px)}
-.prog .how{margin-top:14px;font-size:13.5px;color:var(--n-500)}
+.prog .go:hover,.updates .go:hover{background:var(--brand-hover);transform:translateY(-1px)}
+.prog .go svg,.updates .go svg{width:17px;height:17px;transition:transform .2s var(--ease)}
+.prog .go:hover .arrow,.updates .go:hover .arrow{transform:translateX(4px)} .prog .go:hover .down{transform:translateY(2px)}
+.prog .how,.updates .how{margin-top:14px;font-size:13.5px;color:var(--n-500)}
+.updates .how code{color:var(--n-700)}
 .list{list-style:none;margin:0;padding:0;columns:2;column-gap:48px}
 .list li{break-inside:avoid;padding:13px 0;border-bottom:1px solid var(--n-200)}
 .list b{display:block;font-size:15.5px;font-weight:600;color:var(--n-900);letter-spacing:-.005em}
@@ -167,6 +168,24 @@ section{position:relative}
 .track b::before{content:counter(step,decimal-leading-zero);margin-right:12px;font-family:var(--mono);font-size:13px;font-weight:500;color:var(--n-500);vertical-align:2px}
 .track em{display:block;margin-top:4px;font-style:normal;font-size:13.5px;font-weight:500;color:var(--brand)}
 .track p{margin-top:12px;font-size:15px;line-height:1.75;color:var(--n-600);max-width:22em}
+
+/* ── WorkBench 업데이트 안내 ───────────────────── */
+.updates{padding:112px 0 120px;background:var(--n-0);border-top:1px solid var(--n-200)}
+.updates .wrap{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:72px;align-items:start}
+.updates h2{font-size:clamp(26px,2.6vw,36px);line-height:1.28;font-weight:600;letter-spacing:-.026em;color:var(--n-900);text-wrap:balance}
+.updates .what{margin-top:14px;font-size:16px;line-height:1.75;color:var(--n-600);max-width:24em}
+.news{list-style:none;margin:0;padding:0;border-top:1px solid var(--n-200)}
+.news li{border-bottom:1px solid var(--n-200)}
+.news a{display:grid;grid-template-columns:96px minmax(0,1fr);gap:20px;margin:0 -14px;padding:18px 14px;border-radius:6px;text-decoration:none;transition:background-color .15s}
+.news a:hover{background:var(--n-50)}
+.news time{padding-top:3px;font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums slashed-zero;color:var(--n-500)}
+.news .body{display:block;min-width:0}
+.news .app{display:block;font-size:13px;font-weight:500;color:var(--brand)}
+.news b{display:block;margin-top:2px;font-size:16.5px;line-height:1.45;font-weight:600;letter-spacing:-.01em;color:var(--n-900);transition:color .15s}
+.news a:hover b{color:var(--brand)}
+.news .sum{margin-top:4px;font-size:14px;line-height:1.65;color:var(--n-600);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.news-more,.news-none{margin-top:16px;font-size:13.5px;line-height:1.7;color:var(--n-500)}
+.news-none{margin-top:0;padding:20px 0;border-top:1px solid var(--n-200);border-bottom:1px solid var(--n-200);font-size:15px;color:var(--n-600)}
 
 /* ── 주소 안내: 헤리티지 그린 면 ───────────────── */
 .addr{padding:96px 0;background:var(--green);color:#fff}
@@ -200,7 +219,7 @@ footer a:hover{color:var(--on-navy)}
 @media (max-width:1080px){
   .wrap{padding:0 28px}
   .legend{left:28px} .note{right:28px}
-  .about .wrap,.addr .wrap{grid-template-columns:1fr;gap:36px;align-items:start}
+  .about .wrap,.addr .wrap,.updates .wrap{grid-template-columns:1fr;gap:36px;align-items:start}
   .prog{grid-template-columns:1fr;gap:36px}
   .bench .wrap{gap:40px}
 }
@@ -222,6 +241,8 @@ footer a:hover{color:var(--on-navy)}
   .about{padding:80px 0 72px} .programs{padding-bottom:80px} .prog{padding:48px 0}
   .list{columns:1}
   .flow{padding:72px 0 80px}
+  .updates{padding:72px 0 80px}
+  .news a{grid-template-columns:1fr;gap:4px}
   .track{grid-template-columns:1fr;gap:36px;margin-top:44px}
   .track li{padding:0 0 0 40px}
   .track li:not(:last-child)::after{left:7px;top:15px;width:1px;height:calc(100% + 21px);transform-origin:top;transform:scaleY(var(--p,1))}
@@ -246,6 +267,7 @@ footer a:hover{color:var(--on-navy)}
     <nav class="nav" aria-label="이 페이지 안에서 이동">
       <a href="#programs">프로그램</a>
       <a href="#flow">일의 흐름</a>
+      <a href="#updates">업데이트 안내</a>
       <a href="#addr">주소 안내</a>
     </nav>
     <div class="quick">
@@ -416,6 +438,20 @@ footer a:hover{color:var(--on-navy)}
   </div>
 </section>
 
+<section class="updates" id="updates" aria-labelledby="updates-title">
+  <div class="wrap">
+    <div>
+      <h2 id="updates-title">WorkBench 업데이트 안내</h2>
+      <p class="what">WorkBench 에서 사용 방법이 바뀐 내용을 프로그램별로 정리한 안내입니다. 로그인 없이 브라우저에서 열립니다.</p>
+      <a class="go" href="/wbupdates">업데이트 안내 모두 보기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      <p class="how">짧은 주소 <code>hitess.hd.com/wbupdates</code></p>
+    </div>
+    <div>
+      {{WB_UPDATES}}
+    </div>
+  </div>
+</section>
+
 <section class="addr" id="addr">
   <div class="wrap">
     <div>
@@ -434,6 +470,12 @@ footer a:hover{color:var(--on-navy)}
         <span class="to">WorkBench 최신 파일을 내려받습니다</span>
         <button class="copy" type="button" data-copy="http://hitess.hd.com/wbdownload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><span>주소 복사</span></button>
         <a class="open" href="/wbdownload">내려받기<svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></a>
+      </li>
+      <li>
+        <code>hitess.hd.com/wbupdates</code>
+        <span class="to">WorkBench 업데이트 안내를 엽니다</span>
+        <button class="copy" type="button" data-copy="http://hitess.hd.com/wbupdates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><span>주소 복사</span></button>
+        <a class="open" href="/wbupdates">열기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       </li>
     </ul>
   </div>

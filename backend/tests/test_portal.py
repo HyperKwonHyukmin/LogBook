@@ -167,6 +167,53 @@ def test_version_line(tmp_path, monkeypatch):
     assert page.render(cfg) == "[최신 버전 <code>v1.7.29</code>]".encode("utf-8")
 
 
+def test_parse_updates_keeps_only_well_formed_entries():
+    """WorkBench 가 준 값이라 모양을 확인한다. 이상한 id(경로, 태그)나 날짜, 제목 없는 줄은 버리고 최근 5건만 싣는다."""
+    good = [{"id": f"2026-11-{20 + i:02d}-a", "date": f"2026-11-{20 + i:02d}", "title": f"제목 {i}", "app": "앱", "summary": "요약"}
+            for i in range(7)]
+    bad = [{"id": "../x", "date": "2026-11-01", "title": "t"}, {"id": "ok", "date": "11/01", "title": "t"},
+           {"id": "<script>", "date": "2026-11-01", "title": "t"}, {"id": "ok2", "date": "2026-11-01", "title": " "}, "text", None]
+    found = portal.parse_updates({"entries": bad + good, "tags": []})
+    assert found["total"] == 7 and [item["id"] for item in found["items"]] == [e["id"] for e in good[:5]]
+    long = portal.parse_updates({"entries": [{"id": "a", "date": "2026-01-01", "title": "가" * 500, "summary": "나" * 900}]})
+    assert len(long["items"][0]["title"]) == 120 and len(long["items"][0]["summary"]) == 240
+    for junk in (None, [], "x", {"entries": "x"}, {"entries": None}):
+        assert portal.parse_updates(junk) == {"total": 0, "items": []}
+
+
+def test_render_updates_escapes_and_links():
+    found = portal.parse_updates({"entries": [
+        {"id": "2026-11-26-a", "date": "2026-11-26", "title": "<b>굵게</b> & 제목", "app": "Group & Module", "summary": "<img src=x>"},
+        {"id": "2026-11-25-b", "date": "2026-11-25", "title": "둘째"}]})
+    html = portal.render_updates(found)
+    assert 'href="/wbupdates/2026-11-26-a"' in html and '<time datetime="2026-11-26">2026-11-26</time>' in html
+    assert "<b>굵게</b>" not in html and "&lt;b&gt;굵게&lt;/b&gt; &amp; 제목" in html and "<img" not in html
+    assert "Group &amp; Module" in html and "news-more" not in html          # 다 보였으면 '모두 몇 건' 줄이 없다
+    assert "news-none" in portal.render_updates({"total": 0, "items": []})
+    many = {"total": 23, "items": found["items"]}
+    assert "모두 23건" in portal.render_updates(many)
+
+
+def test_fetched_keeps_previous_value_on_failure():
+    """WorkBench 가 꺼져 있으면 직전 값을 그대로 쓴다(목록이 갑자기 비지 않게)."""
+    cache = portal.Fetched(portal.parse_updates, {"total": 1, "items": [{"id": "a"}]})
+    cache._refresh("http://127.0.0.1:9/none.json")
+    assert cache.value == {"total": 1, "items": [{"id": "a"}]}
+    assert cache.get("") == cache.value                                    # 주소가 없으면 읽지 않는다
+
+
+def test_page_shows_updates(tmp_path, monkeypatch):
+    page_file = tmp_path / "p.html"
+    page_file.write_text("[{{WB_UPDATES}}]", encoding="utf-8")
+    page = portal.Page(page_file, tmp_path, tmp_path)
+    cfg = portal.Config(tmp_path / "none.json")
+    assert "news-none" in page.render(cfg).decode("utf-8")
+    monkeypatch.setattr(page.updates, "get", lambda url: {"total": 1, "items": [
+        {"id": "x1", "date": "2026-11-26", "title": "새 안내", "app": "", "summary": ""}]})
+    out = page.render(cfg).decode("utf-8")
+    assert 'href="/wbupdates/x1"' in out and "새 안내" in out and "{{" not in out
+
+
 def test_does_not_reuse_busy_port():
     """⚠ Windows 에서 SO_REUSEADDR 를 켜면 남이 듣는 포트에 겹쳐 열린다(serve.py 와 같은 규칙)."""
     assert portal.PortalServer.allow_reuse_address is False
@@ -185,10 +232,13 @@ def test_shipped_config_and_page():
     # WorkBench 내려받기는 /wbdownload(2026-11-30 사용자 결정: 다른 프로그램이 들어올 수 있어 /download 는 비워 둔다)
     assert cfg.redirects["wbdownload"]["port"] == 9091 and cfg.redirects["wbdownload"]["path"] == "download"
     assert "download" not in cfg.redirects
+    assert cfg.redirects["wbupdates"] == {"port": 9091, "scheme": "http", "path": "updates"}     # WorkBench 업데이트 안내
+    assert cfg.updates_url == "http://127.0.0.1:9091/updates/updates.json"
     assert cfg.legacy["logbook.hd.com"]["port"] == 9095                    # 예전 이름은 통째로 LogBook 으로
     html = portal.PAGE_FILE.read_text(encoding="utf-8")
     assert 'href="/wbdownload"' in html and 'href="/logbook"' in html and 'href="/download"' not in html
-    assert "{{WB_VERSION_LINE}}" in html and "/static/hero.js?v={{ASSET_V}}" in html
+    assert "{{WB_VERSION_LINE}}" in html and "/static/hero.js?v={{ASSET_V}}" in html and "{{WB_UPDATES}}" in html
+    assert 'href="/wbupdates"' in html and 'href="#updates"' in html
     rendered = portal.Page().render(cfg).decode("utf-8")
     assert "{{" not in rendered                                            # 채우지 못한 자리가 없다
     hero = (portal.STATIC_DIR / "hero.js").read_text(encoding="utf-8")
