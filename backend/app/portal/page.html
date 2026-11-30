@@ -48,6 +48,7 @@ h1,h2,h3,p{margin:0}
 .nav{display:flex;gap:28px}
 .nav a{font-size:14px;font-weight:500;color:var(--on-navy-muted);text-decoration:none;padding:6px 0;transition:color .15s}
 .nav a:hover{color:var(--on-navy)}
+.nav a[aria-current]{color:var(--on-navy);box-shadow:inset 0 -2px 0 var(--mint)}   /* 지금 보고 있는 구역 */
 .quick{display:flex;gap:8px;transition:opacity .25s var(--ease),transform .25s var(--ease),visibility .25s}
 .bar.is-clear .quick{opacity:0;visibility:hidden;transform:translateY(-4px)}
 .quick a{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px;border-radius:6px;font-size:13.5px;font-weight:600;text-decoration:none}
@@ -141,7 +142,17 @@ section{position:relative}
 .about p{font-size:16px;line-height:1.8;color:var(--n-600);max-width:34em}
 .about p + p{margin-top:14px}
 
-.programs{padding:0 0 128px}
+/* 구역 머리: 번호와 이름. 구역 배경은 흰색과 옅은 회청색을 번갈아, 주소 안내만 초록 */
+.eyebrow{display:flex;align-items:center;gap:12px;margin-bottom:14px;font-size:13.5px;font-weight:600;letter-spacing:.01em;color:var(--brand)}
+.eyebrow span{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:24px;padding:0 8px;border-radius:5px;background:var(--brand);color:#fff;
+  font-family:var(--mono);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.eyebrow.on-green{color:#fff}
+.eyebrow.on-green span{background:#fff;color:var(--green-deep)}
+.sec-head{margin-bottom:8px}
+.sec-head h2{font-size:clamp(26px,2.6vw,36px);line-height:1.28;font-weight:600;letter-spacing:-.026em;color:var(--n-900);text-wrap:balance}
+.programs,.updates,.download,.boardintro{border-top:1px solid var(--n-200)}
+.programs{padding:104px 0 112px;background:var(--n-50)}
+.programs .prog:first-of-type{margin-top:40px}
 .prog{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:72px;padding:64px 0;border-top:1px solid var(--n-200)}
 .prog:last-child{border-bottom:1px solid var(--n-200)}
 .prog h3{font-size:30px;line-height:1.2;font-weight:600;letter-spacing:-.024em;color:var(--n-900)}
@@ -192,7 +203,7 @@ section{position:relative}
 .viewer iframe{flex:1;width:100%;border:0;background:#fff}
 
 /* ── Download ───────────────────────────────────── */
-.download{padding:104px 0 112px;background:var(--n-50);border-top:1px solid var(--n-200)}
+.download{padding:104px 0 112px;background:var(--n-50)}
 .download h2,.boardintro h2{font-size:clamp(26px,2.6vw,36px);line-height:1.28;font-weight:600;letter-spacing:-.026em;color:var(--n-900)}
 .download .sub,.boardintro .sub{margin-top:10px;font-size:16px;line-height:1.75;color:var(--n-600);max-width:40em}
 .dl-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 40px}
@@ -208,12 +219,12 @@ section{position:relative}
 .dl-act{white-space:nowrap;text-align:right}
 .dl-go{display:inline-flex;align-items:center;height:38px;padding:0 18px;border-radius:6px;background:var(--brand);color:#fff;font-size:14.5px;font-weight:600;text-decoration:none}
 .dl-go:hover{background:var(--brand-hover)}
-.boardintro{padding:88px 0;background:var(--n-0);border-top:1px solid var(--n-200)}
+.boardintro{padding:96px 0;background:var(--n-0)}
 .boardintro .wrap{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:24px 48px}
 .boardintro .go{margin-top:0}
 
 /* ── WorkBench 업데이트 안내 ───────────────────── */
-.updates{padding:112px 0 120px;background:var(--n-0);border-top:1px solid var(--n-200)}
+.updates{padding:104px 0 112px;background:var(--n-0)}
 .updates .wrap{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:72px;align-items:start}
 .updates h2{font-size:clamp(26px,2.6vw,36px);line-height:1.28;font-weight:600;letter-spacing:-.026em;color:var(--n-900);text-wrap:balance}
 .updates .what{margin-top:14px;font-size:16px;line-height:1.75;color:var(--n-600);max-width:24em}
@@ -325,10 +336,10 @@ footer a:hover{color:var(--on-navy)}
   <div class="wrap">
     <a class="logo" href="/" aria-label="Hi-TESS 첫 화면"><img src="/mark.png" alt="" width="30" height="30"><b>Hi-TESS</b></a>
     <nav class="nav" aria-label="이 페이지 안에서 이동">
-      <a href="#programs">프로그램</a>
-      <a href="#download">Download</a>
+      <a href="#programs">프로그램 안내</a>
       <a href="#updates">업데이트 안내</a>
-      <a href="/board">사용자 게시판</a>
+      <a href="#download">Download</a>
+      <a href="#board">사용자 게시판</a>
       <a href="/lab">연구실 전용</a>
       <a href="#addr">주소 안내</a>
     </nav>
@@ -423,8 +434,12 @@ footer a:hover{color:var(--on-navy)}
   </div>
 </section>
 
-<section class="programs" id="programs" aria-label="프로그램">
+<section class="programs" id="programs" aria-labelledby="programs-title">
   <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow"><span>01</span>프로그램 안내</p>
+      <h2 id="programs-title">WorkBench 로 해석하고, LogBook 에 남깁니다</h2>
+    </div>
     <article class="prog">
       <div>
         <h3>Hi-TESS <b>WorkBench</b></h3>
@@ -469,22 +484,10 @@ footer a:hover{color:var(--on-navy)}
   </div>
 </section>
 
-<section class="download" id="download" aria-labelledby="download-title">
-  <div class="wrap">
-    <div class="dl-head">
-      <div>
-        <h2 id="download-title">Download</h2>
-        <p class="sub">Hi-TESS 프로그램과 설정 파일입니다. WorkBench 회원만 받을 수 있고, 누르면 Windows 계정으로 회원인지 확인합니다.</p>
-      </div>
-      <p class="dl-join">아직 회원이 아니면 받기를 누를 때 가입 화면으로 안내합니다.</p>
-    </div>
-    {{DOWNLOADS}}
-  </div>
-</section>
-
 <section class="updates" id="updates" aria-labelledby="updates-title">
   <div class="wrap">
     <div>
+      <p class="eyebrow"><span>02</span>업데이트 안내</p>
       <h2 id="updates-title">WorkBench 업데이트 안내</h2>
       <p class="what">WorkBench 에서 사용 방법이 바뀐 내용을 프로그램별로 정리한 안내입니다. 로그인 없이 브라우저에서 열립니다.</p>
       <a class="go" href="/wbupdates">업데이트 안내 모두 보기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
@@ -497,20 +500,36 @@ footer a:hover{color:var(--on-navy)}
   </div>
 </section>
 
+<section class="download" id="download" aria-labelledby="download-title">
+  <div class="wrap">
+    <div class="dl-head">
+      <div>
+        <p class="eyebrow"><span>03</span>Download</p>
+        <h2 id="download-title">프로그램과 설정 파일 받기</h2>
+        <p class="sub">Hi-TESS 프로그램과 설정 파일입니다. WorkBench 회원만 받을 수 있고, 누르면 Windows 계정으로 회원인지 확인합니다.</p>
+      </div>
+      <p class="dl-join">아직 회원이 아니면 받기를 누를 때 가입 화면으로 안내합니다.</p>
+    </div>
+    {{DOWNLOADS}}
+  </div>
+</section>
+
 <section class="boardintro" id="board" aria-labelledby="board-title">
   <div class="wrap">
     <div>
-      <h2 id="board-title">사용자 게시판</h2>
-      <p class="sub">WorkBench 와 LogBook 을 쓰며 불편한 점, 바라는 기능, 오류를 남겨 주세요. 담당자가 확인하고 상태와 답변을 적습니다. 회원만 쓸 수 있습니다.</p>
+      <p class="eyebrow"><span>04</span>사용자 게시판</p>
+      <h2 id="board-title">불편한 점과 바라는 기능을 남겨 주세요</h2>
+      <p class="sub">WorkBench 와 LogBook 을 쓰며 겪은 오류, 바라는 기능을 적으면 담당자가 확인하고 상태와 답변을 적습니다. 회원만 쓸 수 있습니다.</p>
     </div>
     <a class="go" href="/board">게시판 열기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
   </div>
 </section>
 
-<section class="addr" id="addr">
+<section class="addr" id="addr" aria-labelledby="addr-title">
   <div class="wrap">
     <div>
-      <h2>주소는 하나만 기억하면 됩니다</h2>
+      <p class="eyebrow on-green"><span>05</span>주소 안내</p>
+      <h2 id="addr-title">주소는 하나만 기억하면 됩니다</h2>
       <p class="sub">hitess.hd.com 뒤에 이름을 붙이면 해당 프로그램으로 바로 갑니다. 메일이나 메신저에 붙여 넣어 알려 주세요.</p>
     </div>
     <ul class="rows">
@@ -593,6 +612,23 @@ footer a:hover{color:var(--on-navy)}
     box.querySelector('[data-viewer-close]').addEventListener('click', function () { box.close(); });
     box.addEventListener('click', function (e) { if (e.target === box) box.close(); });   // 바깥(가림막)을 누르면 닫는다
     box.addEventListener('close', function () { frame.src = 'about:blank'; if (opener) opener.focus(); });
+  }
+
+  // 메뉴에 지금 보고 있는 구역을 표시한다(화면 가운데에 걸린 구역)
+  var links = {}, secs = [];
+  document.querySelectorAll('.nav a[href^="#"]').forEach(function (a) {
+    var s = document.getElementById(a.getAttribute('href').slice(1));
+    if (s) { links[s.id] = a; secs.push(s); }
+  });
+  if (secs.length && 'IntersectionObserver' in window) {
+    var spy = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        Object.keys(links).forEach(function (k) { links[k].removeAttribute('aria-current'); });
+        links[e.target.id].setAttribute('aria-current', 'location');
+      });
+    }, { rootMargin: '-45% 0px -50% 0px' });
+    secs.forEach(function (s) { spy.observe(s); });
   }
 
   var top = document.querySelector('[data-top]');
