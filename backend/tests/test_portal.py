@@ -7,6 +7,7 @@ import urllib.error
 import urllib.request
 
 import pytest
+from pathlib import Path
 
 from app.portal import server as portal
 
@@ -244,6 +245,117 @@ def test_page_shows_updates(tmp_path, monkeypatch):
     assert 'href="/wbupdates/x1"' in out and "새 안내" in out and "{{" not in out
 
 
+def test_stats_counts_and_hides_ip(tmp_path):
+    """날짜별 숫자만 센다. 같은 PC 는 그날 한 번만, IP 는 파일에 남지 않는다. 다시 켜도 그날 숫자와 중복 가림이 이어진다."""
+    path, day = tmp_path / "stats.json", ["2026-11-30"]
+    stats = portal.Stats(path, today=lambda: day[0])
+    stats.hit("10.1.1.1", page=True)
+    stats.hit("10.1.1.1", page=True)
+    stats.hit("10.1.1.2", go="logbook")
+    stats.hit("10.1.1.3", legacy=True)
+    stats.save()
+    row = json.loads(path.read_text(encoding="utf-8"))["days"]["2026-11-30"]
+    assert row == {"page": 2, "visitors": 3, "legacy": 1, "go": {"logbook": 1}}
+    assert "10.1.1.1" not in path.read_text(encoding="utf-8")
+    again = portal.Stats(path, today=lambda: day[0])          # 서버를 다시 켜도 같은 날의 같은 PC 는 새로 세지 않는다
+    again.hit("10.1.1.1", page=True)
+    assert again.recent(1)[0][1]["visitors"] == 3 and again.recent(1)[0][1]["page"] == 3
+    day[0] = "2026-12-01"                                      # 날이 바뀌면 같은 PC 도 다시 센다
+    again.hit("10.1.1.1", go="wbdownload")
+    again.save()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["days"]["2026-12-01"]["visitors"] == 1 and data["today"]["date"] == "2026-12-01"
+    assert len(data["today"]["seen"]) == 1
+
+
+def test_stats_through_server(tmp_path):
+    """메인 페이지 열람(GET 만), 문 이동, 예전 주소를 센다. /stats, /healthz, /static 은 세지 않는다."""
+    cfg = tmp_path / "portal.json"
+    cfg.write_text(json.dumps({"redirects": {"logbook": {"port": 9095}}, "legacy_hosts": {"logbook.hd.com": {"port": 9095}}}),
+                   encoding="utf-8")
+    page = tmp_path / "page.html"
+    page.write_text("<p>hi</p>", encoding="utf-8")
+    stats = portal.Stats(tmp_path / "s.json", today=lambda: "2026-11-30")
+    srv = portal.make_server(0, "127.0.0.1", portal.Config(cfg), page, tmp_path, tmp_path, stats=stats)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    try:
+        _get(port, "/")
+        _get(port, "/")
+        _get(port, "/logbook", host="hitess.hd.com")
+        _get(port, "/e/1", host="logbook.hd.com")
+        for path in ("/healthz", "/stats", "/nope"):
+            _get(port, path)
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/", method="HEAD")
+        _opener.open(req, timeout=5).read()
+        row = stats.recent(1)[0][1]
+        assert row == {"page": 2, "visitors": 1, "legacy": 1, "go": {"logbook": 1}}
+        status, headers, body = _get(port, "/stats")
+        text = body.decode("utf-8")
+        assert status == 200 and headers["Cache-Control"] == "no-store"
+        assert "2026-11-30" in text and "메인 페이지 열람" in text and "예전 주소" in text and "127.0.0.1" not in text
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert portal.parse_redirects({"stats": {"port": 1}}) == {}           # 넘기기 이름으로 쓸 수 없다
+
+
+def test_stats_page_empty():
+    assert "아직 기록이 없습니다" in portal.render_stats(portal.Stats(Path("Z:/none/never.json"))).decode("utf-8")
+
+
+def test_status_cache(monkeypatch):
+    """서비스 상태: 정상, 점검 중, 응답 없음. 실패하면 직전 값이 아니라 '응답 없음'이다."""
+    answers = {"r": {"status": "ready"}, "m": {"maintenance": False}, "h": {"ok": True}}
+
+    class Resp:
+        def __init__(self, body): self.body = json.dumps(body).encode()
+        def read(self, n=-1): return self.body
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake_open(url, timeout=0):
+        if url not in answers:
+            raise OSError("refused")
+        return Resp(answers[url])
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_open)
+    cache = portal.StatusCache()
+    status = {"workbench": [("ready", "r"), ("maintenance", "m")], "logbook": [("health", "h")]}
+    cache.refresh(status)
+    assert cache.get() == {"workbench": "ok", "logbook": "ok"}
+    answers["m"] = {"maintenance": True}
+    cache.refresh(status)
+    assert cache.get()["workbench"] == "maint"
+    del answers["h"]
+    cache.refresh(status)
+    assert cache.get()["logbook"] == "down"
+    html = portal.render_status("down", "LogBook")
+    assert "응답 없음" in html and 'class="svc down"' in html and portal.render_status(None, "x") == ""
+
+
+def test_parse_status_and_contact(tmp_path):
+    assert portal.parse_status({"a": {"ready": "http://x/r", "bad": "http://x", "health": "ftp://x"}, "b": "x", "c": {}}) == \
+        {"a": [("ready", "http://x/r")]}
+    assert portal.render_contact({}) == ""
+    html = portal.render_contact({"team": "구조시스템연구실", "name": "<홍길동>", "email": "a@b.c", "phone": "1234"})
+    assert "&lt;홍길동&gt;" in html and 'href="mailto:a@b.c"' in html and "내선 <code>1234</code>" in html
+    cfg_file = tmp_path / "portal.json"
+    cfg_file.write_text(json.dumps({"contact": {"team": "연구실", "name": " ", "bogus": "x"}}), encoding="utf-8")
+    assert portal.Config(cfg_file).get().contact == {"team": "연구실"}
+
+
+def test_parse_news_takes_latest_and_drops_middle_dots():
+    news = portal.parse_news([
+        {"id": "2026-10", "title": "10월호", "number": "통합 2호", "date": "2026-10", "summary": "a"},
+        {"id": "2026-11", "title": "26년 11월호", "number": "통합 3호", "date": "2026-11", "summary": "가입자 200명 · 영상 10편"},
+        {"id": "../x", "title": "bad"}, "junk"])
+    assert news["id"] == "2026-11" and news["summary"] == "가입자 200명, 영상 10편"
+    html = portal.render_news(news)
+    assert 'href="/wbnews/2026-11/"' in html and "통합 3호 2026-11" in html and "Hi-TESS 소식지 26년 11월호" in html
+    assert portal.parse_news({"issues": []}) == {} and portal.render_news({}) == ""
+
+
 def test_does_not_reuse_busy_port():
     """⚠ Windows 에서 SO_REUSEADDR 를 켜면 남이 듣는 포트에 겹쳐 열린다(serve.py 와 같은 규칙)."""
     assert portal.PortalServer.allow_reuse_address is False
@@ -266,6 +378,8 @@ def test_shipped_config_and_page():
     assert cfg.updates_url == "http://127.0.0.1:9091/updates/updates.json"
     # 연구실 전용 공간: 협의체 과제 관리는 WorkBench 서버의 화면으로 넘긴다(사용자가 준 주소 그대로)
     assert cfg.redirects["council"] == {"url": "https://10.14.42.145:9091/council/"}
+    assert cfg.redirects["wbnews"]["path"] == "newsletter" and cfg.redirects["lbmanual"]["path"] == "manual/index.html"
+    assert set(cfg.status) == {"workbench", "logbook"} and cfg.news_url.endswith("/newsletter/issues.json")
     assert portal.target_url(cfg.redirects["council"], "hitess.hd.com", "", "") == "https://10.14.42.145:9091/council/"
     assert cfg.legacy["logbook.hd.com"]["port"] == 9095                    # 예전 이름은 통째로 LogBook 으로
     html = portal.PAGE_FILE.read_text(encoding="utf-8")
@@ -273,6 +387,9 @@ def test_shipped_config_and_page():
     assert "{{WB_VERSION_LINE}}" in html and "/static/hero.js?v={{ASSET_V}}" in html and "{{WB_UPDATES}}" in html
     assert 'href="/wbupdates"' in html and 'href="#updates"' in html
     assert 'href="/council"' in html and 'href="#lab"' in html
+    for key in ("{{WB_STATUS}}", "{{LB_STATUS}}", "{{WB_NEWS}}", "{{CONTACT}}"):
+        assert key in html, key
+    assert 'href="/lbmanual"' in html and 'id="start"' in html
     rendered = portal.Page().render(cfg).decode("utf-8")
     assert "{{" not in rendered                                            # 채우지 못한 자리가 없다
     hero = (portal.STATIC_DIR / "hero.js").read_text(encoding="utf-8")

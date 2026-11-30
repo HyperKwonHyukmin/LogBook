@@ -124,8 +124,12 @@ h1,h2,h3,p{margin:0}
 .btn-inv:hover{background:var(--brand-subtle);transform:translateY(-1px)}
 .btn-inv:active{transform:translateY(1px);background:var(--brand-muted)}
 .btn:hover .arrow{transform:translateX(4px)} .btn:hover .down{transform:translateY(2px)}
-.meta{font-size:13px;color:var(--on-navy-subtle)}
+.meta{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--on-navy-subtle)}
 .meta code{color:var(--on-navy-muted)}
+.meta:empty{display:none}
+.svc{display:inline-flex;align-items:center;gap:7px;color:var(--on-navy-muted);font-weight:500}
+.svc i{width:8px;height:8px;border-radius:50%;background:var(--ok-on-navy)}
+.svc.maint i{background:#F7C94F} .svc.down i{background:#F8A59B} .svc.down{color:#F8A59B}
 .note{position:absolute;z-index:3;right:40px;top:calc(var(--bar) + 14px);font-size:11.5px;color:var(--on-navy-subtle);pointer-events:none;text-align:right;max-width:22em;line-height:1.5}
 
 /* ── 본문 ──────────────────────────────────────── */
@@ -171,6 +175,21 @@ section{position:relative}
 .track em{display:block;margin-top:4px;font-style:normal;font-size:13.5px;font-weight:500;color:var(--brand)}
 .track p{margin-top:12px;font-size:15px;line-height:1.75;color:var(--n-600);max-width:22em}
 
+/* ── 처음 쓰는 분께 ────────────────────────────── */
+.start{padding:104px 0 112px;background:var(--n-0);border-top:1px solid var(--n-200)}
+.start h2{font-size:clamp(26px,2.6vw,36px);line-height:1.28;font-weight:600;letter-spacing:-.026em;color:var(--n-900)}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:48px;margin:44px 0 0}
+.steps > div{padding-top:22px;border-top:2px solid var(--brand)}
+.steps dt{font-size:19px;font-weight:600;letter-spacing:-.015em;color:var(--n-900)}
+.steps dd{margin:10px 0 0;font-size:15px;line-height:1.75;color:var(--n-600)}
+.steps dd:empty{display:none}
+.steps .links{display:flex;flex-wrap:wrap;gap:8px 18px}
+.steps a{color:var(--brand);font-weight:600;text-decoration:underline;text-decoration-color:var(--brand-ring);text-underline-offset:.25em}
+.steps a:hover{text-decoration-color:var(--brand)}
+.contact{margin:0;font-size:14.5px;color:var(--n-700)}
+.contact code{color:var(--n-800)}
+.programs .how a{color:var(--brand);font-weight:600}
+
 /* ── WorkBench 업데이트 안내 ───────────────────── */
 .updates{padding:112px 0 120px;background:var(--n-0);border-top:1px solid var(--n-200)}
 .updates .wrap{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:72px;align-items:start}
@@ -186,6 +205,14 @@ section{position:relative}
 .news b{display:block;margin-top:2px;font-size:16.5px;line-height:1.45;font-weight:600;letter-spacing:-.01em;color:var(--n-900);transition:color .15s}
 .news a:hover b{color:var(--brand)}
 .news .sum{margin-top:4px;font-size:14px;line-height:1.65;color:var(--n-600);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.letter{display:grid;gap:4px;margin-top:40px;padding:22px 24px;border:1px solid var(--n-200);border-radius:10px;background:var(--n-50);text-decoration:none;
+  transition:border-color .15s,background-color .15s,transform .2s var(--ease)}
+.letter:hover{border-color:var(--brand-ring);background:var(--brand-subtle);transform:translateY(-1px)}
+.letter b{font-size:20px;line-height:1.35;font-weight:600;letter-spacing:-.015em;color:var(--n-900)}
+.letter .no{font-family:var(--mono);font-size:12.5px;color:var(--n-500)}
+.letter .sum{margin-top:6px;font-size:14px;line-height:1.65;color:var(--n-600)}
+.letter .read{margin-top:10px;font-size:14px;font-weight:600;color:var(--brand)}
+.letter .read::after{content:"";display:inline-block;width:7px;height:7px;margin-left:8px;border-top:2px solid currentColor;border-right:2px solid currentColor;transform:rotate(45deg) translateY(-2px)}
 .news-more,.news-none{margin-top:16px;font-size:13.5px;line-height:1.7;color:var(--n-500)}
 .news-none{margin-top:0;padding:20px 0;border-top:1px solid var(--n-200);border-bottom:1px solid var(--n-200);font-size:15px;color:var(--n-600)}
 
@@ -261,7 +288,8 @@ footer a:hover{color:var(--on-navy)}
   .about{padding:80px 0 72px} .programs{padding-bottom:80px} .prog{padding:48px 0}
   .list{columns:1}
   .flow{padding:72px 0 80px}
-  .updates,.lab{padding:72px 0 80px}
+  .updates,.lab,.start{padding:72px 0 80px}
+  .steps{grid-template-columns:1fr;gap:28px;margin-top:32px}
   .rooms li{grid-template-columns:1fr}
   .rooms .enter{justify-content:center}
   .news a{grid-template-columns:1fr;gap:4px}
@@ -288,6 +316,7 @@ footer a:hover{color:var(--on-navy)}
     <a class="logo" href="/" aria-label="Hi-TESS 첫 화면"><img src="/mark.png" alt="" width="30" height="30"><b>Hi-TESS</b></a>
     <nav class="nav" aria-label="이 페이지 안에서 이동">
       <a href="#programs">프로그램</a>
+      <a href="#start">시작하기</a>
       <a href="#flow">일의 흐름</a>
       <a href="#updates">업데이트 안내</a>
       <a href="#lab">연구실 전용</a>
@@ -359,7 +388,7 @@ footer a:hover{color:var(--on-navy)}
         <p>구조해석 프로그램을 한 화면에 모은 데스크톱 프로그램. 설치 없이 내려받아 바로 실행합니다.</p>
         <div class="act">
           <a class="btn btn-inv" href="/wbdownload"><svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>WorkBench 내려받기</a>
-          <span class="meta">{{WB_VERSION_LINE}}</span>
+          <span class="meta">{{WB_STATUS}}{{WB_VERSION_LINE}}</span>
         </div>
       </div>
       <div class="side b" data-side="b">
@@ -367,6 +396,7 @@ footer a:hover{color:var(--on-navy)}
         <p>모델, 결과, 보고서를 호선과 구역으로 묶어 찾는 팀 자료 창고. 브라우저에서 바로 엽니다.</p>
         <div class="act">
           <a class="btn btn-inv" href="/logbook">LogBook 열기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+          <span class="meta">{{LB_STATUS}}</span>
         </div>
       </div>
     </div>
@@ -412,6 +442,7 @@ footer a:hover{color:var(--on-navy)}
         <p class="what">구조해석 모델, 결과, 보고서를 한곳에 보관합니다. 개인 PC 와 공유 폴더를 뒤지지 않고 지난 해석을 찾습니다.</p>
         <a class="go" href="/logbook">LogBook 열기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
         <p class="how">사내 PC 의 브라우저에서 열립니다. 설치할 것이 없습니다.</p>
+        <p class="how"><a href="/lbmanual">LogBook 사용 설명서</a></p>
       </div>
       <div>
         <ul class="list">
@@ -424,6 +455,29 @@ footer a:hover{color:var(--on-navy)}
         </ul>
       </div>
     </article>
+  </div>
+</section>
+
+<section class="start" id="start" aria-labelledby="start-title">
+  <div class="wrap">
+    <h2 id="start-title">처음 쓰는 분께</h2>
+    <dl class="steps">
+      <div>
+        <dt>WorkBench 설치</dt>
+        <dd>[WorkBench 내려받기]로 받은 파일을 그대로 실행합니다. 설치 과정이 없는 Windows 프로그램입니다. 새 버전이 나오면 같은 주소에서 다시 받습니다.</dd>
+        <dd class="links"><a href="/wbdownload">WorkBench 내려받기</a></dd>
+      </div>
+      <div>
+        <dt>로그인</dt>
+        <dd>WorkBench 와 LogBook 모두 같은 사번으로 들어갑니다. 따로 가입하지 않습니다. 사내 PC 에서는 Windows 계정으로 바로 들어갈 수 있습니다.</dd>
+      </div>
+      <div>
+        <dt>도움 받기</dt>
+        <dd>쓰는 법은 사용 설명서와 업데이트 안내에 있습니다. 해결되지 않으면 아래로 문의해 주세요.</dd>
+        <dd class="links"><a href="/lbmanual">LogBook 사용 설명서</a><a href="/wbupdates">WorkBench 업데이트 안내</a></dd>
+        <dd>{{CONTACT}}</dd>
+      </div>
+    </dl>
   </div>
 </section>
 
@@ -446,6 +500,7 @@ footer a:hover{color:var(--on-navy)}
       <p class="what">WorkBench 에서 사용 방법이 바뀐 내용을 프로그램별로 정리한 안내입니다. 로그인 없이 브라우저에서 열립니다.</p>
       <a class="go" href="/wbupdates">업데이트 안내 모두 보기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       <p class="how">짧은 주소 <code>hitess.hd.com/wbupdates</code></p>
+      {{WB_NEWS}}
     </div>
     <div>
       {{WB_UPDATES}}

@@ -1,5 +1,5 @@
 {
-  "_설명": "Hi-TESS 안내 페이지(80번) 설정. redirects = 짧은 주소 이름과 넘길 곳(port 는 접속한 주소와 같은 이름에 포트만 바꿈, path 는 그 앞에 붙는 경로, url 은 다른 PC 주소). 고치면 다시 시작하지 않아도 넘기기에 바로 반영된다. hosts = 넘길 때 쓰는 이름(Host 머리가 이 목록에 없으면 첫째로). legacy_hosts = 예전 호스트 이름으로 온 요청을 경로째 넘길 곳(logbook.hd.com 의 즐겨찾기와 공유 주소가 계속 열리게).",
+  "_설명": "Hi-TESS 안내 페이지(80번) 설정. redirects = 짧은 주소 이름과 넘길 곳(port 는 접속한 주소와 같은 이름에 포트만 바꿈, path 는 그 앞에 붙는 경로, url 은 다른 PC 주소). 고치면 다시 시작하지 않아도 넘기기에 바로 반영된다. hosts = 넘길 때 쓰는 이름(Host 머리가 이 목록에 없으면 첫째로). legacy_hosts = 예전 호스트 이름으로 온 요청을 경로째 넘길 곳(logbook.hd.com 의 즐겨찾기와 공유 주소가 계속 열리게). status = 서비스 상태 검사 주소(ready, health, maintenance), contact = 처음 쓰는 분께 안내의 문의처(team, name, email, phone, 빈 값이면 숨김).",
   "hosts": [
     "hitess.hd.com",
     "10.14.42.145"
@@ -18,6 +18,14 @@
     },
     "council": {
       "url": "https://10.14.42.145:9091/council/"
+    },
+    "wbnews": {
+      "port": 9091,
+      "path": "newsletter"
+    },
+    "lbmanual": {
+      "port": 9095,
+      "path": "manual/index.html"
     }
   },
   "legacy_hosts": {
@@ -26,5 +34,21 @@
     }
   },
   "workbench_version_url": "http://127.0.0.1:9091/api/version",
-  "workbench_updates_url": "http://127.0.0.1:9091/updates/updates.json"
+  "workbench_updates_url": "http://127.0.0.1:9091/updates/updates.json",
+  "workbench_news_url": "http://127.0.0.1:9091/newsletter/issues.json",
+  "status": {
+    "workbench": {
+      "ready": "http://127.0.0.1:9091/api/health/ready",
+      "maintenance": "http://127.0.0.1:9091/api/system/maintenance"
+    },
+    "logbook": {
+      "health": "http://127.0.0.1:9095/api/system/health"
+    }
+  },
+  "contact": {
+    "team": "구조시스템연구실",
+    "name": "",
+    "email": "",
+    "phone": ""
+  }
 }
