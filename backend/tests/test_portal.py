@@ -1,5 +1,6 @@
 """Hi-TESS 안내 페이지(app/portal, 2026-11-30) — 80번의 메인 페이지와 /logbook, /download 넘기기."""
 import json
+import re
 import threading
 import urllib.error
 import urllib.request
@@ -44,7 +45,12 @@ def running(tmp_path):
         "@font-face{font-family:Other;src:url(/assets/o.woff2)}", encoding="utf-8")
     (assets / "PretendardVariable.subset.0-AbC_1.woff2").write_bytes(b"font")
     (assets / "secret.js").write_text("x", encoding="utf-8")
-    srv = portal.make_server(0, "127.0.0.1", portal.Config(cfg), page, assets)
+    static = tmp_path / "static"
+    (static / "three-0.1.0").mkdir(parents=True)
+    (static / "hero.js").write_text("export {}", encoding="utf-8")
+    (static / "three-0.1.0" / "three.module.min.js").write_text("// three", encoding="utf-8")
+    (static / "notes.txt").write_text("x", encoding="utf-8")
+    srv = portal.make_server(0, "127.0.0.1", portal.Config(cfg), page, assets, static)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
     try:
@@ -109,6 +115,28 @@ def test_main_page_and_fonts(running):
     assert _get(running, "/healthz")[2] == b"ok"
 
 
+def test_static_files(running):
+    """첫 화면 3D(hero.js, three.js)는 /static/ 에서 준다. 정해진 확장자와 한 단 폴더만."""
+    status, headers, body = _get(running, "/static/hero.js?v=abc")
+    assert status == 200 and body == b"export {}" and headers["Content-Type"].startswith("text/javascript")
+    assert "immutable" in headers["Cache-Control"]                       # 판 표시가 붙은 주소는 오래 캐시
+    assert _get(running, "/static/hero.js")[1]["Cache-Control"] == "no-cache"
+    status, headers, _ = _get(running, "/static/three-0.1.0/three.module.min.js")
+    assert status == 200 and "immutable" in headers["Cache-Control"]
+    for bad in ("/static/notes.txt", "/static/nope.js", "/static/../server.py", "/static/a/b/c.js",
+                "/static/..%2fserver.py", "/static/.env", "/static/"):
+        assert _get(running, bad)[0] == 404, bad
+    assert _get(running, "/static")[0] == 404                             # 넘기기 이름으로도 쓸 수 없다
+
+
+def test_asset_version_changes_with_content(tmp_path):
+    (tmp_path / "hero.js").write_text("a", encoding="utf-8")
+    first = portal.asset_version(tmp_path)
+    (tmp_path / "hero.js").write_text("b", encoding="utf-8")
+    assert portal.asset_version(tmp_path) != first
+    assert portal.asset_version(tmp_path / "none") == "0"
+
+
 def test_version_line(tmp_path, monkeypatch):
     page_file = tmp_path / "p.html"
     page_file.write_text("[{{WB_VERSION_LINE}}]", encoding="utf-8")
@@ -140,4 +168,11 @@ def test_shipped_config_and_page():
     assert cfg.redirects["download"]["port"] == 9091 and cfg.redirects["download"]["path"] == "download"
     html = portal.PAGE_FILE.read_text(encoding="utf-8")
     assert 'href="/download"' in html and 'href="/logbook"' in html
+    assert "{{WB_VERSION_LINE}}" in html and "/static/hero.js?v={{ASSET_V}}" in html
+    rendered = portal.Page().render(cfg).decode("utf-8")
+    assert "{{" not in rendered                                            # 채우지 못한 자리가 없다
+    hero = (portal.STATIC_DIR / "hero.js").read_text(encoding="utf-8")
+    three = re.search(r"from '\./(three-[0-9.]+/three\.module\.min\.js)'", hero).group(1)
+    assert (portal.STATIC_DIR / three).is_file() and (portal.STATIC_DIR / three).with_name("three.core.min.js").is_file()
+    assert "HiTESS" not in html                                            # 표기는 Hi-TESS(전역 규칙)
     assert "·" not in html and "—" not in html            # 가운뎃점과 em dash 금지(전역 규칙)

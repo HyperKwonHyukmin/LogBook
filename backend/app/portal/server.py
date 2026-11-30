@@ -2,7 +2,8 @@
 
 왜: 사내 DNS 는 IP 하나에 이름 하나만 준다(hitess.hd.com = 10.14.42.145). 포트는 이름에 담을 수 없어서
 80번은 이 작은 프로그램이 받는다.
-- '/' 는 Hi-TESS 메인 페이지(page.html — WorkBench 내려받기와 LogBook 열기).
+- '/' 는 Hi-TESS 메인 페이지(page.html — WorkBench 내려받기와 LogBook 열기). 첫 화면의 3D 선체는 static/hero.js 가
+  three.js(static/three-0.184.0/, npm 공식 배포본을 sha512 로 대조해 넣은 사본, MIT)로 그린다. WebGL 이 없으면 정적인 그림이 남는다.
 - '/logbook' 같은 짧은 주소는 portal.json 의 redirects 에 적힌 포트나 주소로 넘긴다(302). '/logbook/e/12?x=1' 처럼
   뒤에 붙은 경로와 물음표 뒤 값도 그대로 붙여 넘긴다.
 - 넘기기만 하고 내용을 나르지 않는다(역방향 프록시 아님). 브라우저가 그 포트에 직접 붙으므로 접속 PC 의 IP 와
@@ -31,6 +32,7 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[2]                       # backend/app/portal → 저장소
 CONFIG_FILE = HERE / "portal.json"
 PAGE_FILE = HERE / "page.html"
+STATIC_DIR = HERE / "static"                       # 첫 화면 3D(hero.js)와 three.js — 사내망이라 CDN 을 못 쓴다
 DIST_ASSETS = REPO_ROOT / "frontend" / "dist" / "assets"
 STATIC = {                                        # 주소 → (파일, 종류)
     "/mark.png": (REPO_ROOT / "frontend" / "src" / "assets" / "hitess-mark.png", "image/png"),
@@ -45,7 +47,11 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 # LogBook 화면이 쓰는 글꼴 파일(빌드 결과 frontend/dist/assets)만 내준다. 그 밖의 assets 는 404
 FONT_FILE_RE = re.compile(r"^(PretendardVariable\.subset\.\d+|jetbrains-mono-[a-z-]+-\d00-normal)-[A-Za-z0-9_-]+\.woff2?$")
 FONT_FAMILIES = ("Pretendard Variable", "JetBrains Mono")
-RESERVED = {"assets", "healthz"}
+RESERVED = {"assets", "healthz", "static"}
+# /static/ 아래에서 내주는 이름(폴더는 한 단까지). 점으로 시작하는 이름, 역슬래시, 상위 폴더(..)는 여기서 걸러진다
+STATIC_RE = re.compile(r"(?:[a-z0-9][a-z0-9._-]*/)?[a-z0-9][A-Za-z0-9._-]*\.(js|css|svg|png|webp|woff2)")
+STATIC_TYPES = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "svg": "image/svg+xml",
+                "png": "image/png", "webp": "image/webp", "woff2": "font/woff2"}
 
 
 # ── 설정 ──────────────────────────────────────────────────────────────
@@ -167,6 +173,7 @@ class Handler(BaseHTTPRequestHandler):
     config: Config
     page: Page
     assets: Path = DIST_ASSETS
+    static_dir: Path = STATIC_DIR
 
     def do_GET(self):
         self._handle(send_body=True)
@@ -191,6 +198,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_file(self.assets / name, kind, send_body=send_body,
                                        cache="public, max-age=31536000, immutable")
             return self._not_found(send_body)
+
+        if path.startswith("/static/"):
+            name = path[len("/static/"):]
+            match = STATIC_RE.fullmatch(name)
+            if match is None or ".." in name:
+                return self._not_found(send_body)
+            # 주소에 판 표시(?v=…)가 붙었거나 판 번호가 든 폴더(three-0.184.0/)면 오래 캐시, 아니면 매번 확인
+            pinned = query.startswith("v=") or "/" in name
+            return self._send_file(self.static_dir / name, STATIC_TYPES[match.group(1)], send_body=send_body,
+                                   cache="public, max-age=31536000, immutable" if pinned else "no-cache")
 
         name, _, rest = path.lstrip("/").partition("/")
         spec = self.config.get().redirects.get(name.lower())
@@ -272,12 +289,27 @@ class VersionCache:
                 self._at, self._busy = time.monotonic(), False
 
 
+def asset_version(static_dir: Path = STATIC_DIR) -> str:
+    """static 바로 아래 파일들의 내용 지문. 페이지가 /static/hero.js?v=<지문> 으로 불러, 고치면 주소가 바뀐다."""
+    import hashlib
+
+    digest = hashlib.sha1()
+    try:
+        for item in sorted(static_dir.iterdir()):
+            if item.is_file():
+                digest.update(item.name.encode("utf-8"))
+                digest.update(item.read_bytes())
+    except OSError:
+        return "0"
+    return digest.hexdigest()[:10]
+
+
 class Page:
     """page.html 의 {{이름}} 자리를 채운다. 글꼴 CSS 와 틀은 처음 한 번 읽고, 버전 줄만 요청마다 바꾼다."""
 
-    def __init__(self, page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS):
+    def __init__(self, page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS, static_dir: Path = STATIC_DIR):
         text = page_file.read_text(encoding="utf-8")
-        self._template = text.replace("{{FONT_CSS}}", font_css(assets))
+        self._template = text.replace("{{FONT_CSS}}", font_css(assets)).replace("{{ASSET_V}}", asset_version(static_dir))
         self.versions = VersionCache()
 
     def render(self, config: Config) -> bytes:
@@ -301,11 +333,11 @@ class PortalServer(ThreadingHTTPServer):
 
 
 def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
-                page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS) -> PortalServer:
+                page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS, static_dir: Path = STATIC_DIR) -> PortalServer:
     config = (config or Config()).get()
-    page = Page(page_file, assets)
+    page = Page(page_file, assets, static_dir)
     page.versions.get(config.version_url)      # 첫 화면에도 버전이 보이게 미리 읽기 시작
-    handler = type("PortalHandler", (Handler,), {"config": config, "page": page, "assets": assets})
+    handler = type("PortalHandler", (Handler,), {"config": config, "page": page, "assets": assets, "static_dir": static_dir})
     server = PortalServer((host, port), handler)
     server.config = config
     return server
