@@ -6,10 +6,14 @@
 
 - 설계: `docs/specs/2026-09-28-logbook-design.md` · 계획: `docs/plans/` · WorkBench 재사용 목록: `docs/reuse-inventory.md`
 - 데이터 원본: `\\storage.hpc.hd.com\a476854\00_PROJECT\AA_300_CF44\999_LogBook`
-- 서버: **http://logbook.hd.com** (사내 DNS → 10.14.42.145, 2026-11-24) = 10.14.42.145:9095 (개발 PC 에서 개발·테스트 → 커밋·푸시 → 145 에서 `git pull`)
-  - 80번도 LogBook API 가 직접 연다(2026-11-24, `backend/app/serve.py`): uvicorn 프로세스 하나가 9095 와 `LOGBOOK_EXTRA_PORTS`(기본 `80`, 쉼표로 여러 개, 빈 값이면 끔)를 함께 받는다. 80번을 못 열면(이미 쓰는 프로그램이 있음) 경고만 남기고 9095 로 계속 뜬다. Server Manager 로그에 `LogBook API 포트 9095, 80 에서 받습니다` 가 보이면 정상. 방화벽 인바운드 규칙 'LogBook 80'(TCP 80)이 있어야 한다.
+- 서버: **http://hitess.hd.com/logbook** → 10.14.42.145:9095 (사내 DNS hitess.hd.com → 10.14.42.145, 2026-11-30. 개발 PC 에서 개발·테스트 → 커밋·푸시 → 145 에서 `git pull`)
+  - **80번 = Hi-TESS 안내 페이지**(2026-11-30, `backend/app/portal/`, Server Manager 의 'Portal'). `/` 는 메인 페이지(WorkBench 내려받기와 LogBook 열기), `/logbook` 은 같은 이름의 9095 로, `/download` 는 9091 `/download`(WorkBench 설치 파일)로 302 넘긴다. 뒤에 붙은 경로와 물음표 뒤 값도 넘긴다(`/logbook/e/12` → `:9095/e/12`).
+    넘길 곳은 `backend/app/portal/portal.json` 의 `redirects`(`port` = 같은 이름에 포트만 바꿈, `path` = 앞에 붙는 경로, `url` = 다른 PC 주소). 고치면 다시 시작하지 않아도 넘기기에 반영된다(페이지 글은 `page.html`, 고치면 Update 로 재시작).
+    **넘기기만 하고 내용을 나르지 않는다** — 브라우저가 9095 에 직접 붙어 접속 IP 와 Windows 자동 로그인이 유지된다. 역방향 프록시로 바꾸지 말 것(아래 포트 전달과 같은 문제).
+    WorkBench 버전은 안내 프로그램이 `http://127.0.0.1:9091/api/version` 을 10분마다 읽어 보인다(브라우저에서 9091 을 직접 부르면 WorkBench CORS 허용 목록에 막힌다). 못 읽으면 버전 줄만 빠진다.
+  - 2026-11-24 ~ 11-30 에는 LogBook API 가 80번을 직접 열었다(`backend/app/serve.py`, `LOGBOOK_EXTRA_PORTS`). 이제 기본값은 없음이다. **145 `.env` 에 `LOGBOOK_EXTRA_PORTS=80` 이 있으면 지운다** — 남아 있으면 API 가 먼저 80번을 잡아 안내 페이지가 못 뜬다(Portal 로그 '포트 80 을 열지 못했습니다'). 방화벽 인바운드 규칙 'LogBook 80'(TCP 80)은 안내 페이지가 그대로 쓴다.
   - 처음에는 Windows 포트 전달(`netsh interface portproxy`, 80 을 9095 로)을 썼다가 뺐다. 그 길로 온 사용자는 모두 127.0.0.1 로 보여 Windows 로그인 제한기(IP 별 실패 20번, 모르는 실패 4번, 동시 협상 10개)가 80번 사용자 전체를 한 사람으로 세고 감사 IP 도 127.0.0.1 이 됐다. **포트 전달을 다시 넣지 말 것.** 남아 있으면 지운다: `netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport=80`(확인 `netsh interface portproxy show all`).
-  - 예전 :9095 주소와 WorkBench 연결은 그대로 동작한다(WorkBench 는 `LOGBOOK_BASE_URL` 이 없으면 `http://<접속 호스트>:9095` 로 연다. 새 주소로 맞추려면 145 WorkBench `.env` 에 `LOGBOOK_BASE_URL=http://logbook.hd.com`).
+  - 예전 :9095 주소와 WorkBench 연결은 그대로 동작한다(WorkBench 는 `LOGBOOK_BASE_URL` 이 없으면 `http://<접속 호스트>:9095` 로 연다). logbook.hd.com 은 2026-11-30 DNS 에서 없어졌으니 145 WorkBench `.env` 에 `LOGBOOK_BASE_URL=http://logbook.hd.com` 이 있으면 `http://hitess.hd.com:9095` 로 바꾼다.
 
 ## 개발 PC
 

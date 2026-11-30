@@ -1,4 +1,7 @@
-"""API 실행(2026-11-24) — uvicorn 프로세스 하나가 9095 와 덧붙인 포트(기본 80)를 함께 연다.
+"""API 실행(2026-11-24) — uvicorn 프로세스 하나가 9095 와 덧붙인 포트(LOGBOOK_EXTRA_PORTS)를 함께 연다.
+
+2026-11-30: 사내 DNS 가 hitess.hd.com 으로 바뀌어 80번은 Hi-TESS 안내 페이지(app/portal)가 받는다. 덧붙인 포트의
+기본값은 이제 없음이고, LogBook 은 hitess.hd.com/logbook → 9095 로 들어온다. 아래 설명은 80번을 직접 열던 때의 이유다.
 
 왜: 사내 DNS logbook.hd.com 은 포트 없이(80번) 들어온다. 처음에는 145 의 Windows 포트 전달(netsh portproxy, 80 을 9095 로)로
 넘겼는데, 그 길로 온 사용자는 모두 127.0.0.1 로 보인다. 그래서 Windows 로그인 제한기(windows_auth — IP 별 실패 20번,
@@ -121,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="python -m app.serve", description="LogBook API 를 9095 와 덧붙인 포트로 띄운다")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--extra-ports", default=None, help="쉼표로 여러 개. 기본은 LOGBOOK_EXTRA_PORTS(없으면 80), 빈 값이면 끈다")
+    parser.add_argument("--extra-ports", default=None, help="쉼표로 여러 개. 기본은 LOGBOOK_EXTRA_PORTS(없으면 끔)")
     parser.add_argument("--host", default="0.0.0.0")
     args = parser.parse_args(argv)
     extras = settings.extra_ports if args.extra_ports is None else parse_ports(args.extra_ports, args.port)

@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hi-TESS</title>
+<meta name="description" content="Hi-TESS 조선 구조해석 사내 도구 묶음. WorkBench 내려받기와 LogBook 열기.">
+<link rel="icon" href="/favicon.png" type="image/png">
+<style>
+{{FONT_CSS}}
+:root{
+  --navy-950:#00183B; --navy-900:#002554; --navy-800:#0D315F; --navy-700:#1B3E6E; --navy-600:#2E507F; --navy-500:#4A6A97;
+  --on-navy:#FFFFFF; --on-navy-muted:#B9C9DE; --on-navy-subtle:#97A9C2; --on-navy-ring:#98C0F8; --mint:#6BE8C1;
+  --n-0:#FFFFFF; --n-25:#FAFCFF; --n-50:#F5F8FD; --n-100:#EEF2F8; --n-200:#E0E5EC; --n-500:#686D74; --n-600:#4E5359;
+  --n-700:#383C42; --n-800:#24282E; --n-900:#13171C;
+  --brand:#002554; --brand-hover:#0B2F5E; --brand-press:#011D43; --brand-subtle:#EDF3FB; --brand-ring:#7F97B8; --ok:#007A30;
+  --sans:"Pretendard Variable",Pretendard,"Malgun Gothic",-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono","Pretendard Variable",Pretendard,ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:var(--sans);color:var(--n-900);background:var(--n-25);word-break:keep-all;overflow-wrap:break-word;
+  -webkit-font-smoothing:antialiased;font-feature-settings:"ss06"}
+a{color:inherit}
+code,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums slashed-zero}
+:focus-visible{outline:3px solid var(--brand-ring);outline-offset:2px;border-radius:6px}
+.hero :focus-visible{outline-color:var(--on-navy-ring)}
+.wrap{max-width:1200px;margin:0 auto;padding:0 32px}
+
+/* ── 위쪽 네이비 면 ─────────────────────────────── */
+.hero{position:relative;overflow:hidden;background:var(--navy-900);color:var(--on-navy);padding-bottom:150px}
+.bar{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;height:72px}
+.logo{display:flex;align-items:center;gap:12px;text-decoration:none}
+.logo img{width:34px;height:34px}
+.logo b{font-size:20px;font-weight:600;letter-spacing:-.01em}
+.bar .host{font-family:var(--mono);font-size:13px;color:var(--on-navy-subtle)}
+.stage{position:relative;z-index:2;display:grid;grid-template-columns:minmax(0,600px) minmax(0,1fr);align-items:end;gap:24px;padding-top:80px}
+.copy{max-width:600px;padding-bottom:8px}
+.copy h1{margin:0;font-size:clamp(34px,4.6vw,56px);line-height:1.16;font-weight:600;letter-spacing:-.03em;text-wrap:balance}
+.copy h1 em{font-style:normal;color:var(--mint)}
+.copy p{margin:24px 0 0;max-width:520px;font-size:17px;line-height:1.7;color:var(--on-navy-muted)}
+.hull{display:block;width:calc(100% + 140px);max-width:none;height:auto;margin-right:-140px;pointer-events:none}
+.hull .mesh{stroke:var(--navy-700);stroke-width:1;fill:none}
+.hull .outline{stroke:var(--navy-500);stroke-width:1.6;fill:none;stroke-dasharray:3400;stroke-dashoffset:3400;animation:draw 2.4s .2s cubic-bezier(.4,0,.2,1) forwards}
+.hull .deck{stroke:var(--navy-600);stroke-width:1;fill:var(--navy-900)}
+.hull .hot{fill:var(--navy-700)}
+.hull .hot2{fill:var(--navy-600)}
+.hull .wl{stroke:var(--on-navy-ring);stroke-width:1;stroke-dasharray:2 6;opacity:.55}
+.hull .grid{opacity:0;animation:fade 1.6s 1s ease forwards}
+.sea{position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--navy-700)}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes fade{to{opacity:1}}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+/* ── 프로그램 두 장 ─────────────────────────────── */
+.products{position:relative;z-index:3;display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:-120px}
+.card{display:flex;flex-direction:column;background:var(--n-0);border:1px solid var(--n-200);border-radius:14px;
+  box-shadow:0 1px 2px rgb(19 23 28 / .06),0 18px 40px -12px rgb(0 24 59 / .22);overflow:hidden;animation:rise .7s ease both}
+.card + .card{animation-delay:.08s}
+.card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:28px 32px 0}
+.mark{display:grid;place-items:center;width:48px;height:48px;border-radius:12px;background:var(--navy-900);color:var(--mint)}
+.mark svg{width:24px;height:24px}
+.kind{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;background:var(--n-100);
+  color:var(--n-700);font-size:12px;font-weight:500;white-space:nowrap}
+.kind i{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.card-body{display:flex;flex-direction:column;flex:1;padding:20px 32px 28px}
+.card h2{margin:0;font-size:28px;line-height:1.25;font-weight:600;letter-spacing:-.02em;color:var(--brand)}
+.card h2 small{display:block;margin-bottom:4px;font-size:13px;font-weight:500;letter-spacing:0;color:var(--n-500)}
+.card .desc{margin:12px 0 0;font-size:15px;line-height:1.7;color:var(--n-700)}
+.facts{list-style:none;margin:20px 0 0;padding:16px 0 0;border-top:1px solid var(--n-200);display:grid;gap:10px}
+.facts li{display:flex;gap:10px;font-size:14px;line-height:1.5;color:var(--n-700)}
+.facts svg{flex:none;width:16px;height:16px;margin-top:2px;color:var(--navy-500)}
+.actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px 16px;margin-top:auto;padding-top:28px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:48px;padding:0 22px;border-radius:8px;
+  font-size:15px;font-weight:600;text-decoration:none;transition:background-color .15s,box-shadow .15s,transform .15s}
+.btn svg{width:18px;height:18px}
+.btn-primary{background:var(--brand);color:#fff;box-shadow:0 1px 2px rgb(0 24 59 / .25)}
+.btn-primary:hover{background:var(--brand-hover)}
+.btn-primary:active{background:var(--brand-press);transform:translateY(1px)}
+.btn-primary:hover .arrow{transform:translateX(3px)}
+.btn-primary:hover .down{transform:translateY(2px)}
+.arrow,.down{transition:transform .15s}
+.meta{font-size:13px;color:var(--n-500)}
+.meta code{color:var(--n-700)}
+.short{margin:14px 0 0;font-size:13px;color:var(--n-500)}
+.short code{padding:2px 6px;border-radius:4px;background:var(--n-50);border:1px solid var(--n-200);color:var(--n-800);font-size:12.5px}
+
+/* ── 흐름 ──────────────────────────────────────── */
+.flow{margin-top:88px}
+.flow h3{margin:0;font-size:22px;font-weight:600;letter-spacing:-.02em;color:var(--n-900)}
+.flow > p{margin:8px 0 0;font-size:15px;color:var(--n-600)}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin:32px 0 0;padding:0;list-style:none;border-top:1px solid var(--n-200)}
+.steps li{position:relative;padding:24px 28px 8px 0}
+.steps li + li{padding-left:28px;border-left:1px solid var(--n-200)}
+.steps .no{font-family:var(--mono);font-size:13px;font-weight:500;color:var(--navy-500)}
+.steps b{display:block;margin-top:10px;font-size:17px;font-weight:600;color:var(--n-900)}
+.steps .who{display:inline-block;margin-left:8px;font-size:12px;font-weight:500;color:var(--brand);vertical-align:2px}
+.steps p{margin:8px 0 0;font-size:14px;line-height:1.7;color:var(--n-600)}
+
+footer{margin-top:96px;border-top:1px solid var(--n-200);background:var(--n-0)}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px 32px;padding-top:28px;padding-bottom:36px;font-size:13px;color:var(--n-500)}
+footer b{color:var(--n-800);font-weight:600}
+footer code{color:var(--n-700)}
+
+@media (max-width:1000px){
+  .products{grid-template-columns:1fr}
+  .stage{grid-template-columns:1fr;padding-top:56px}
+  .hull{width:calc(100% + 80px);margin:8px -40px 0 0;opacity:.8}
+}
+@media (max-width:640px){
+  .wrap{padding:0 20px}
+  .stage{padding-top:36px}
+  .copy p{font-size:16px}
+  .hero{padding-bottom:140px}
+  .card-top{padding:24px 22px 0}.card-body{padding:16px 22px 24px}
+  .steps{grid-template-columns:1fr}
+  .steps li,.steps li + li{padding:20px 0 4px;border-left:0;border-top:1px solid var(--n-200)}
+  .steps li:first-child{border-top:0}
+  .bar .host{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .hull .outline{animation:none;stroke-dashoffset:0}
+  .hull .grid{animation:none;opacity:1}
+  .card{animation:none}
+  .btn,.arrow,.down{transition:none}
+}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="bar">
+      <a class="logo" href="/" aria-label="Hi-TESS 첫 화면"><img src="/mark.png" alt=""><b>Hi-TESS</b></a>
+      <span class="host">hitess.hd.com</span>
+    </div>
+    <div class="stage">
+    <div class="copy">
+      <h1>모델을 만들고, 해석하고,<br><em>다음 호선을 위해</em> 남깁니다</h1>
+      <p>Hi-TESS 는 조선 구조해석 엔지니어를 위한 사내 도구 묶음입니다. WorkBench 로 해석하고, 그 결과를 LogBook 에 쌓아 다음 호선에서 다시 찾습니다.</p>
+    </div>
+
+  <svg class="hull" viewBox="480 40 920 340" aria-hidden="true">
+    <defs>
+      <clipPath id="hullClip"><path d="M520,150 L1360,150 C1345,230 1320,290 1290,312 C1332,314 1352,334 1336,347 C1316,360 1278,352 1258,332 L640,332 C600,332 560,300 545,262 Z"/></clipPath>
+    </defs>
+    <!-- 갑판 위: 선실과 컨테이너 -->
+    <g class="grid">
+      <path class="deck" d="M560,150 V78 H648 V150 Z M584,78 V54 H616 V78"/>
+      <g class="deck">
+        <rect x="684" y="118" width="38" height="32"/><rect x="722" y="118" width="38" height="32"/><rect x="760" y="118" width="38" height="32"/>
+        <rect x="806" y="118" width="38" height="32"/><rect x="844" y="118" width="38" height="32"/><rect x="882" y="118" width="38" height="32"/>
+        <rect x="928" y="118" width="38" height="32"/><rect x="966" y="118" width="38" height="32"/><rect x="1004" y="118" width="38" height="32"/>
+        <rect x="1050" y="118" width="38" height="32"/><rect x="1088" y="118" width="38" height="32"/><rect x="1126" y="118" width="38" height="32"/>
+        <rect x="1172" y="118" width="38" height="32"/><rect x="1210" y="118" width="38" height="32"/>
+        <rect x="722" y="86" width="38" height="32"/><rect x="760" y="86" width="38" height="32"/>
+        <rect x="806" y="86" width="38" height="32"/><rect x="844" y="86" width="38" height="32"/><rect x="882" y="86" width="38" height="32"/>
+        <rect x="928" y="86" width="38" height="32"/><rect x="966" y="86" width="38" height="32"/><rect x="1004" y="86" width="38" height="32"/>
+        <rect x="1050" y="86" width="38" height="32"/><rect x="1088" y="86" width="38" height="32"/><rect x="1126" y="86" width="38" height="32"/>
+      </g>
+    </g>
+    <!-- 선체 요소망 -->
+    <g clip-path="url(#hullClip)" class="grid">
+      <g>
+        <rect class="hot2" x="880" y="240" width="30" height="30"/><rect class="hot" x="850" y="240" width="30" height="30"/>
+        <rect class="hot" x="910" y="240" width="30" height="30"/><rect class="hot" x="880" y="210" width="30" height="30"/>
+        <rect class="hot" x="880" y="270" width="30" height="30"/><rect class="hot" x="910" y="270" width="30" height="30"/>
+        <rect class="hot" x="1060" y="300" width="30" height="30"/><rect class="hot" x="1090" y="300" width="30" height="30"/>
+      </g>
+      <path class="mesh" d="M550 150V340M580 150V340M610 150V340M640 150V340M670 150V340M700 150V340M730 150V340M760 150V340M790 150V340M820 150V340M850 150V340M880 150V340M910 150V340M940 150V340M970 150V340M1000 150V340M1030 150V340M1060 150V340M1090 150V340M1120 150V340M1150 150V340M1180 150V340M1210 150V340M1240 150V340M1270 150V340M1300 150V340M1330 150V340
+        M500 180H1380M500 210H1380M500 240H1380M500 270H1380M500 300H1380M500 330H1380"/>
+      <path class="wl" d="M500 262H1380"/>
+    </g>
+    <path class="outline" d="M520,150 L1360,150 C1345,230 1320,290 1290,312 C1332,314 1352,334 1336,347 C1316,360 1278,352 1258,332 L640,332 C600,332 560,300 545,262 Z"/>
+  </svg>
+    </div>
+  </div>
+  <div class="sea"></div>
+</header>
+
+<main class="wrap">
+  <section class="products" aria-label="Hi-TESS 프로그램">
+    <article class="card">
+      <div class="card-top">
+        <span class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M7 12l3-3 2 2 5-4"/></svg>
+        </span>
+        <span class="kind">데스크톱 프로그램</span>
+      </div>
+      <div class="card-body">
+        <h2><small>Hi-TESS</small>WorkBench</h2>
+        <p class="desc">흩어져 있던 구조해석 실행 프로그램을 한 화면으로 모은 데스크톱 프로그램입니다. 모델 만들기, 해석 실행, 결과 확인을 한 창에서 합니다.</p>
+        <ul class="facts">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>설치 과정 없이 내려받은 파일을 바로 실행합니다</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>해석이 끝난 결과를 LogBook 으로 바로 보냅니다</li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-primary" href="/download">
+            <svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+            WorkBench 내려받기
+          </a>
+          <span class="meta">{{WB_VERSION_LINE}}</span>
+        </div>
+        <p class="short">짧은 주소 <code>hitess.hd.com/download</code></p>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card-top">
+        <span class="mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2Zm0 0A2 2 0 0 0 6 22h13"/><path d="M9 8h6M9 12h4"/></svg>
+        </span>
+        <span class="kind"><i aria-hidden="true"></i>웹 서비스</span>
+      </div>
+      <div class="card-body">
+        <h2><small>Hi-TESS</small>LogBook</h2>
+        <p class="desc">구조해석 모델, 결과, 보고서를 호선과 구역으로 묶어 보관하고 찾는 팀 자료 창고입니다.</p>
+        <ul class="facts">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>사내 PC 의 브라우저에서 바로 열립니다</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>지난 호선의 모델과 보고서, 비슷한 모델을 찾습니다</li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-primary" href="/logbook">
+            LogBook 열기
+            <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </a>
+        </div>
+        <p class="short">짧은 주소 <code>hitess.hd.com/logbook</code></p>
+      </div>
+    </article>
+  </section>
+
+  <section class="flow" aria-labelledby="flow-title">
+    <h3 id="flow-title">두 프로그램은 이렇게 이어집니다</h3>
+    <p>해석한 결과가 흩어지지 않고 팀의 자료로 남습니다.</p>
+    <ol class="steps">
+      <li><span class="no">01</span><b>해석<span class="who">WorkBench</span></b><p>모델을 만들고 해석을 돌린 뒤 결과를 확인합니다.</p></li>
+      <li><span class="no">02</span><b>보내기<span class="who">WorkBench → LogBook</span></b><p>끝난 해석의 모델과 결과를 LogBook 으로 보냅니다.</p></li>
+      <li><span class="no">03</span><b>찾기<span class="who">LogBook</span></b><p>호선, 구역, 대상으로 지난 자료와 비슷한 모델을 찾아 다음 해석에 씁니다.</p></li>
+    </ol>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span><b>Hi-TESS</b> 조선 구조해석 사내 도구</span>
+    <span><code>hitess.hd.com/logbook</code> LogBook 열기, <code>hitess.hd.com/download</code> WorkBench 내려받기</span>
+  </div>
+</footer>
+</body>
+</html>

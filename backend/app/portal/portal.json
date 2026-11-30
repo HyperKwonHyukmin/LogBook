@@ -1,0 +1,17 @@
+{
+  "_설명": "Hi-TESS 안내 페이지(80번) 설정. redirects = 짧은 주소 이름과 넘길 곳(port 는 접속한 주소와 같은 이름에 포트만 바꿈, path 는 그 앞에 붙는 경로, url 은 다른 PC 주소). 고치면 다시 시작하지 않아도 넘기기에 바로 반영된다. hosts = 넘길 때 쓰는 이름(Host 머리가 이 목록에 없으면 첫째로).",
+  "hosts": [
+    "hitess.hd.com",
+    "10.14.42.145"
+  ],
+  "redirects": {
+    "logbook": {
+      "port": 9095
+    },
+    "download": {
+      "port": 9091,
+      "path": "download"
+    }
+  },
+  "workbench_version_url": "http://127.0.0.1:9091/api/version"
+}

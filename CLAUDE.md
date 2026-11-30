@@ -56,7 +56,7 @@ Hi-TESS LogBook(구조해석 자료 창고). 무엇·어떻게 쓰는지는 `REA
 ## 배포 (145)
 개발 PC 에서 커밋·푸시 → 145 Server Manager ⟳ Update(git pull · requirements 바뀌면 pip install · 재시작).
 145 는 Server Manager 한 창이 API·Worker·보고서 색인 워커를 띄운다(작업 스케줄러 없음, 41). `server_manager.py`·`serverguard/` 를 바꾼 업데이트는 Update 뒤 **창을 X 로 닫고 다시 열도록** 알린다(Update 는 창 메모리의 옛 코드로 다시 띄운다).
-주소는 `http://logbook.hd.com`(= 10.14.42.145, 80번과 9095 를 API 프로세스 하나가 함께 연다 — `app/serve.py`, 2026-11-24). Windows 포트 전달(netsh portproxy)로 80번을 넘기지 말 것(모든 사용자가 127.0.0.1 로 보여 Windows 로그인 제한기가 한 사람으로 센다 — README 맨 위).
+주소는 `http://hitess.hd.com/logbook`(2026-11-30 DNS 변경, = 10.14.42.145). 80번은 **Hi-TESS 안내 페이지**(`app/portal`, Server Manager 'Portal')가 받아 메인 페이지를 보이고 `/logbook` 은 9095, `/download` 는 WorkBench 9091 `/download` 로 302 넘긴다(넘길 곳은 `portal/portal.json`). API 는 9095 만 연다(`LOGBOOK_EXTRA_PORTS` 기본 없음 — 80 을 넣으면 안내 페이지와 다툰다). 넘기기를 역방향 프록시로, 또는 Windows 포트 전달(netsh portproxy)로 바꾸지 말 것(모든 사용자가 127.0.0.1 로 보여 Windows 로그인 제한기가 한 사람으로 센다 — README 맨 위).
 `backend\.env` 는 git 밖이라 Update 로 바뀌지 않는다 — 새 설정 키가 생기면 145 `.env` 에 손으로 넣도록 알린다. 처음 설치·설정은 README '145 서버'.
 
 ## 145 데이터 검증 (사용자가 요청할 때만)

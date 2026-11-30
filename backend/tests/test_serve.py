@@ -129,7 +129,11 @@ def test_skipped_port_opens_later_without_restart():
         thread.join(10)
 
 
-def test_settings_extra_ports_default():
+def test_settings_extra_ports_default(monkeypatch):
+    """2026-11-30 — 80번은 Hi-TESS 안내 페이지(app/portal) 몫이라 API 는 기본으로 9095 만 연다."""
     from app.config import load_settings
 
-    assert 9095 not in load_settings().extra_ports
+    monkeypatch.delenv("LOGBOOK_EXTRA_PORTS", raising=False)
+    assert load_settings().extra_ports == ()
+    monkeypatch.setenv("LOGBOOK_EXTRA_PORTS", "80, 9095")
+    assert load_settings().extra_ports == (80,)

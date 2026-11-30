@@ -1,10 +1,11 @@
-"""Hi-TESS LogBook Server Manager — API(9095)·Worker·보고서 색인 워커를 하나의 GUI 창에서 관리한다.
+"""Hi-TESS LogBook Server Manager — API(9095)·Worker·보고서 색인 워커·Hi-TESS 안내 페이지(80)를 하나의 GUI 창에서 관리한다.
 
 - 세 자식을 각각 Popen 으로 품고, 로그를 한 창에 Tee 한다.
 - 크래시 시 지수 백오프로 자동 재시작(각자 독립 예산).
 - API 는 HTTP 좀비 감지 — 3분(15초×12) 응답 없으면 강제 재시작.
 - Worker·Index 는 HTTP endpoint 가 없어 프로세스 생존만 판정(BackgroundChild 한 틀).
 - Index(41) = `app.report_index.worker --loop`. 145 는 작업 스케줄러를 쓰지 않아 여기서 띄운다.
+- Portal(2026-11-30) = `app.portal`. hitess.hd.com(80번)의 메인 페이지와 /logbook, /download 넘기기. 프로세스 생존만 본다.
 - Update 버튼: git pull + requirements 변경 시 pip install + 재시작.
 - 중복 실행 방지: PID 파일.
 - 로그온 자동 시작: install-autostart.ps1 가 shell:startup 폴더에 바로가기 생성.
@@ -42,11 +43,12 @@ else:
     PYTHON = sys.executable
     PIP = str(Path(sys.executable).parent / "pip.exe")
 
-# 2026-11-24 — app/serve.py 가 uvicorn 프로세스 하나로 9095 와 덧붙인 포트(기본 80, LOGBOOK_EXTRA_PORTS)를 함께 연다.
+# 2026-11-24 — app/serve.py 가 uvicorn 프로세스 하나로 9095 와 덧붙인 포트(LOGBOOK_EXTRA_PORTS, 2026-11-30 부터 기본 없음)를 함께 연다.
 # 프로세스는 여전히 하나다(NTLM 상태가 메모리 — --workers 를 넣지 않는 것과 같은 이유). 이 창은 9095 로만 상태를 본다.
 API_CMD = [PYTHON, "-m", "app.serve"]
 WORKER_CMD = [PYTHON, "-m", "app.worker"]
 INDEX_CMD = [PYTHON, "-m", "app.report_index.worker", "--loop"]
+PORTAL_CMD = [PYTHON, "-m", "app.portal"]     # 2026-11-30 — Hi-TESS 안내 페이지(80번)
 HEALTH_URL = "http://127.0.0.1:9095/api/system/health"
 API_PORT = 9095
 
@@ -98,7 +100,8 @@ class LogbookManager:
         self.health_tracker = health.HealthTracker()
         self.api_restart_policy = RestartPolicy()
         self.children = [BackgroundChild("Worker", WORKER_CMD, "worker", "worker"),
-                         BackgroundChild("Index", INDEX_CMD, "report-index", "index")]
+                         BackgroundChild("Index", INDEX_CMD, "report-index", "index"),
+                         BackgroundChild("Portal", PORTAL_CMD, "portal", "portal")]
 
         if self._abort_if_already_running():
             self.aborted = True
@@ -164,7 +167,7 @@ class LogbookManager:
     def _setup_window(self):
         self.root.title("Hi-TESS LogBook — Server Manager")
         self.root.configure(bg=BG)
-        self.root.geometry("840x620")
+        self.root.geometry("960x620")
         self.root.minsize(640, 480)
 
     def _build_ui(self):
@@ -245,6 +248,7 @@ class LogbookManager:
         self.log_text.tag_config("api", foreground="#8bc1ff")
         self.log_text.tag_config("worker", foreground="#f7c994")
         self.log_text.tag_config("index", foreground="#c9a7f7")
+        self.log_text.tag_config("portal", foreground="#8fe3c8")
 
     def _log(self, message, tag="info"):
         timestamp = datetime.now().strftime("%H:%M:%S")
