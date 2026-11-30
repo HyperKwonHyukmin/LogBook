@@ -2,6 +2,7 @@
 import json
 import re
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -197,9 +198,38 @@ def test_render_updates_escapes_and_links():
 def test_fetched_keeps_previous_value_on_failure():
     """WorkBench 가 꺼져 있으면 직전 값을 그대로 쓴다(목록이 갑자기 비지 않게)."""
     cache = portal.Fetched(portal.parse_updates, {"total": 1, "items": [{"id": "a"}]})
-    cache._refresh("http://127.0.0.1:9/none.json")
+    cache.refresh("http://127.0.0.1:9/none.json")
     assert cache.value == {"total": 1, "items": [{"id": "a"}]}
     assert cache.get("") == cache.value                                    # 주소가 없으면 읽지 않는다
+
+
+def test_keep_fresh_rereads_without_visitors(tmp_path):
+    """방문이 없어도 WorkBench 버전을 주기적으로 다시 읽는다. WorkBench 버전을 올리면 메인 페이지도 따라 바뀐다."""
+    page_file = tmp_path / "p.html"
+    page_file.write_text("[{{WB_VERSION_LINE}}]", encoding="utf-8")
+    cfg_file = tmp_path / "portal.json"
+    cfg_file.write_text(json.dumps({"workbench_version_url": "http://wb.test/api/version"}), encoding="utf-8")
+    page, cfg, seen = portal.Page(page_file, tmp_path, tmp_path), portal.Config(cfg_file), []
+    versions = iter(["1.7.29", "1.7.30", "1.7.30", "1.7.30"])
+
+    def fake_refresh(url):
+        seen.append(url)
+        page.versions.value = next(versions, "1.7.30")
+
+    page.versions.refresh = fake_refresh
+    stop = threading.Event()
+    worker = threading.Thread(target=portal.keep_fresh, args=(page, cfg, stop, 0.02), daemon=True)
+    worker.start()
+    try:
+        deadline = time.monotonic() + 3
+        while len(seen) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+    finally:
+        stop.set()
+        worker.join(2)
+    assert len(seen) >= 2 and set(seen) == {"http://wb.test/api/version"} and not worker.is_alive()
+    monkey_free = page.versions.value                     # 화면은 요청을 기다리지 않고 읽어 둔 값을 쓴다
+    assert monkey_free == "1.7.30" and "v1.7.30" in page.render(cfg).decode("utf-8")
 
 
 def test_page_shows_updates(tmp_path, monkeypatch):

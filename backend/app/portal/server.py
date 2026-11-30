@@ -41,6 +41,7 @@ STATIC = {                                        # 주소 → (파일, 종류)
 }
 DEFAULT_PORT = 80
 RETRY_SEC = 15.0
+REFRESH_SEC = 60.0                                 # WorkBench 버전과 업데이트 목록을 다시 읽는 간격
 DEFAULT_HOSTS = ("hitess.hd.com", "10.14.42.145")   # 넘길 때 쓰는 이름. 첫째가 기본(portal.json hosts 로 바꿈)
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -297,7 +298,7 @@ class Fetched:
             stale = time.monotonic() - self._at > self.TTL
             if stale and not self._busy:
                 self._busy = True
-                threading.Thread(target=self._refresh, args=(url,), daemon=True).start()
+                threading.Thread(target=self.refresh, args=(url,), daemon=True).start()
         return self.value
 
     def warm(self, url: str, wait: float = 2.5) -> None:
@@ -306,11 +307,11 @@ class Fetched:
             return
         with self._lock:
             self._busy = True
-        thread = threading.Thread(target=self._refresh, args=(url,), daemon=True)
+        thread = threading.Thread(target=self.refresh, args=(url,), daemon=True)
         thread.start()
         thread.join(wait)
 
-    def _refresh(self, url: str) -> None:
+    def refresh(self, url: str) -> None:
         import urllib.request
 
         try:
@@ -409,10 +410,29 @@ class Page:
         return self._template.replace("{{WB_VERSION_LINE}}", line).replace("{{WB_UPDATES}}", news).encode("utf-8")
 
 
+def keep_fresh(page: "Page", config: Config, stop: threading.Event, every: float = REFRESH_SEC) -> None:
+    """방문이 없어도 WorkBench 버전과 업데이트 목록을 주기적으로 다시 읽는다(2026-11-30).
+    요청이 올 때만 읽으면, 버전을 올린 뒤 처음 들어온 사람은 어제 읽어 둔 옛 버전을 본다."""
+    while not stop.wait(every):
+        cfg = config.get()
+        if cfg.version_url:
+            page.versions.refresh(cfg.version_url)
+        if cfg.updates_url:
+            page.updates.refresh(cfg.updates_url)
+
+
 class PortalServer(ThreadingHTTPServer):
     allow_reuse_address = False      # ⚠ Windows 에서 켜면 남이 듣는 80번에 겹쳐 열린다
     daemon_threads = True
     config: Config
+
+    def __init__(self, *args, **kwargs):
+        self.stop = threading.Event()      # 포트를 못 열면 부모가 server_close 를 부르므로 먼저 만든다
+        super().__init__(*args, **kwargs)
+
+    def server_close(self):
+        self.stop.set()
+        super().server_close()
 
     def server_bind(self):
         # Windows: 이 소켓을 연 뒤에는 다른 프로그램이 SO_REUSEADDR 로 겹쳐 열지 못하게(Codex 검토)
@@ -425,11 +445,12 @@ def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
                 page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS, static_dir: Path = STATIC_DIR) -> PortalServer:
     config = (config or Config()).get()
     page = Page(page_file, assets, static_dir)
-    page.versions.get(config.version_url)      # 첫 화면에도 버전이 보이게 미리 읽기 시작
-    page.updates.warm(config.updates_url)      # 업데이트 목록은 잠깐 기다려 읽는다(빈 목록으로 첫 화면이 나가지 않게)
+    page.versions.warm(config.version_url, wait=1.5)   # 첫 화면에도 버전과 목록이 보이게 잠깐 기다려 읽는다
+    page.updates.warm(config.updates_url)
     handler = type("PortalHandler", (Handler,), {"config": config, "page": page, "assets": assets, "static_dir": static_dir})
     server = PortalServer((host, port), handler)
     server.config = config
+    threading.Thread(target=keep_fresh, args=(page, config, server.stop), daemon=True).start()
     return server
 
 

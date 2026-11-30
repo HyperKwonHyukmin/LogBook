@@ -105,6 +105,8 @@ h1,h2,h3,p{margin:0}
 .legend ol{list-style:none;margin:0;padding:0;display:grid;grid-template-rows:repeat(12,9px);width:10px;border-radius:2px;overflow:hidden}
 .legend .scale{display:flex;gap:8px;align-items:stretch}
 .legend .ends{display:flex;flex-direction:column;justify-content:space-between;line-height:1}
+.legend .state{display:grid;gap:3px;margin-top:8px;line-height:1.35}
+.legend .state b{font-size:14px;font-weight:600;letter-spacing:-.005em;color:var(--on-navy)}
 
 .bench{position:absolute;z-index:5;left:0;right:0;bottom:0;padding-bottom:clamp(22px,4.2vh,44px)}
 .bench .wrap{display:grid;grid-template-columns:1fr 1fr;gap:80px;align-items:end}
@@ -295,15 +297,14 @@ footer a:hover{color:var(--on-navy)}
     </svg>
     <canvas aria-hidden="true"></canvas>
     <div class="legend" aria-hidden="true">
-      <span>응력 수준</span>
+      <span>길이 방향 응력</span>
       <div class="scale">
         <ol>
-          <li style="background:#EE5A36"></li><li style="background:#F18E3E"></li><li style="background:#F6C445"></li><li style="background:#C2CB48"></li>
-          <li style="background:#8DD149"></li><li style="background:#52C378"></li><li style="background:#18B4A5"></li><li style="background:#1B91B7"></li>
-          <li style="background:#1E6DD0"></li><li style="background:#1B55AD"></li><li style="background:#184291"></li><li style="background:#163680"></li>
+          <li style="background:#DD5436"></li><li style="background:#E67544"></li><li style="background:#EF9653"></li><li style="background:#F1B274"></li><li style="background:#EECAA7"></li><li style="background:#EBE2DA"></li><li style="background:#D2E0F1"></li><li style="background:#A4C4EA"></li><li style="background:#75A9E3"></li><li style="background:#538ED7"></li><li style="background:#3D75C4"></li><li style="background:#265CB1"></li>
         </ol>
-        <span class="ends"><span>높음</span><span>낮음</span></span>
+        <span class="ends"><span>인장</span><span>0</span><span>압축</span></span>
       </div>
+      <span class="state"><b data-state>Hogging</b><span data-state-note>갑판 인장, 선저 압축</span></span>
     </div>
     <span class="view a" aria-hidden="true">해석</span>
     <span class="view b" aria-hidden="true">보관</span>
@@ -320,7 +321,7 @@ footer a:hover{color:var(--on-navy)}
     <div class="seam" data-seam role="slider" tabindex="0" aria-label="해석 보기와 보관 보기를 나누는 선" aria-orientation="horizontal" aria-valuemin="6" aria-valuemax="94" aria-valuenow="50">
       <i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 7-5 5 5 5M15 7l5 5-5 5"/></svg></i>
     </div>
-    <p class="note">응력 분포는 선체 굽힘을 흉내 낸 설명용 그림입니다. 가운데 선을 끌어 보세요.</p>
+    <p class="note">응력은 선체 거더 굽힘을 보 이론으로 계산한 예시입니다. 실제 호선의 해석 결과가 아닙니다. 가운데 선을 끌어 보세요.</p>
   </div>
 
   <div class="lede">
