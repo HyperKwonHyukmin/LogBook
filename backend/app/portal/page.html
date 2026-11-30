@@ -235,7 +235,7 @@ footer a:hover{color:var(--on-navy)}
   .bench .wrap{grid-template-columns:1fr;gap:32px}
   .side,.side.b{max-width:none;justify-self:stretch;text-align:left}
   .side.b .act{justify-content:flex-start}
-  .seam i{top:50%} .view{top:50%} .legend,.note,.tag.st{display:none}
+  .seam i{top:50%} .legend,.note,.tag.st,.view{display:none}
   .still{left:2%;right:2%;width:96%;bottom:12%}
   .btn{height:48px;flex:1 1 auto}
   .about{padding:80px 0 72px} .programs{padding-bottom:80px} .prog{padding:48px 0}
@@ -281,39 +281,18 @@ footer a:hover{color:var(--on-navy)}
 <main>
 <section class="hero dark" data-hero aria-label="Hi-TESS 소개">
   <div class="stage">
-    <svg class="still" viewBox="480 40 920 340" aria-hidden="true">
-    <defs>
-      <clipPath id="hullClip"><path d="M520,150 L1360,150 C1345,230 1320,290 1290,312 C1332,314 1352,334 1336,347 C1316,360 1278,352 1258,332 L640,332 C600,332 560,300 545,262 Z"/></clipPath>
-    </defs>
-    <!-- 갑판 위: 선실과 컨테이너 -->
-    <g class="grid">
-      <path class="deck" d="M560,150 V78 H648 V150 Z M584,78 V54 H616 V78"/>
-      <g class="deck">
-        <rect x="684" y="118" width="38" height="32"/><rect x="722" y="118" width="38" height="32"/><rect x="760" y="118" width="38" height="32"/>
-        <rect x="806" y="118" width="38" height="32"/><rect x="844" y="118" width="38" height="32"/><rect x="882" y="118" width="38" height="32"/>
-        <rect x="928" y="118" width="38" height="32"/><rect x="966" y="118" width="38" height="32"/><rect x="1004" y="118" width="38" height="32"/>
-        <rect x="1050" y="118" width="38" height="32"/><rect x="1088" y="118" width="38" height="32"/><rect x="1126" y="118" width="38" height="32"/>
-        <rect x="1172" y="118" width="38" height="32"/><rect x="1210" y="118" width="38" height="32"/>
-        <rect x="722" y="86" width="38" height="32"/><rect x="760" y="86" width="38" height="32"/>
-        <rect x="806" y="86" width="38" height="32"/><rect x="844" y="86" width="38" height="32"/><rect x="882" y="86" width="38" height="32"/>
-        <rect x="928" y="86" width="38" height="32"/><rect x="966" y="86" width="38" height="32"/><rect x="1004" y="86" width="38" height="32"/>
-        <rect x="1050" y="86" width="38" height="32"/><rect x="1088" y="86" width="38" height="32"/><rect x="1126" y="86" width="38" height="32"/>
+    <svg class="still" viewBox="0 0 920 300" aria-hidden="true">
+      <defs><clipPath id="hullClip"><path d="M40,150 L815,150 L862,138 C854,190 842,222 824,236 C852,236 874,250 862,262 C848,272 820,268 802,252 L150,252 C110,252 70,225 55,190 Z"/></clipPath></defs>
+      <path class="deck" d="M52,150 V92 H82 V150 M95,150 V84 H172 V150 M130,84 V64 H178 V84"/>
+      <path class="deck" d="M214,150 L232,118 H760 L778,150"/>
+      <path class="mesh" d="M300,118 V70 M452,118 V70 M604,118 V70 M756,118 V70 M845,142 V98"/>
+      <g clip-path="url(#hullClip)">
+        <rect class="hot" x="357" y="150" width="152" height="82"/><rect class="hot2" x="509" y="150" width="152" height="82"/>
+        <path class="mesh" d="M92,150 V262 M205,150 V262 M357,150 V262 M509,150 V262 M661,150 V262 M813,150 V262 M205,232 H813"/>
+        <path class="wl" d="M0,205 H920"/>
       </g>
-    </g>
-    <!-- 선체 요소망 -->
-    <g clip-path="url(#hullClip)" class="grid">
-      <g>
-        <rect class="hot2" x="880" y="240" width="30" height="30"/><rect class="hot" x="850" y="240" width="30" height="30"/>
-        <rect class="hot" x="910" y="240" width="30" height="30"/><rect class="hot" x="880" y="210" width="30" height="30"/>
-        <rect class="hot" x="880" y="270" width="30" height="30"/><rect class="hot" x="910" y="270" width="30" height="30"/>
-        <rect class="hot" x="1060" y="300" width="30" height="30"/><rect class="hot" x="1090" y="300" width="30" height="30"/>
-      </g>
-      <path class="mesh" d="M550 150V340M580 150V340M610 150V340M640 150V340M670 150V340M700 150V340M730 150V340M760 150V340M790 150V340M820 150V340M850 150V340M880 150V340M910 150V340M940 150V340M970 150V340M1000 150V340M1030 150V340M1060 150V340M1090 150V340M1120 150V340M1150 150V340M1180 150V340M1210 150V340M1240 150V340M1270 150V340M1300 150V340M1330 150V340
-        M500 180H1380M500 210H1380M500 240H1380M500 270H1380M500 300H1380M500 330H1380"/>
-      <path class="wl" d="M500 262H1380"/>
-    </g>
-    <path class="outline" d="M520,150 L1360,150 C1345,230 1320,290 1290,312 C1332,314 1352,334 1336,347 C1316,360 1278,352 1258,332 L640,332 C600,332 560,300 545,262 Z"/>
-  </svg>
+      <path class="outline" d="M40,150 L815,150 L862,138 C854,190 842,222 824,236 C852,236 874,250 862,262 C848,272 820,268 802,252 L150,252 C110,252 70,225 55,190 Z"/>
+    </svg>
     <canvas aria-hidden="true"></canvas>
     <div class="legend" aria-hidden="true">
       <span>응력 수준</span>
