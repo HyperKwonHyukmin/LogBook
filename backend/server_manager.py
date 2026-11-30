@@ -5,7 +5,7 @@
 - API 는 HTTP 좀비 감지 — 3분(15초×12) 응답 없으면 강제 재시작.
 - Worker·Index 는 HTTP endpoint 가 없어 프로세스 생존만 판정(BackgroundChild 한 틀).
 - Index(41) = `app.report_index.worker --loop`. 145 는 작업 스케줄러를 쓰지 않아 여기서 띄운다.
-- Portal(2026-11-30) = `app.portal`. hitess.hd.com(80번)의 메인 페이지와 /logbook, /download 넘기기. 프로세스 생존만 본다.
+- Portal(2026-11-30) = `app.portal`. hitess.hd.com(80번)의 메인 페이지와 /logbook, /wbdownload 넘기기. 프로세스 생존만 본다.
 - Update 버튼: git pull + requirements 변경 시 pip install + 재시작.
 - 중복 실행 방지: PID 파일.
 - 로그온 자동 시작: install-autostart.ps1 가 shell:startup 폴더에 바로가기 생성.

@@ -1,4 +1,4 @@
-"""Hi-TESS 안내 페이지(app/portal, 2026-11-30) — 80번의 메인 페이지와 /logbook, /download 넘기기."""
+"""Hi-TESS 안내 페이지(app/portal, 2026-11-30) — 80번의 메인 페이지와 /logbook, /wbdownload 넘기기."""
 import json
 import re
 import threading
@@ -34,6 +34,7 @@ def running(tmp_path):
     cfg.write_text(json.dumps({
         "redirects": {"logbook": {"port": 9095}, "download": {"port": 9091, "path": "download"},
                       "other": {"url": "http://10.1.2.3:8080/app/"}, "Bad Name": {"port": 1}, "assets": {"port": 2}},
+        "legacy_hosts": {"logbook.hd.com": {"port": 9095}, "bad host!": {"port": 1}, "x.hd.com": {"nope": 1}},
         "workbench_version_url": "",
     }), encoding="utf-8")
     page = tmp_path / "page.html"
@@ -115,6 +116,22 @@ def test_main_page_and_fonts(running):
     assert _get(running, "/healthz")[2] == b"ok"
 
 
+def test_legacy_host_goes_to_logbook(running):
+    """예전 이름 logbook.hd.com(80번)으로 들어온 주소는 경로와 물음표 뒤 값을 그대로 붙여 LogBook(9095)으로 넘긴다.
+    2026-11-30 사고: 80번을 안내 페이지가 받으면서 logbook.hd.com/search, /e/12, /sso?code=… 가 모두 404 가 됐다."""
+    for path in ("/", "/search?q=9999", "/e/12", "/update-notes/a1", "/sso?code=abc", "/api/system/health",
+                 "/auth/windows", "/assets/index-abc.css", "/static/hero.js", "/logbook", "/favicon.ico"):
+        status, headers, _ = _get(running, path, host="logbook.hd.com")
+        assert status == 302, path
+        assert headers["Location"] == "http://logbook.hd.com:9095" + path, path
+        assert headers["Cache-Control"] == "no-store"
+    assert _get(running, "/x", host="LOGBOOK.hd.com:80")[1]["Location"] == "http://logbook.hd.com:9095/x"
+    assert _get(running, "/healthz", host="logbook.hd.com")[2] == b"ok"       # 살아 있는지 보는 주소는 그대로
+    assert _get(running, "/", host="hitess.hd.com")[0] == 200                  # 새 이름의 첫 화면은 메인 페이지
+    assert _get(running, "/search", host="hitess.hd.com")[0] == 404
+    assert _get(running, "/", host="x.hd.com")[0] == 200                       # 잘못 적은 줄은 버린다
+
+
 def test_static_files(running):
     """첫 화면 3D(hero.js, three.js)는 /static/ 에서 준다. 정해진 확장자와 한 단 폴더만."""
     status, headers, body = _get(running, "/static/hero.js?v=abc")
@@ -165,9 +182,12 @@ def test_shipped_config_and_page():
     """저장소의 portal.json 과 page.html 이 실제로 쓰는 값."""
     cfg = portal.Config().get()
     assert cfg.redirects["logbook"] == {"port": 9095, "scheme": "http", "path": ""}
-    assert cfg.redirects["download"]["port"] == 9091 and cfg.redirects["download"]["path"] == "download"
+    # WorkBench 내려받기는 /wbdownload(2026-11-30 사용자 결정: 다른 프로그램이 들어올 수 있어 /download 는 비워 둔다)
+    assert cfg.redirects["wbdownload"]["port"] == 9091 and cfg.redirects["wbdownload"]["path"] == "download"
+    assert "download" not in cfg.redirects
+    assert cfg.legacy["logbook.hd.com"]["port"] == 9095                    # 예전 이름은 통째로 LogBook 으로
     html = portal.PAGE_FILE.read_text(encoding="utf-8")
-    assert 'href="/download"' in html and 'href="/logbook"' in html
+    assert 'href="/wbdownload"' in html and 'href="/logbook"' in html and 'href="/download"' not in html
     assert "{{WB_VERSION_LINE}}" in html and "/static/hero.js?v={{ASSET_V}}" in html
     rendered = portal.Page().render(cfg).decode("utf-8")
     assert "{{" not in rendered                                            # 채우지 못한 자리가 없다

@@ -55,12 +55,16 @@ STATIC_TYPES = {"js": "text/javascript; charset=utf-8", "css": "text/css; charse
 
 
 # ── 설정 ──────────────────────────────────────────────────────────────
-def parse_redirects(raw: dict | None) -> dict[str, dict]:
-    """portal.json 의 redirects → {이름: {"port": n, "scheme": "http"} 또는 {"url": "..."}}. 잘못된 줄은 버리고 알린다."""
+def parse_redirects(raw: dict | None, hosts: bool = False) -> dict[str, dict]:
+    """portal.json 의 redirects → {이름: {"port": n, "scheme": "http"} 또는 {"url": "..."}}. 잘못된 줄은 버리고 알린다.
+    hosts=True 면 legacy_hosts — 이름 자리에 호스트 이름(logbook.hd.com)이 온다."""
     out: dict[str, dict] = {}
     for name, spec in (raw or {}).items():
         key = str(name).strip().lower()
-        if not NAME_RE.fullmatch(key) or key in RESERVED:
+        if hosts and not HOST_RE.fullmatch(key):
+            print(f"WARNING: 예전 이름 '{name}' 은 호스트 이름이 아닙니다", flush=True)
+            continue
+        if not hosts and (not NAME_RE.fullmatch(key) or key in RESERVED):
             print(f"WARNING: 넘기기 이름 '{name}' 은 쓸 수 없습니다(영문 소문자, 숫자, 하이픈)", flush=True)
             continue
         if not isinstance(spec, dict):
@@ -92,6 +96,7 @@ class Config:
         self._mtime: float | None = None
         self._lock = threading.Lock()
         self.redirects: dict[str, dict] = {}
+        self.legacy: dict[str, dict] = {}         # 예전 호스트 이름 → 통째로 넘길 곳(logbook.hd.com → 9095)
         self.hosts: tuple[str, ...] = DEFAULT_HOSTS
         self.version_url: str = ""
 
@@ -104,16 +109,18 @@ class Config:
             if mtime != self._mtime:
                 try:
                     data = json.loads(self.path.read_text(encoding="utf-8"))
-                    if not isinstance(data, dict) or not isinstance(data.get("redirects", {}), dict):
-                        raise ValueError("맨 위와 redirects 는 객체여야 합니다")
+                    if (not isinstance(data, dict) or not isinstance(data.get("redirects", {}), dict)
+                            or not isinstance(data.get("legacy_hosts", {}), dict)):
+                        raise ValueError("맨 위와 redirects, legacy_hosts 는 객체여야 합니다")
                     hosts = data.get("hosts", list(DEFAULT_HOSTS))
                     if not isinstance(hosts, list):
                         raise ValueError("hosts 는 목록이어야 합니다")
                     hosts = tuple(h.strip().lower() for h in hosts if isinstance(h, str) and HOST_RE.fullmatch(h.strip()))
                     url = str(data.get("workbench_version_url") or "").strip()
                     redirects = parse_redirects(data.get("redirects"))
+                    legacy = parse_redirects(data.get("legacy_hosts"), hosts=True)
                     # 다 읽은 뒤 한꺼번에 바꾼다(반쯤 바뀐 설정을 요청이 보지 않게)
-                    self.redirects, self.hosts = redirects, hosts or DEFAULT_HOSTS
+                    self.redirects, self.legacy, self.hosts = redirects, legacy, hosts or DEFAULT_HOSTS
                     self.version_url = url if re.match(r"https?://", url) else ""
                 except (OSError, ValueError, TypeError, AttributeError) as exc:
                     print(f"WARNING: {self.path.name} 을 읽지 못했습니다({type(exc).__name__}: {exc}). 직전 설정을 씁니다", flush=True)
@@ -124,11 +131,16 @@ class Config:
 HOST_RE = re.compile(r"[A-Za-z0-9.-]{1,253}")
 
 
+def host_name(header: str | None) -> str:
+    """Host 머리에서 포트를 뗀 소문자 이름(믿을 수 없는 값 — 목록과 견줄 때만 쓴다)."""
+    host = (header or "").strip().lower()
+    return host.rsplit(":", 1)[0] if ":" in host and not host.startswith("[") else host
+
+
 def request_host(header: str | None, allowed: tuple[str, ...] = DEFAULT_HOSTS) -> str:
     """Host 머리에서 포트를 뗀 이름. 허용 목록(hitess.hd.com, 145 IP)에 없으면 목록의 첫째 —
     남이 Host 를 바꿔 보내도 넘길 곳이 바깥 주소가 되지 않게(Codex 검토)."""
-    host = (header or "").strip().lower()
-    host = host.rsplit(":", 1)[0] if ":" in host and not host.startswith("[") else host
+    host = host_name(header)
     return host if host in allowed else allowed[0]
 
 
@@ -184,6 +196,12 @@ class Handler(BaseHTTPRequestHandler):
     def _handle(self, send_body: bool):
         path, _, query = self.path.partition("?")
         path = path.split("#", 1)[0] or "/"
+        # 예전 이름(logbook.hd.com)으로 온 요청은 무엇이든 LogBook 으로 넘긴다. 2026-11-30 사고: 80번을 이 프로그램이
+        # 받으면서 즐겨찾기, 공유한 주소(/e/12, /update-notes/…), WorkBench 자동 로그인(/sso)이 모두 404 가 됐다
+        host = host_name(self.headers.get("Host"))
+        legacy = self.config.get().legacy.get(host)
+        if legacy is not None and path != "/healthz":
+            return self._redirect(target_url(legacy, host, path.lstrip("/"), query))
         if path in ("/", "/index.html"):
             body = self.page.render(self.config.get())
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-cache")
@@ -213,7 +231,9 @@ class Handler(BaseHTTPRequestHandler):
         spec = self.config.get().redirects.get(name.lower())
         if spec is None:
             return self._not_found(send_body)
-        location = target_url(spec, request_host(self.headers.get("Host"), self.config.hosts), rest, query)
+        self._redirect(target_url(spec, request_host(self.headers.get("Host"), self.config.hosts), rest, query))
+
+    def _redirect(self, location: str):
         self.send_response(HTTPStatus.FOUND)
         self.send_header("Location", location)
         self.send_header("Cache-Control", "no-store")      # 넘길 곳을 바꾸면 바로 따르게
