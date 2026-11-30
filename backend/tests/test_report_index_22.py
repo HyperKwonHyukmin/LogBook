@@ -147,6 +147,22 @@ def test_ocr_limits_tesseract_threads(tmp_path, monkeypatch):
     assert seen["env"]["OMP_THREAD_LIMIT"] == "4"
 
 
+def test_ocr_joins_hangul_syllables(tmp_path, monkeypatch):
+    # 2026-11-30 — 145 첫 OCR 결과가 '설 계 변 경 안' 처럼 음절마다 띄어져 '설계안'으로 찾지 못했다
+    import io
+    from PIL import Image
+    from app.report_index import extractors
+    from app.report_index.config import IndexConfig
+    raw = "1. PSD 설 계 변 경 안\n선 체 외 판 두 께 (46mm) Hot spot stress: 201.8 MPa 피 로 수 명\n설 계\n안"
+    monkeypatch.setattr(extractors, "tesseract_executable", lambda: str(tmp_path / "tesseract.exe"))
+    monkeypatch.setattr(extractors.subprocess, "run", lambda args, **kw: SimpleNamespace(stdout=raw.encode()))
+    data = io.BytesIO()
+    Image.new("RGB", (8, 8), "white").save(data, format="PNG")
+    text = extractors._ocr(data.getvalue(), IndexConfig(ocr=True))
+    assert text == "1. PSD 설계변경안\n선체외판두께 (46mm) Hot spot stress: 201.8 MPa 피로수명\n설계\n안"
+    assert extractors.join_hangul("Hot spot 201.8 MPa") == "Hot spot 201.8 MPa"   # 영문, 숫자는 그대로
+
+
 def test_docx_tables_headers_and_body(tmp_path, config):
     from docx import Document
     document = Document()

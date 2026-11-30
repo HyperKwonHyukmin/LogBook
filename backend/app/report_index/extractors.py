@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -9,8 +10,9 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-# v3(2026-11-30) — 엑셀 글자 상한·머리 줄 300자. 판이 바뀌면 캐시 위치가 달라져 모든 보고서를 다시 뽑는다
-VERSION = "report-fulltext-v3"
+# v3(2026-11-30) — 엑셀 글자 상한·머리 줄 300자. v4(같은 날) — OCR 한글 음절 사이 띄어쓰기 붙이기.
+# 판이 바뀌면 캐시 위치가 달라져 모든 보고서를 다시 뽑는다
+VERSION = "report-fulltext-v4"
 SUPPORTED = {".pdf", ".docx", ".xlsx", ".xlsm", ".pptx", ".ppt"}
 NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
 # 2026-11-30 — 엑셀 한 파일에서 색인하는 글자 상한(행 수·열 수는 자르지 않는다). 145 의 해석 결과 엑셀 하나가
@@ -20,6 +22,14 @@ MAX_SHEET_CHARS = 2_000_000
 SHEET_HEADER_CHARS = 300
 # Tesseract 가 쓰는 OpenMP 스레드 수 — 1 이면 OCR 은 느려도 같은 서버의 API 가 CPU 를 뺏기지 않는다(환경 변수가 있으면 그 값)
 OCR_THREADS = "1"
+# 2026-11-30 — Tesseract 한국어 모델은 음절마다 띄어 쓴다('설 계 변 경 안'). 본문 검색은 띄어쓰기를 그대로 비교해서
+# '설계안'으로 찾지 못한다. 한글 음절 사이의 공백 하나는 붙인다 — 낱말 사이 띄어쓰기도 함께 붙지만('선체외판'),
+# 기본 검색(모든 단어 포함)은 낱말마다 부분 일치라 '선체 외판'으로도 찾는다. 영문, 숫자 사이와 줄 바꿈은 그대로
+_HANGUL_GAP = re.compile(r"(?<=[\uac00-\ud7a3]) (?=[\uac00-\ud7a3])")
+
+
+def join_hangul(text):
+    return _HANGUL_GAP.sub("", text)
 
 
 def _add(chunks, locator, text):
@@ -100,7 +110,7 @@ try {
         env = {**os.environ, "OMP_THREAD_LIMIT": os.environ.get("OMP_THREAD_LIMIT", OCR_THREADS)}
         result = subprocess.run(args, env=env,
                                 capture_output=True, timeout=config.conversion_timeout, check=True)
-        return result.stdout.decode("utf-8", errors="replace")
+        return join_hangul(result.stdout.decode("utf-8", errors="replace"))
 
 
 def _office_images(z, chunks, warnings, config):
