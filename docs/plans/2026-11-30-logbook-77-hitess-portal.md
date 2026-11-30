@@ -17,7 +17,7 @@
 | D6 | 본인 확인은 Windows 계정만. 사번만 로그인(비밀번호 없음)으로는 연구실 전용, Download, 게시판, 가입을 열지 않는다 |
 
 ## 구조
-- 본인 확인: 쿠키가 없으면 LogBook `/portal/login`(`routers/portal_auth.py`)이 Windows 계정으로 확인하고 서명 쿠키 `hitess_portal`(사번.만료.HMAC, HttpOnly, SameSite=Lax, 8시간)을 남긴다. 쿠키는 포트를 가리지 않아 80번도 받는다. 회원이 아니어도(가입 전, 승인 대기) 본인 확인은 끝났으므로 쿠키를 준다.
+- 본인 확인: 쿠키가 없으면 LogBook `/portal/login`(`routers/portal_auth.py`)이 Windows 계정으로 확인하고 서명 쿠키 `hitess_portal`(사번.만료.HMAC, HttpOnly, SameSite=Lax, 8시간)을 남긴다. 쿠키는 포트를 가리지 않아 80번도 받는다. 회원이 아니어도(가입 전, 승인 대기) 본인 확인은 끝났으므로 쿠키를 준다. 받는 계정은 `HHI\<사번>` 과 `VMDC\<사번>`(가상 PC, 2026-12-01 `LOGBOOK_AD_WINDOWS_DOMAINS` 기본값, WorkBench 와 같음).
 - 80번은 쿠키 값을 `127.0.0.1:9095/api/portal/whoami` 로 보내 상태를 받는다: `member`(WorkBench 활성), `pending`(가입했지만 승인 전), `new`(가입 안 함). 상태는 매번 WorkBench 사용자 표에서 다시 읽는다.
 - 회원 관문(`Handler._identify`): 확인 전이면 `/portal/login` 으로, `new` 면 `/join`, `pending` 이면 '승인 대기' 안내.
 - 회원 가입(`/join`): 사번은 Windows 로 확인한 값만 쓰고(화면에서 못 바꿈) 이름, 회사, 부서, 직급을 받아 WorkBench `POST /api/register` 로 대신 보낸다. 승인은 지금처럼 WorkBench 관리 화면에서.
@@ -32,5 +32,10 @@
 
 ## 한계
 - http 라 같은 망에서 쿠키를 엿보면 만료까지 쓸 수 있다(LogBook 로그인 토큰과 같은 수준). '다시 확인'은 그 브라우저 쿠키만 지운다.
-- 도메인 밖 PC 처럼 Windows 계정을 보내지 못하는 곳에서는 연구실 전용, Download, 게시판을 쓸 수 없다.
+- 도메인 밖 PC 처럼 Windows 계정을 보내지 못하는 곳에서는 연구실 전용, Download, 게시판을 쓸 수 없다. 계열사 PC 의 로컬 계정(`a590063\a590063`)도 그렇다(WorkBench 는 '등록한 PC 로그인'으로 따로 푼다).
 - 게시판 알림(새 글, 답변)은 없다.
+
+## 경과
+- 2026-12-01 `5ec2e56` 구성 재배치(Impeccable critique 26/40, 기록 `.impeccable/critique/2026-11-30T23-23-33Z__backend-app-portal-page-html.md`): 소개 구역을 01 에 합침, 순서 프로그램 안내 → 다운로드 → 업데이트 안내 → 게시판과 문의 → 주소 안내, 관련 자료 표를 프로그램별 링크로, 문의처(권혁민 책임연구원) 표시, 점검 중이면 상태 옆 문의처 링크, 버전 옆 '바뀐 점', 주소 안내는 얇은 띠, 받는 동작 표기는 '다운로드'로 통일. 휴대폰은 범위 밖(사내망 PC 전용).
+- 2026-12-01 `a4eac57` VMDC 계정 거절 수정: 게시판에서 '사번 계정이 아닌 Windows 계정' 신고(A553262, `whoami` = `vmdc\a553262`). LogBook 이 WorkBench 의 11-09 VMDC 수정 전에 코드를 가져와 HHI 만 받았다. LogBook Windows 로그인도 같은 함수라 함께 풀린다.
+- 남은 일: 145 Update 뒤 A553262 게시판 접속 확인, 1366px 125% 배율 화면 확인. 업데이트 목록의 `HiTESS Model Builder` 표기는 WorkBench 자료라 그쪽에서.
