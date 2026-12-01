@@ -39,3 +39,4 @@
 - 2026-12-01 `5ec2e56` 구성 재배치(Impeccable critique 26/40, 기록 `.impeccable/critique/2026-11-30T23-23-33Z__backend-app-portal-page-html.md`): 소개 구역을 01 에 합침, 순서 프로그램 안내 → 다운로드 → 업데이트 안내 → 게시판과 문의 → 주소 안내, 관련 자료 표를 프로그램별 링크로, 문의처(권혁민 책임연구원) 표시, 점검 중이면 상태 옆 문의처 링크, 버전 옆 '바뀐 점', 주소 안내는 얇은 띠, 받는 동작 표기는 '다운로드'로 통일. 휴대폰은 범위 밖(사내망 PC 전용).
 - 2026-12-01 `a4eac57` VMDC 계정 거절 수정: 게시판에서 '사번 계정이 아닌 Windows 계정' 신고(A553262, `whoami` = `vmdc\a553262`). LogBook 이 WorkBench 의 11-09 VMDC 수정 전에 코드를 가져와 HHI 만 받았다. LogBook Windows 로그인도 같은 함수라 함께 풀린다.
 - 남은 일: 145 Update 뒤 A553262 게시판 접속 확인, 1366px 125% 배율 화면 확인. 업데이트 목록의 `HiTESS Model Builder` 표기는 WorkBench 자료라 그쪽에서.
+- 2026-12-01 첫 화면 선체를 실제 모델로: 3476 호선 BDF(판 27만 요소)와 OP2 에서 겉면 8.3만 요소를 골라 4만 삼각형으로 줄인 `static/hull-lng.bin`(427KB), 길이 방향 응력과 처짐 곡선. 도구 `backend/scripts/hero_hull.py`(pyNastran, pyfqmr, scipy 는 임시 가상환경). 이 OP2 의 응력 크기는 MPa 로 읽으면 약 1,000배라 하중 단위가 다른 것으로 보인다(화면에 숫자를 안 쓰니 분포만 씀).

@@ -53,9 +53,10 @@ FONT_FILE_RE = re.compile(r"^(PretendardVariable\.subset\.\d+|jetbrains-mono-[a-
 FONT_FAMILIES = ("Pretendard Variable", "JetBrains Mono")
 RESERVED = {"assets", "healthz", "static", "stats", "lab", "council", "docs", "board", "join", "download", "wbdownload"}
 # /static/ 아래에서 내주는 이름(폴더는 한 단까지). 점으로 시작하는 이름, 역슬래시, 상위 폴더(..)는 여기서 걸러진다
-STATIC_RE = re.compile(r"(?:[a-z0-9][a-z0-9._-]*/)?[a-z0-9][A-Za-z0-9._-]*\.(js|css|svg|png|webp|woff2)")
+STATIC_RE = re.compile(r"(?:[a-z0-9][a-z0-9._-]*/)?[a-z0-9][A-Za-z0-9._-]*\.(js|css|svg|png|webp|woff2|bin)")
 STATIC_TYPES = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "svg": "image/svg+xml",
-                "png": "image/png", "webp": "image/webp", "woff2": "font/woff2"}
+                "png": "image/png", "webp": "image/webp", "woff2": "font/woff2",
+                "bin": "application/octet-stream"}   # bin = 첫 화면 실제 선체(hull-lng.bin, 2026-12-01)
 
 
 # ── 설정 ──────────────────────────────────────────────────────────────

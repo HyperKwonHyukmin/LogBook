@@ -8,13 +8,35 @@
 // 숫자(MPa)는 보이지 않는다. 치수와 판 두께가 실제 호선 것이 아니라 상대 크기와 인장, 압축만 맞기 때문이다.
 // 국부 응력, 전단, 비틀림은 없다. 실제 구조 검토가 아니다.
 // 구역 경계는 LogBook 선박 지도(frontend/src/lib/shipZones.js)와 같은 값이다.
+// 2026-12-01 실제 모델: static/hull-lng.bin 이 있으면 실제 LNG 운반선 FE 모델(BDF)의 겉면과 OP2 길이 방향 응력으로 그린다
+//   (변환 backend/scripts/hero_hull.py). 응력과 처짐은 선형 정적 해석이라 하중 배율에 비례하므로, 움직임은 하중이 오르내리는 것으로 그린다.
+//   숫자(MPa)는 여전히 보이지 않는다. 파일을 못 받으면 위의 수식 선체로 그린다.
 import * as THREE from './three-0.184.0/three.module.min.js';
 
 const host = document.querySelector('[data-hero]');
 const canvas = host && host.querySelector('canvas');
 if (host && canvas) start();
 
-function start() {
+// 실제 선체 파일: 'HULL' + 머리 길이(u32) + JSON 머리 + 위치(u16×3, 상자 안 정규화) + 삼각형 + 응력(i8) + 부재 종류(u8). 4바이트 정렬
+async function loadHull() {
+  try {
+    const url = new URL('hull-lng.bin' + new URL(import.meta.url).search, import.meta.url);
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const buf = await res.arrayBuffer(), dv = new DataView(buf), td = new TextDecoder();
+    if (td.decode(new Uint8Array(buf, 0, 4)) !== 'HULL') return null;
+    const hl = dv.getUint32(4, true), head = JSON.parse(td.decode(new Uint8Array(buf, 8, hl)));
+    let off = 8 + hl;
+    const take = (Ctor, n) => { const a = new Ctor(buf, off, n); off += Math.ceil(a.byteLength / 4) * 4; return a; };
+    const q = take(Uint16Array, head.verts * 3), index = take(head.index === 'u16' ? Uint16Array : Uint32Array, head.tris * 3);
+    const stress = take(Int8Array, head.verts), kind = take(Uint8Array, head.verts);
+    return { head, q, index, stress, kind };
+  } catch (err) {
+    return null;
+  }
+}
+
+async function start() {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let renderer;
   try {
@@ -24,6 +46,7 @@ function start() {
   }
   renderer.setClearColor(0x000000, 0);
   renderer.autoClear = false;
+  const real = await loadHull();
 
   // ── 선형: 멤브레인형 LNG 운반선 ────────────────────────────────
   // 가운데가 솟고 양옆이 비스듬한 트렁크 갑판, 구상 선수, 화물 탱크 4개, 선미 거주구(2026-11-30 사용자가 준 사진의 선종).
@@ -126,13 +149,45 @@ function start() {
   box(ux(0.285), ux(0.335), TRUNK_TOP, TRUNK_TOP + 0.17, B * 0.2, 3, 1, 2, 3, B * 0.3);   // 화물 기기실
   // 벤트 마스트, 크레인 기둥 같은 기둥류는 그리지 않는다(2026-11-30 사용자 결정: 탱크 위를 깨끗하게)
 
-  const hull = new THREE.BufferGeometry();
-  hull.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  hull.setAttribute('aU', new THREE.Float32BufferAttribute(aU, 1));
-  hull.setAttribute('aT', new THREE.Float32BufferAttribute(aT, 1));
-  hull.setAttribute('aKind', new THREE.Float32BufferAttribute(aKind, 1));
-  hull.setIndex(idx);
-  hull.computeVertexNormals();
+  // 실제 모델: 길이를 LEN 으로 맞추고(축척 하나) 선미 0 → 선수 1 을 u 로, 높이는 상갑판 = 1 을 t 로 둔다
+  let realInfo = null;
+  function realHull(h) {
+    const [lo, hi] = h.head.bbox_mm, span = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    const sc = LEN / span[0], n = h.head.verts, deck = h.head.deck_mm, wc = h.head.deflection, m = wc.length;
+    const p = new Float32Array(n * 3), u = new Float32Array(n), t = new Float32Array(n), k = new Float32Array(n);
+    const s = new Float32Array(n), w = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const X = lo[0] + (h.q[3 * i] / 65535) * span[0], Y = lo[1] + (h.q[3 * i + 1] / 65535) * span[1], Z = lo[2] + (h.q[3 * i + 2] / 65535) * span[2];
+      const ui = (X - lo[0]) / span[0];
+      p[3 * i] = (ui - 0.5) * LEN; p[3 * i + 1] = Z * sc; p[3 * i + 2] = Y * sc;
+      u[i] = ui; t[i] = Z / deck; k[i] = h.kind[i]; s[i] = h.stress[i] / 127;
+      const f = Math.min(m - 1, Math.max(0, ui * m - 0.5)), j = Math.floor(f), g = f - j;   // 처짐 곡선(선체 거더) 보간
+      w[i] = wc[j] * (1 - g) + wc[Math.min(m - 1, j + 1)] * g;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    geo.setAttribute('aU', new THREE.BufferAttribute(u, 1));
+    geo.setAttribute('aT', new THREE.BufferAttribute(t, 1));
+    geo.setAttribute('aKind', new THREE.BufferAttribute(k, 1));
+    geo.setAttribute('aS', new THREE.BufferAttribute(s, 1));
+    geo.setAttribute('aW', new THREE.BufferAttribute(w, 1));
+    geo.setIndex(new THREE.BufferAttribute(h.index, 1));
+    geo.computeVertexNormals();
+    realInfo = { deckY: deck * sc, p, u, t, k, index: h.index };
+    return geo;
+  }
+  let hull;
+  if (real) hull = realHull(real);
+  else {
+    hull = new THREE.BufferGeometry();
+    hull.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    hull.setAttribute('aU', new THREE.Float32BufferAttribute(aU, 1));
+    hull.setAttribute('aT', new THREE.Float32BufferAttribute(aT, 1));
+    hull.setAttribute('aKind', new THREE.Float32BufferAttribute(aKind, 1));
+    hull.setAttribute('aW', new THREE.Float32BufferAttribute(aU.map((v) => Math.sin(Math.PI * Math.min(1, Math.max(0, v))) - 0.6366), 1));
+    hull.setIndex(idx);
+    hull.computeVertexNormals();
+  }
   const mesh = new THREE.BufferGeometry();
   mesh.setAttribute('position', new THREE.Float32BufferAttribute(edge, 3));
 
@@ -153,23 +208,29 @@ function start() {
   // ── 재료 ───────────────────────────────────────────────────────
   // uMoment = 가운데 굽힘 모멘트(−1 새깅 ~ +1 호깅), uPhase = 파의 위상
   const uBend = { value: 0 }, uMoment = { value: 1 }, uPhase = { value: 0 }, uSel = { value: -1 };
+  const uReal = { value: real ? 1 : 0 }, uLoad = { value: 1 }, uAmp = { value: 0.15 };
   const BEND = 'uniform float uBend;\nvec3 bend(vec3 p){float u=clamp(p.x/' + LEN.toFixed(1) + '+.5,0.,1.);p.y+=uBend*(sin(3.14159*u)-.6366);return p;}\n';
-  const VERT = BEND + 'attribute float aU,aT,aKind;varying float vU,vT,vKind;varying vec3 vN,vV;\n'
-    + 'void main(){vU=aU;vT=aT;vKind=aKind;vec4 mv=modelViewMatrix*vec4(bend(position),1.);vN=normalMatrix*normal;vV=-mv.xyz;gl_Position=projectionMatrix*mv;}';
+  // 선체는 정점마다 처짐 모양(aW)을 들고 있다. 수식 선체는 sin 모양, 실제 모델은 OP2 에서 뽑은 선체 거더 처짐 곡선
+  const VERT = 'uniform float uBend;attribute float aU,aT,aKind,aS,aW;varying float vU,vT,vKind,vS;varying vec3 vN,vV,vP,vNo;\n'
+    + 'void main(){vU=aU;vT=aT;vKind=aKind;vS=aS;vP=position;vNo=normal;vec3 p=position;p.y+=uBend*aW;'
+    + 'vec4 mv=modelViewMatrix*vec4(p,1.);vN=normalMatrix*normal;vV=-mv.xyz;gl_Position=projectionMatrix*mv;}';
 
   const stressMat = new THREE.ShaderMaterial({
-    uniforms: { uBend, uMoment, uNeutral: { value: NEUTRAL_T }, uTop: { value: TRUNK_TOP_T } },
+    uniforms: { uBend, uMoment, uReal, uLoad, uNeutral: { value: NEUTRAL_T }, uTop: { value: TRUNK_TOP_T } },
     vertexShader: VERT,
-    fragmentShader: 'uniform float uMoment,uNeutral,uTop;varying float vU,vT,vKind;varying vec3 vN,vV;\n'
+    fragmentShader: 'uniform float uMoment,uNeutral,uTop,uReal,uLoad;varying float vU,vT,vKind,vS;varying vec3 vN,vV,vP,vNo;\n'
+      // 실제 모델의 망선: 요소망이 너무 촘촘해 늑골과 수평 간격(약 3.3m)의 격자를 면 위에 그린다
+      + 'float grid(float v){float q=v*9.;float f=fract(q);float w=max(fwidth(q),1e-4);return 1.-smoothstep(0.,w*1.3,min(f,1.-f));}\n'
       // 압축(파랑) ← 0(옅은 회색) → 인장(주황, 빨강)
       + 'vec3 ramp(float x){float a=abs(x);vec3 mid=x<0.?vec3(.369,.608,.878):vec3(.953,.651,.353);vec3 far=x<0.?vec3(.106,.310,.659):vec3(.851,.263,.184);'
       + 'return a<.5?mix(vec3(.914,.933,.957),mid,a*2.):mix(mid,far,(a-.5)*2.);}\n'
       // 굽힘 모멘트의 길이 방향 분포(선급 규칙 모양): 선미에서 0.4L 까지 오르고 0.65L 부터 선수로 내린다
       + 'float along(float u){return clamp(min(u/.4,(1.-u)/.35),0.,1.);}\n'
-      + 'void main(){float s=clamp(uMoment*along(vU)*(vT-uNeutral)/(uTop-uNeutral),-1.,1.);'
+      + 'void main(){float s=uReal>.5?clamp(vS*uLoad,-1.,1.):clamp(uMoment*along(vU)*(vT-uNeutral)/(uTop-uNeutral),-1.,1.);'
       + 'float q=s*6.;vec3 col=ramp((floor(q)+.5)/6.);float f=fract(q);float w=max(fwidth(q),1e-4);'
       + 'col*=1.-(1.-smoothstep(0.,w*1.6,min(f,1.-f)))*.26;'
-      + 'if((vKind>.5&&vKind<1.5)||vKind>2.5)col=vec3(.21,.33,.5);'          // 거주구와 갑판 위 설비는 종강도 부재가 아니다
+      + 'if(uReal<.5&&((vKind>.5&&vKind<1.5)||vKind>2.5))col=vec3(.21,.33,.5);'          // 수식 선체: 거주구와 갑판 위 설비는 종강도 부재가 아니다
+      + 'if(uReal>.5){vec3 no=normalize(vNo);float g=max(grid(vP.x),max(grid(vP.y)*(1.-abs(no.y)),grid(vP.z)*abs(no.y)));col*=1.-g*.2;}'
       + 'vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;float d=dot(n,normalize(vec3(-.35,.8,.5)))*.5+.5;'
       + 'float fr=pow(1.-abs(dot(n,normalize(vV))),3.);gl_FragColor=vec4(col*(.6+.46*d)+fr*.08,1.);}',
     side: THREE.DoubleSide,
@@ -204,11 +265,42 @@ function start() {
   const shipA = new THREE.Group(), shipB = new THREE.Group();
   sceneA.add(shipA); sceneB.add(shipB);
   shipA.add(new THREE.Mesh(hull, stressMat));
-  shipA.add(new THREE.LineSegments(mesh, lineMat(0x00183b, 0.36)));
   shipB.add(new THREE.Mesh(hull, glassMat));
-  shipB.add(new THREE.LineSegments(mesh, lineMat(0x98c0f8, 0.09)));
+  if (!real) {                                // 수식 선체만 요소 경계선을 따로 그린다(실제 모델은 셰이더 격자)
+    shipA.add(new THREE.LineSegments(mesh, lineMat(0x00183b, 0.36)));
+    shipB.add(new THREE.LineSegments(mesh, lineMat(0x98c0f8, 0.09)));
+  }
+  // 실제 모델의 가로 단면 윤곽: 그 u 를 지나는 삼각형마다 자른 선분(처짐을 따라가게 aW 도 넣는다)
+  function sliceReal(u0) {
+    const { p, u, index } = realInfo, out = [], wv = [], aw = hull.getAttribute('aW').array;
+    for (let f = 0; f < index.length; f += 3) {
+      const a = index[f], b = index[f + 1], c = index[f + 2], v = [a, b, c];
+      const pts = [];
+      for (let e = 0; e < 3; e++) {
+        const i = v[e], j = v[(e + 1) % 3], di = u[i] - u0, dj = u[j] - u0;
+        if ((di < 0) !== (dj < 0)) {
+          const r = di / (di - dj);
+          pts.push([p[3 * i] + (p[3 * j] - p[3 * i]) * r, p[3 * i + 1] + (p[3 * j + 1] - p[3 * i + 1]) * r, p[3 * i + 2] + (p[3 * j + 2] - p[3 * i + 2]) * r, aw[i] + (aw[j] - aw[i]) * r]);
+        }
+      }
+      if (pts.length === 2) { out.push(...pts[0].slice(0, 3), ...pts[1].slice(0, 3)); wv.push(pts[0][3], pts[1][3]); }
+    }
+    return { out, wv };
+  }
 
-  {                                           // 구역을 나누는 가로 격벽과 이중저 안쪽 바닥
+  if (real) {                                 // 실제 모델: 구역 경계 자리의 단면 윤곽만
+    const rim = [], rw = [];
+    for (const u of [BOUNDS.stern, ...holdEdges]) { const s = sliceReal(u); rim.push(...s.out); rw.push(...s.wv); }
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.Float32BufferAttribute(rim, 3));
+    rg.setAttribute('aW', new THREE.Float32BufferAttribute(rw, 1));
+    shipB.add(new THREE.LineSegments(rg, new THREE.ShaderMaterial({
+      uniforms: { uBend },
+      vertexShader: 'uniform float uBend;attribute float aW;void main(){vec3 p=position;p.y+=uBend*aW;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}',
+      fragmentShader: 'void main(){gl_FragColor=vec4(.863,.933,1.,.55);}',
+      transparent: true, depthWrite: false,
+    })));
+  } else {                                    // 구역을 나누는 가로 격벽과 이중저 안쪽 바닥
     const fill = [], rim = [];
     for (const u of [BOUNDS.stern, ...holdEdges]) {
       const ring = [];
@@ -255,7 +347,7 @@ function start() {
   ground(sceneB, 0x4a6a97, 0.42);
 
   // 파형 — 파장이 배 길이와 같은 파가 선수에서 선미로 지나간다. 파정이 가운데 오면 호깅, 파저가 오면 새깅
-  const WAVE = { amp: 0.15, level: 0.58 };
+  const WAVE = { amp: 0.15, level: real ? 0.4 : 0.58 };
   function wave(scene) {
     const v = [];
     for (const z of [B + 0.9, -(B + 0.9)]) for (let i = 0; i < 160; i++) {
@@ -264,9 +356,9 @@ function start() {
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
     const m = new THREE.ShaderMaterial({
-      uniforms: { uPhase },
-      vertexShader: 'uniform float uPhase;varying float vX;void main(){vX=position.x;vec3 p=position;'
-        + 'p.y=' + WAVE.level.toFixed(2) + '+' + WAVE.amp.toFixed(2) + '*cos(6.28318*p.x/' + LEN.toFixed(1) + '+uPhase);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}',
+      uniforms: { uPhase, uAmp },
+      vertexShader: 'uniform float uPhase,uAmp;varying float vX;void main(){vX=position.x;vec3 p=position;'
+        + 'p.y=' + WAVE.level.toFixed(2) + '+uAmp*cos(6.28318*p.x/' + LEN.toFixed(1) + '+uPhase);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}',
       fragmentShader: 'varying float vX;void main(){gl_FragColor=vec4(.596,.753,.973,.5*(1.-smoothstep(5.2,7.4,abs(vX))));}',
       transparent: true, depthWrite: false,
     });
@@ -286,11 +378,22 @@ function start() {
     if (key === 'ap') p = station(0);
     else if (key === 'mid') p = station(10);
     else if (key === 'fp') p = station(20);
+    else if (real) p = realAnchor(key);
     else if (key === '거주구') p = new THREE.Vector3(ux(0.13), HOUSE_TOP, B * 0.66);
     else if (key === '상갑판') p = new THREE.Vector3(ux(0.43), TRUNK_TOP + 0.02, B * TRUNK.top * 0.5);
     else if (zonePos[key]) { const h = hullPoint(zonePos[key][0], zonePos[key][1]); p = new THREE.Vector3(h.x, h.y, h.z); }
     if (p) anchors.push({ el, p, zone: el.dataset.zone !== undefined, index: Number(el.dataset.zone) });
   });
+  // 실제 모델의 이름표 자리: 카메라 쪽(+z) 겉면에서 그 u, t 에 가장 가까운 정점
+  function realAnchor(key) {
+    const { p, u, t, k, deckY } = realInfo;
+    const pick = (ok, score) => { let best = -1, bs = Infinity; for (let i = 0; i < u.length; i++) if (ok(i)) { const s = score(i); if (s < bs) { bs = s; best = i; } } return best; };
+    let i;
+    if (key === '거주구') i = pick((j) => k[j] === 1 && p[3 * j + 2] > 0, (j) => Math.abs(t[j] - 1.22) * 4 - p[3 * j + 2]);   // 거주구 옆면 아래쪽(꼭대기는 제목 글과 겹친다)
+    else if (key === '상갑판') return new THREE.Vector3(ux(0.43), deckY + 0.02, 0.25);
+    else if (zonePos[key]) { const [u0, t0] = zonePos[key]; i = pick((j) => k[j] === 0 && p[3 * j + 2] > 0, (j) => Math.abs(u[j] - u0) * 4 + Math.abs(t[j] - t0) - p[3 * j + 2] * 0.05); }
+    return i >= 0 ? new THREE.Vector3(p[3 * i], p[3 * i + 1], p[3 * i + 2]) : null;
+  }
   const select = (i) => { uSel.value = i; dirty = true; };
   anchors.filter((a) => a.zone).forEach((a) => {
     a.el.addEventListener('pointerenter', () => select(a.index));
@@ -373,14 +476,18 @@ function start() {
   // ── 그리기 ─────────────────────────────────────────────────────
   const v3 = new THREE.Vector3();
   const stateEl = host.querySelector('[data-state]'), stateNote = host.querySelector('[data-state-note]');
+  const noteEl = host.querySelector('.note');
+  if (real && noteEl) noteEl.textContent = '실제 LNG 운반선 만재 상태 해석(Nastran)의 길이 방향 응력입니다. 처짐은 과장해 그렸습니다. 가운데 선을 끌어 보세요.';
   const asked = new URLSearchParams(location.search).get('phase');           // 점검용: ?phase=180 이면 새깅에서 멈춘다(도 단위)
   const fixedPhase = asked !== null && isFinite(Number(asked)) ? (Number(asked) * Math.PI) / 180 : null;
   let state = '';
   function draw(time) {
     // 가운데 굽힘 모멘트 = 정수 중(호깅 쪽 0.18) + 파랑(호깅 0.82, 새깅은 규칙처럼 조금 더 크게 0.92). 호깅 최대를 1 로 둔다
-    const phase = fixedPhase !== null ? fixedPhase : reduce ? 0 : time * 0.62;
-    const c = Math.cos(phase), moment = 0.18 + (c >= 0 ? 0.82 : 0.92) * c;
-    uPhase.value = phase; uMoment.value = moment; uBend.value = 0.075 * moment;
+    const phase = fixedPhase !== null ? fixedPhase : reduce ? (real ? Math.PI : 0) : time * 0.62;
+    const c = Math.cos(phase), moment = real ? -(0.775 - 0.225 * c) : 0.18 + (c >= 0 ? 0.82 : 0.92) * c;
+    if (real) {                               // 하중 배율 0.55 ~ 1(위상 180도에서 1). 응력과 처짐이 함께 커지고, 파저는 가운데에 머문다
+      uLoad.value = -moment; uBend.value = 0.09 * -moment; uPhase.value = Math.PI; uAmp.value = WAVE.amp * -moment;
+    } else { uPhase.value = phase; uMoment.value = moment; uBend.value = 0.075 * moment; }
     if (stateEl) {
       const now = moment >= 0 ? 'hog' : 'sag';
       if (now !== state) {
