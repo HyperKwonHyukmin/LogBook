@@ -17,19 +17,30 @@ const host = document.querySelector('[data-hero]');
 const canvas = host && host.querySelector('canvas');
 if (host && canvas) start();
 
-// 실제 선체 파일: 'HULL' + 머리 길이(u32) + JSON 머리 + 위치(u16×3, 상자 안 정규화) + 삼각형 + 응력(i8) + 부재 종류(u8). 4바이트 정렬
+// 실제 선체 파일(gzip): 'HULL' + 머리 길이(u32) + JSON 머리 + 위치(u16×3, 상자 안 정규화) + 사각형(u32×4) + 삼각형(u32×3)
+// + 응력(i8) + 부재 종류(u8). 배열마다 4바이트 정렬. 원래 FE 요소 그대로라 삼각형 수를 줄이지 않는다(줄이면 거주구가 찢어진다)
 async function loadHull() {
   try {
+    if (typeof DecompressionStream !== 'function') return null;
     const url = new URL('hull-lng.bin' + new URL(import.meta.url).search, import.meta.url);
     const res = await fetch(url);
-    if (!res.ok) return null;
-    const buf = await res.arrayBuffer(), dv = new DataView(buf), td = new TextDecoder();
+    if (!res.ok || !res.body) return null;
+    const buf = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const dv = new DataView(buf), td = new TextDecoder();
     if (td.decode(new Uint8Array(buf, 0, 4)) !== 'HULL') return null;
     const hl = dv.getUint32(4, true), head = JSON.parse(td.decode(new Uint8Array(buf, 8, hl)));
+    if (head.format !== 'hitess-hull-2') return null;
     let off = 8 + hl;
     const take = (Ctor, n) => { const a = new Ctor(buf, off, n); off += Math.ceil(a.byteLength / 4) * 4; return a; };
-    const q = take(Uint16Array, head.verts * 3), index = take(head.index === 'u16' ? Uint16Array : Uint32Array, head.tris * 3);
+    const q = take(Uint16Array, head.verts * 3), quads = take(Uint32Array, head.quads * 4), tris = take(Uint32Array, head.tris * 3);
     const stress = take(Int8Array, head.verts), kind = take(Uint8Array, head.verts);
+    const index = new Uint32Array(head.quads * 6 + head.tris * 3);
+    let o = 0;
+    for (let i = 0; i < quads.length; i += 4) {
+      const a = quads[i], b = quads[i + 1], c = quads[i + 2], d = quads[i + 3];
+      index[o++] = a; index[o++] = b; index[o++] = c; index[o++] = a; index[o++] = c; index[o++] = d;
+    }
+    index.set(tris, o);
     return { head, q, index, stress, kind };
   } catch (err) {
     return null;
@@ -156,11 +167,14 @@ async function start() {
     const sc = LEN / span[0], n = h.head.verts, deck = h.head.deck_mm, wc = h.head.deflection, m = wc.length;
     const p = new Float32Array(n * 3), u = new Float32Array(n), t = new Float32Array(n), k = new Float32Array(n);
     const s = new Float32Array(n), w = new Float32Array(n);
+    // 부재 종류: 파일(0 선체 1 거주구 2 갑판 3 갑판 위 설비) → 셰이더(0 선체 1 갑판과 설비 2 거주구).
+    // 정점 값이 면 위에서 이어지므로, 맞닿는 선체와 갑판이 이웃한 숫자여야 경계에 엉뚱한 구역 띠가 생기지 않는다
+    const KIND = [0, 2, 1, 1];
     for (let i = 0; i < n; i++) {
       const X = lo[0] + (h.q[3 * i] / 65535) * span[0], Y = lo[1] + (h.q[3 * i + 1] / 65535) * span[1], Z = lo[2] + (h.q[3 * i + 2] / 65535) * span[2];
       const ui = (X - lo[0]) / span[0];
       p[3 * i] = (ui - 0.5) * LEN; p[3 * i + 1] = Z * sc; p[3 * i + 2] = Y * sc;
-      u[i] = ui; t[i] = Z / deck; k[i] = h.kind[i]; s[i] = h.stress[i] / 127;
+      u[i] = ui; t[i] = Z / deck; k[i] = KIND[h.kind[i]]; s[i] = h.stress[i] / 127;
       const f = Math.min(m - 1, Math.max(0, ui * m - 0.5)), j = Math.floor(f), g = f - j;   // 처짐 곡선(선체 거더) 보간
       w[i] = wc[j] * (1 - g) + wc[Math.min(m - 1, j + 1)] * g;
     }
@@ -171,8 +185,7 @@ async function start() {
     geo.setAttribute('aKind', new THREE.BufferAttribute(k, 1));
     geo.setAttribute('aS', new THREE.BufferAttribute(s, 1));
     geo.setAttribute('aW', new THREE.BufferAttribute(w, 1));
-    geo.setIndex(new THREE.BufferAttribute(h.index, 1));
-    geo.computeVertexNormals();
+    geo.setIndex(new THREE.BufferAttribute(h.index, 1));   // 법선은 넣지 않는다. 조각 셰이더가 면마다 구한다(꺾인 모서리가 뭉개지지 않게)
     realInfo = { deckY: deck * sc, p, u, t, k, index: h.index };
     return geo;
   }
@@ -227,25 +240,25 @@ async function start() {
       // 굽힘 모멘트의 길이 방향 분포(선급 규칙 모양): 선미에서 0.4L 까지 오르고 0.65L 부터 선수로 내린다
       + 'float along(float u){return clamp(min(u/.4,(1.-u)/.35),0.,1.);}\n'
       + 'void main(){float s=uReal>.5?clamp(vS*uLoad,-1.,1.):clamp(uMoment*along(vU)*(vT-uNeutral)/(uTop-uNeutral),-1.,1.);'
-      + 'float q=s*6.;vec3 col=ramp((floor(q)+.5)/6.);float f=fract(q);float w=max(fwidth(q),1e-4);'
+      + 'float q=s*6.+uReal*.5;vec3 col=ramp((floor(q)+.5-uReal*.5)/6.);float f=fract(q);float w=max(fwidth(q),1e-4);'
       + 'col*=1.-(1.-smoothstep(0.,w*1.6,min(f,1.-f)))*.26;'
       + 'if(uReal<.5&&((vKind>.5&&vKind<1.5)||vKind>2.5))col=vec3(.21,.33,.5);'          // 수식 선체: 거주구와 갑판 위 설비는 종강도 부재가 아니다
-      + 'if(uReal>.5){vec3 no=normalize(vNo);float g=max(grid(vP.x),max(grid(vP.y)*(1.-abs(no.y)),grid(vP.z)*abs(no.y)));col*=1.-g*.2;}'
-      + 'vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;float d=dot(n,normalize(vec3(-.35,.8,.5)))*.5+.5;'
+      + 'if(uReal>.5){vec3 no=normalize(cross(dFdx(vP),dFdy(vP)));float up=no.y*no.y;float g=max(grid(vP.x),max(grid(vP.y)*(1.-up),grid(vP.z)*up));col*=1.-g*.2;}'
+      + 'vec3 n=uReal>.5?normalize(cross(dFdx(vV),dFdy(vV))):normalize(vN);if(uReal<.5&&!gl_FrontFacing)n=-n;float d=dot(n,normalize(vec3(-.35,.8,.5)))*.5+.5;'
       + 'float fr=pow(1.-abs(dot(n,normalize(vV))),3.);gl_FragColor=vec4(col*(.6+.46*d)+fr*.08,1.);}',
     side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
   });
 
   const glassMat = new THREE.ShaderMaterial({
-    uniforms: { uBend, uSel },
+    uniforms: { uBend, uSel, uReal },
     vertexShader: VERT,
-    fragmentShader: 'uniform float uSel;varying float vU,vT,vKind;varying vec3 vN,vV;\n'
-      + 'float zoneOf(){if(vKind>1.5)return 3.;if(vKind>.5)return 2.;if(vU<.1)return 0.;if(vU<.24)return 1.;if(vU>.88)return 6.;return vT<.12?5.:4.;}\n'
+    fragmentShader: 'uniform float uSel,uReal;varying float vU,vT,vKind;varying vec3 vN,vV;\n'
+      + 'float zoneOf(){if(vKind>1.5)return uReal>.5?2.:3.;if(vKind>.5)return uReal>.5?3.:2.;if(vU<.1)return 0.;if(vU<.24)return 1.;if(vU>.88)return 6.;return vT<.12?5.:4.;}\n'
       + 'float rule(float v,float at){float w=max(fwidth(v)*1.4,1e-4);return 1.-smoothstep(0.,w,abs(v-at));}\n'
       + 'void main(){float z=zoneOf();vec3 base=mix(vec3(.184,.322,.533),vec3(.369,.576,.839),mod(z,2.)*.55+(z>3.5?.2:0.));'
       + 'float sel=1.-step(.5,abs(z-uSel));vec3 col=mix(base,vec3(.42,.91,.757),sel*.7);'
-      + 'vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;float fr=pow(1.-abs(dot(n,normalize(vV))),2.);'
+      + 'vec3 n=uReal>.5?normalize(cross(dFdx(vV),dFdy(vV))):normalize(vN);if(uReal<.5&&!gl_FrontFacing)n=-n;float fr=pow(1.-abs(dot(n,normalize(vV))),2.);'
       + 'float e=0.;if(vKind<.5){e=max(max(rule(vU,.1),rule(vU,.24)),rule(vU,.88));'
       + 'if(vU>.24&&vU<.88){e=max(e,rule(vT,.12));for(int i=1;i<4;i++)e=max(e,rule(vU,.24+.16*float(i))*.55);}}'
       + 'float a=.13+fr*.5+sel*.16+e*.55;gl_FragColor=vec4(col*(.8+fr*.9)+e*vec3(.55,.72,.95),a);}',
@@ -389,7 +402,7 @@ async function start() {
     const { p, u, t, k, deckY } = realInfo;
     const pick = (ok, score) => { let best = -1, bs = Infinity; for (let i = 0; i < u.length; i++) if (ok(i)) { const s = score(i); if (s < bs) { bs = s; best = i; } } return best; };
     let i;
-    if (key === '거주구') i = pick((j) => k[j] === 1 && p[3 * j + 2] > 0, (j) => Math.abs(t[j] - 1.22) * 4 - p[3 * j + 2]);   // 거주구 옆면 아래쪽(꼭대기는 제목 글과 겹친다)
+    if (key === '거주구') i = pick((j) => k[j] === 2 && p[3 * j + 2] > 0, (j) => Math.abs(t[j] - 1.22) * 4 - p[3 * j + 2]);   // 거주구 옆면 아래쪽(꼭대기는 제목 글과 겹친다)
     else if (key === '상갑판') return new THREE.Vector3(ux(0.43), deckY + 0.02, 0.25);
     else if (zonePos[key]) { const [u0, t0] = zonePos[key]; i = pick((j) => k[j] === 0 && p[3 * j + 2] > 0, (j) => Math.abs(u[j] - u0) * 4 + Math.abs(t[j] - t0) - p[3 * j + 2] * 0.05); }
     return i >= 0 ? new THREE.Vector3(p[3 * i], p[3 * i + 1], p[3 * i + 2]) : null;

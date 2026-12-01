@@ -706,14 +706,16 @@ def test_shipped_config_and_page():
     rendered = portal.Page().render(cfg).decode("utf-8")
     assert "{{" not in rendered                                            # 채우지 못한 자리가 없다
     hero = (portal.STATIC_DIR / "hero.js").read_text(encoding="utf-8")
-    # 실제 선체(2026-12-01): hero.js loadHull 이 읽는 머리와 배열 길이가 맞아야 한다
-    raw = (portal.STATIC_DIR / "hull-lng.bin").read_bytes()
-    assert raw[:4] == b"HULL" and "hull-lng.bin" in hero
+    # 실제 선체(2026-12-01): gzip 한 덩어리, hero.js loadHull 이 읽는 머리와 배열 길이가 맞아야 한다
+    import gzip
+    packed = (portal.STATIC_DIR / "hull-lng.bin").read_bytes()
+    raw = gzip.decompress(packed)
+    assert raw[:4] == b"HULL" and "hull-lng.bin" in hero and "hitess-hull-2" in hero
     hl = int.from_bytes(raw[4:8], "little"); head = json.loads(raw[8:8 + hl])
     size = lambda n: (n + 3) // 4 * 4
-    width = 2 if head["index"] == "u16" else 4
-    assert 8 + hl + size(head["verts"] * 6) + size(head["tris"] * 3 * width) + size(head["verts"]) * 2 == len(raw)
-    assert len(head["deflection"]) == 64 and head["deck_mm"] > 0 and len(raw) < 1_000_000
+    assert head["format"] == "hitess-hull-2"
+    assert 8 + hl + size(head["verts"] * 6) + head["quads"] * 16 + head["tris"] * 12 + size(head["verts"]) * 2 == len(raw)
+    assert len(head["deflection"]) == 64 and head["deck_mm"] > 20000 and len(packed) < 1_500_000
     three = re.search(r"from '\./(three-[0-9.]+/three\.module\.min\.js)'", hero).group(1)
     assert (portal.STATIC_DIR / three).is_file() and (portal.STATIC_DIR / three).with_name("three.core.min.js").is_file()
     assert "HiTESS" not in html                                            # 표기는 Hi-TESS(전역 규칙)
