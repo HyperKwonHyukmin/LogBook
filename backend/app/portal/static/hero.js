@@ -120,23 +120,16 @@ async function start() {
   // ── 재료 ───────────────────────────────────────────────────────
   // uCut = 절단 스테이션(선체 x), uLoad = 하중 배율, uBend = 처짐 과장
   const uBend = { value: 0 }, uLoad = { value: 1 }, uCut = { value: 0 }, uSel = { value: -1 };
-  // 바다(2026-12-01): 흘수는 만재 11.5m 로 가정했다(이 선종의 일반적인 설계 흘수. 실제 값을 알면 DRAFT 만 바꾼다).
-  // 파는 파장 = 배 길이, 파저가 배 중앙에 오는 새깅 파형이고 하중 배율과 함께 커진다. 진폭은 배 길이 300m 급의 규칙 파고(약 10.8m) 절반쯤으로 잡았다(이 해석의 파고가 아님)
-  const DRAFT = 11500 * sc, WAVE = 0.18;
-  const uSea = { value: DRAFT }, uAmp = { value: WAVE }, uTime = { value: 0 };
-  const ETA = 'float eta(float x){return -uAmp*cos(6.28318*x/' + LEN.toFixed(1) + ');}\n';
-  // 선체에 긋는 흘수선: 그 자리의 수면 높이와 만나는 곳
-  const WLINE = '(1.-smoothstep(fwidth(vW.y)*.9,fwidth(vW.y)*2.2+.002,abs(vW.y-uSea-eta(vW.x))))';
-  const VERT = 'uniform float uBend;attribute float aU,aT,aKind,aS,aW;varying float vU,vT,vKind,vS;varying vec3 vP,vV,vW;\n'
+  const VERT = 'uniform float uBend;attribute float aU,aT,aKind,aS,aW;varying float vU,vT,vKind,vS;varying vec3 vP,vV;\n'
     + 'void main(){vU=aU;vT=aT;vKind=aKind;vS=aS;vP=position;vec3 p=position;p.y+=uBend*aW;'
-    + 'vec4 wp=modelMatrix*vec4(p,1.);vW=wp.xyz;vec4 mv=viewMatrix*wp;vV=-mv.xyz;gl_Position=projectionMatrix*mv;}';
+    + 'vec4 mv=modelViewMatrix*vec4(p,1.);vV=-mv.xyz;gl_Position=projectionMatrix*mv;}';
   // uCam = 선체 좌표로 본 카메라 자리, uBox = 절단 위치 단면의 (반폭, 가장 낮은 곳, 가장 높은 곳)
   const uCam = { value: new THREE.Vector3() }, uBox = { value: new THREE.Vector3() };
   const MINT = 'vec3(.42,.91,.757)';
   const stressMat = (inner) => new THREE.ShaderMaterial({
-    uniforms: { uBend, uLoad, uCut, uCam, uBox, uSea, uAmp, uInner: { value: inner } },
+    uniforms: { uBend, uLoad, uCut, uCam, uBox, uInner: { value: inner } },
     vertexShader: VERT,
-    fragmentShader: 'uniform float uLoad,uCut,uInner,uSea,uAmp;uniform vec3 uCam,uBox;varying float vS;varying vec3 vP,vV,vW;\n' + ETA
+    fragmentShader: 'uniform float uLoad,uCut,uInner;uniform vec3 uCam,uBox;varying float vS;varying vec3 vP,vV;\n'
       // 겉면의 망선: 실제 요소는 화면에서 3화소쯤이라, 약 3.3m 간격의 스테이션, 수선, 버톡 선을 면 위에 그린다
       + 'float grid(float v){float q=v*9.;float f=fract(q);float w=max(fwidth(q),1e-4);return 1.-smoothstep(0.,w*1.3,min(f,1.-f));}\n'
       // 압축(파랑) ← 0(옅은 회색) → 인장(주황, 빨강)
@@ -156,7 +149,6 @@ async function start() {
       + 'vec3 Q=uCam+(vP-uCam)*((uCut-uCam.x)/(vP.x-uCam.x));'
       + 'float thru=step(abs(Q.z),uBox.x)*step(uBox.y,Q.y)*step(Q.y,uBox.z);'
       + 'col=mix(col,mix(vec3(0.,.07,.19),col,(.25+.75*exp(-d*1.6))*(1.-smoothstep(1.5,' + DEPTH.toFixed(1) + ',d))),thru);'
-      + 'if(uInner<.5){float sub=smoothstep(0.,.02,uSea+eta(vW.x)-vW.y);col=mix(col,col*vec3(.74,.84,.96),sub*.55);col=mix(col,vec3(.93,.98,1.),' + WLINE + '*.95);}'
       // 잘린 자리는 민트로 빛난다
       + 'float cw=max(fwidth(vP.x)*1.7,.007);col=mix(col,' + MINT + ',(1.-smoothstep(0.,cw,d))*.9);'
       + 'gl_FragColor=vec4(col,1.);}',
@@ -164,9 +156,9 @@ async function start() {
   });
 
   const glassMat = new THREE.ShaderMaterial({
-    uniforms: { uBend, uSel, uCut, uSea, uAmp },
+    uniforms: { uBend, uSel, uCut },
     vertexShader: VERT,
-    fragmentShader: 'uniform float uSel,uCut,uSea,uAmp;varying float vU,vT,vKind;varying vec3 vP,vV,vW;\n' + ETA
+    fragmentShader: 'uniform float uSel,uCut;varying float vU,vT,vKind;varying vec3 vP,vV;\n'
       + 'float zoneOf(){if(vKind>1.5)return 2.;if(vKind>.5)return 3.;if(vU<.1)return 0.;if(vU<.24)return 1.;if(vU>.88)return 6.;return vT<.12?5.:4.;}\n'
       + 'float rule(float v,float at){float w=max(fwidth(v)*1.4,1e-4);return 1.-smoothstep(0.,w,abs(v-at));}\n'
       + 'void main(){float d=vP.x-uCut;if(d<0.)discard;'
@@ -176,8 +168,7 @@ async function start() {
       + 'float e=0.;if(vKind<.5){e=max(max(rule(vU,.1),rule(vU,.24)),rule(vU,.88));'
       + 'if(vU>.24&&vU<.88){e=max(e,rule(vT,.12));for(int i=1;i<4;i++)e=max(e,rule(vU,.24+.16*float(i))*.55);}}'
       + 'float cw=max(fwidth(vP.x)*1.7,.007);float g=1.-smoothstep(0.,cw,d);'
-      + 'float wl=' + WLINE + ';'
-      + 'float a=.13+fr*.5+sel*.16+e*.55;gl_FragColor=vec4(mix(col*(.8+fr*.9)+e*vec3(.55,.72,.95)+wl*vec3(.5,.6,.7),' + MINT + ',g),max(max(a,wl*.7),g*.9));}',
+      + 'float a=.13+fr*.5+sel*.16+e*.55;gl_FragColor=vec4(mix(col*(.8+fr*.9)+e*vec3(.55,.72,.95),' + MINT + ',g),max(a,g*.9));}',
     side: THREE.DoubleSide, transparent: true, depthWrite: false,
   });
 
@@ -218,36 +209,23 @@ async function start() {
     shipB.add(lines);
   }
 
-  {                                           // 바다: 흘수 높이의 수면과 파형. 도면처럼 그린다(반투명한 면과 격자 선, 물보라나 반사는 없다)
-    // 수면이 선체 안쪽으로 들어오지 않게 스테이션마다 수선 반폭을 구해 둔다(그 안쪽의 수면은 그리지 않는다)
-    const NW = 96, wl = new Float32Array(NW);
-    for (let i = 0; i < n; i++) {
-      if (!outerVert[i]) continue;
-      const yw = DRAFT - WAVE * 0.775 * Math.cos(2 * Math.PI * (U[i] - 0.5));
-      if (Math.abs(P[3 * i + 1] - yw) > 0.03) continue;
-      const b = Math.min(NW - 1, Math.floor(U[i] * NW)), z = Math.abs(P[3 * i + 2]);
-      if (z > wl[b]) wl[b] = z;
-    }
-    for (let b = 1; b < NW - 1; b++) if (!wl[b] && wl[b - 1] && wl[b + 1]) wl[b] = (wl[b - 1] + wl[b + 1]) / 2;
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(26, 14, 320, 1), new THREE.ShaderMaterial({
-      uniforms: { uSea, uAmp, uTime, uWl: { value: wl } },
-      vertexShader: 'uniform float uSea,uAmp,uTime;varying vec3 vP;\n' + ETA
-        + 'void main(){vec3 p=vec3(position.x,0.,-position.y);p.y=uSea+eta(p.x)+.01*sin(p.x*2.3+p.z*.7-uTime*1.1);vP=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}',
-      fragmentShader: 'uniform float uSea,uAmp,uTime;uniform float uWl[' + NW + '];varying vec3 vP;\n'
-        + 'float rule(float v){float f=fract(v);float w=max(fwidth(v),1e-4);return 1.-smoothstep(0.,w*1.2,min(f,1.-f));}\n'
-        + 'void main(){float u=vP.x/' + LEN.toFixed(1) + '+.5;'
-        + 'if(u>0.&&u<1.){float f=u*' + (NW - 1) + '.;int i=int(floor(f));if(abs(vP.z)<mix(uWl[i],uWl[min(i+1,' + (NW - 1) + ')],fract(f))-.012)discard;}'
-        + 'float fade=1.-smoothstep(1.2,4.8,length(vP.xz*vec2(.52,1.)));'
-        // 격자는 선수에서 선미로 흘러간다(배가 나아가는 느낌, 약 19노트). 파형은 배와 함께 간다
-        + 'float g=max(rule((vP.x+uTime*.33)*2.),rule(vP.z*2.));'
-        + 'float crest=clamp((vP.y-uSea)/max(uAmp,.01)*.5+.5,0.,1.);'
-        + 'vec3 col=mix(vec3(.09,.24,.48),vec3(.27,.49,.80),crest*.65);'
-        + 'gl_FragColor=vec4(col+g*vec3(.25,.36,.46),(.07+crest*.1+g*.3)*fade);}',
-      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  {                                           // 바닥: 기준 격자, 선체 그림자, 스테이션 눈금(A.P. 0 → F.P. 20)
+    const v = [];
+    for (let x = -12; x <= 12; x += 0.5) v.push(x, 0, -6, x, 0, 6);
+    for (let z = -6; z <= 6; z += 0.5) v.push(-12, 0, z, 12, 0, z);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    const grid = new THREE.LineSegments(g, new THREE.ShaderMaterial({
+      vertexShader: 'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: 'varying vec3 vP;void main(){float d=length(vP.xz*vec2(.55,1.));gl_FragColor=vec4(.29,.416,.592,.3*(1.-smoothstep(1.2,5.2,d)));}',
+      transparent: true, depthWrite: false,
     }));
-    water.frustumCulled = false; water.renderOrder = 3;
-    sceneB.add(water);
-    // 스테이션 눈금(A.P. 0 → F.P. 20)은 기선 높이에 둔다. 물 아래로 비쳐 보인다
+    grid.position.y = -0.06; sceneA.add(grid);
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(LEN * 1.16, HALF * 5), new THREE.ShaderMaterial({
+      vertexShader: 'varying vec2 vUv;void main(){vUv=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: 'varying vec2 vUv;void main(){float d=length(vUv*vec2(1.,1.15));gl_FragColor=vec4(0.,.035,.11,.62*pow(1.-smoothstep(.25,1.,d),1.6));}',
+      transparent: true, depthWrite: false,
+    }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.y = -0.055; sceneA.add(shadow);
     const t = [], zr = HALF + 0.16, x0 = ux(0.03), x1 = ux(0.97);
     t.push(x0, 0, zr, x1, 0, zr);
     for (let i = 0; i <= 20; i++) { const x = x0 + ((x1 - x0) * i) / 20, h = i % 5 === 0 ? 0.2 : 0.09; t.push(x, 0, zr, x, 0, zr + h); }
@@ -350,13 +328,6 @@ async function start() {
       if (stale) { paintBase(w, h, dpr); stale = false; }
       ctx.clearRect(0, 0, w, h); ctx.drawImage(base, 0, 0);
       const { X, Y } = fit;
-      if (ns) {                               // 수선(W.L.): 이 스테이션의 수면 높이
-        const yw = Y(DRAFT - WAVE * load * Math.cos((2 * Math.PI * at) / LEN)), x0 = X(-HALF) - 8 * dpr, x1 = X(HALF) + 8 * dpr;
-        ctx.lineWidth = dpr; ctx.strokeStyle = 'rgba(120,170,235,.7)'; ctx.setLineDash([4 * dpr, 3 * dpr]);
-        ctx.beginPath(); ctx.moveTo(x0, yw); ctx.lineTo(x1, yw); ctx.stroke(); ctx.setLineDash([]);
-        ctx.font = Math.round(10 * dpr) + 'px "JetBrains Mono",ui-monospace,monospace'; ctx.fillStyle = 'rgba(151,169,194,.95)';
-        ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillText('W.L.', x0 + 5 * dpr, yw - 2 * dpr);
-      }
       ctx.lineWidth = 1.35 * dpr;
       for (let band = 0; band <= 12; band++) {
         ctx.beginPath(); let any = false;
@@ -482,13 +453,13 @@ async function start() {
   // 이 해석의 하중 경우는 둘 다 새깅이다. 상태 글자는 한 번만 적는다
   const stateEl = host.querySelector('[data-state]'), stateNote = host.querySelector('[data-state-note]');
   if (stateEl) stateEl.textContent = 'Sagging';
-  if (stateNote) stateNote.textContent = '파저가 중앙, 갑판 압축';
+  if (stateNote) stateNote.textContent = '갑판 압축, 선저 인장';
   const fixedPhase = query.get('phase') !== null ? (num('phase', 0) * Math.PI) / 180 : null;   // 점검용: ?phase=180 이면 하중 최대에서 멈춘다
   function draw(time) {
     // 하중 배율 0.55 ~ 1(위상 180도에서 1). 응력과 처짐이 함께 커진다
     const phase = fixedPhase !== null ? fixedPhase : reduce ? Math.PI : time * 0.62;
     const load = 0.775 - 0.225 * Math.cos(phase);
-    uLoad.value = load; uBend.value = 0.09 * load; uAmp.value = WAVE * load; uTime.value = reduce ? 0 : time;
+    uLoad.value = load; uBend.value = 0.09 * load;
     const pitch = reduce ? 0 : 0.004 * Math.sin(phase + 1.2), heave = reduce ? 0 : 0.015 * Math.sin(phase + 0.4);
     for (const s of [shipA, shipB]) { s.rotation.z = pitch; s.position.y = heave; }
     frameCamera();
