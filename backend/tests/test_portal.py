@@ -710,12 +710,14 @@ def test_shipped_config_and_page():
     import gzip
     packed = (portal.STATIC_DIR / "hull-lng.bin").read_bytes()
     raw = gzip.decompress(packed)
-    assert raw[:4] == b"HULL" and "hull-lng.bin" in hero and "hitess-hull-2" in hero
+    assert raw[:4] == b"HULL" and "hull-lng.bin" in hero and "hitess-hull-3" in hero
     hl = int.from_bytes(raw[4:8], "little"); head = json.loads(raw[8:8 + hl])
     size = lambda n: (n + 3) // 4 * 4
-    assert head["format"] == "hitess-hull-2"
+    assert head["format"] == "hitess-hull-3"
     assert 8 + hl + size(head["verts"] * 6) + head["quads"] * 16 + head["tris"] * 12 + size(head["verts"]) * 2 == len(raw)
-    assert len(head["deflection"]) == 64 and head["deck_mm"] > 20000 and len(packed) < 1_500_000
+    assert 0 < head["outer_quads"] < head["quads"] and 0 < head["outer_tris"] <= head["tris"]   # 겉면이 앞, 내부 구조가 뒤
+    assert len(head["deflection"]) == 64 and head["deck_mm"] > 20000 and len(packed) < 4_000_000
+    assert "data-sect" in html and "data-seam" in html                    # 횡단면 도면 자리와 절단 위치 손잡이
     three = re.search(r"from '\./(three-[0-9.]+/three\.module\.min\.js)'", hero).group(1)
     assert (portal.STATIC_DIR / three).is_file() and (portal.STATIC_DIR / three).with_name("three.core.min.js").is_file()
     assert "HiTESS" not in html                                            # 표기는 Hi-TESS(전역 규칙)

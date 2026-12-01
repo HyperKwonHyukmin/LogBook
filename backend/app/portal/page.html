@@ -136,7 +136,17 @@ h1,h2,h3,p{margin:0}
 .svc{display:inline-flex;align-items:center;gap:7px;color:var(--on-navy-muted);font-weight:500}
 .svc i{width:8px;height:8px;border-radius:50%;background:var(--ok-on-navy)}
 .svc.maint i{background:#F7C94F} .svc.down i{background:#F8A59B} .svc.down{color:#F8A59B}
-.note{position:absolute;z-index:3;right:40px;top:calc(var(--bar) + 14px);font-size:12.5px;color:var(--on-navy-muted);pointer-events:none;text-align:right;max-width:22em;line-height:1.5}
+.note{position:absolute;z-index:3;right:40px;top:calc(var(--bar) + 14px);font-size:12.5px;color:var(--on-navy-muted);pointer-events:none;text-align:right;max-width:24em;line-height:1.5;
+  opacity:0;transition:opacity .5s var(--ease)}
+.hero.gl-on .note{opacity:1}   /* 실제 모델을 그렸을 때만 보인다(못 그리면 정적인 그림만 남는다) */
+/* 횡단면 도면: 절단 위치의 실제 단면. 판 틀 없이 기준선과 캡션만 둔다 */
+.sect{position:absolute;z-index:3;right:40px;top:calc(var(--bar) + 74px);width:clamp(210px,19vw,300px);pointer-events:none;opacity:0;transition:opacity .5s var(--ease)}
+.hero.gl-on .sect{opacity:1}
+.hero .sect canvas{position:static;inset:auto;display:block;width:100%;height:auto;aspect-ratio:1.2;opacity:1;transition:none}   /* 위의 .hero canvas(3D 용) 규칙을 되돌린다 */
+.sect p{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:6px;padding-top:7px;box-shadow:inset 0 1px 0 var(--navy-600);font-size:12.5px;line-height:1.4;color:var(--on-navy-muted)}
+.sect p b{font-weight:600;color:var(--on-navy)}
+.sect p span{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
+.sect p.hint{margin-top:3px;padding-top:0;box-shadow:none;font-size:12px;color:var(--on-navy-subtle)}
 
 /* ── 본문 ──────────────────────────────────────── */
 section{position:relative}
@@ -275,7 +285,7 @@ footer a:hover{color:var(--on-navy)}
 /* ── 좁은 화면 ─────────────────────────────────── */
 @media (max-width:1080px){
   .wrap{padding:0 28px}
-  .legend{left:28px} .note{right:28px}
+  .legend{left:28px} .note,.sect{right:28px}
   .sec-head,.addr .wrap,.updates .wrap{grid-template-columns:1fr;gap:36px;align-items:start}
   .rows li{grid-template-columns:minmax(0,1fr) auto} .rows .to{grid-row:2;grid-column:1} .rows .copy{grid-row:1 / span 2;grid-column:2}
   .boardintro .wrap{grid-template-columns:1fr}
@@ -294,7 +304,7 @@ footer a:hover{color:var(--on-navy)}
   .bench .wrap{grid-template-columns:1fr;gap:32px}
   .side,.side.b{max-width:none;justify-self:stretch;text-align:left}
   .side.b .act{justify-content:flex-start}
-  .seam i{top:50%} .legend,.note,.tag.st,.view{display:none}
+  .seam i{top:50%} .legend,.note,.sect,.tag.st,.view{display:none}
   .still{left:2%;right:2%;width:96%;bottom:12%}
   .btn{height:48px;flex:1 1 auto}
   .programs{padding:80px 0} .prog{padding:48px 0}
@@ -313,8 +323,8 @@ footer a:hover{color:var(--on-navy)}
 }
 @media (min-width:761px){.stage{position:absolute;inset:0}}
 @media (max-height:800px) and (min-width:761px){.legend{top:58%} .legend ol{grid-template-rows:repeat(12,7px)}}
-@media (max-height:760px) and (min-width:761px){.lede p{display:none} .lede{top:calc(var(--bar) + 20px)} .bench{padding-bottom:20px}}
-@media (max-height:640px) and (min-width:761px){.side p{display:none} .side h2{font-size:24px} .act{margin-top:12px} .btn{height:44px}}
+@media (max-height:760px) and (min-width:761px){.lede p{display:none} .lede{top:calc(var(--bar) + 20px)} .bench{padding-bottom:20px} .sect{width:clamp(180px,16vw,230px);top:calc(var(--bar) + 64px)} .sect .hint{display:none}}
+@media (max-height:640px) and (min-width:761px){.side p{display:none} .side h2{font-size:24px} .act{margin-top:12px} .btn{height:44px} .sect{display:none}}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   *,*::before,*::after{transition-duration:.01ms !important}
@@ -365,7 +375,7 @@ footer a:hover{color:var(--on-navy)}
         </ol>
         <span class="ends"><span>인장</span><span>0</span><span>압축</span></span>
       </div>
-      <span class="state"><b data-state>Hogging</b><span data-state-note>갑판 인장, 선저 압축</span></span>
+      <span class="state"><b data-state>Sagging</b><span data-state-note>갑판 압축, 선저 인장</span></span>
     </div>
     <span class="view a" aria-hidden="true">해석</span>
     <span class="view b" aria-hidden="true">보관</span>
@@ -379,10 +389,15 @@ footer a:hover{color:var(--on-navy)}
     <div class="tag zn" data-anchor="화물창" data-zone="4"><a href="/logbook/ship-map?zone=화물창" title="LogBook 선박 지도에서 화물창 자료 보기">화물창</a></div>
     <div class="tag zn below" data-anchor="이중저" data-zone="5"><a href="/logbook/ship-map?zone=이중저" title="LogBook 선박 지도에서 이중저 자료 보기">이중저</a></div>
     <div class="tag zn" data-anchor="선수부" data-zone="6"><a href="/logbook/ship-map?zone=선수부" title="LogBook 선박 지도에서 선수부 자료 보기">선수부</a></div>
-    <div class="seam" data-seam role="slider" tabindex="0" aria-label="해석 보기와 보관 보기를 나누는 선" aria-orientation="horizontal" aria-valuemin="6" aria-valuemax="94" aria-valuenow="50">
+    <div class="seam" data-seam role="slider" tabindex="0" aria-label="선체를 자르는 단면 위치(왼쪽 해석, 오른쪽 보관)" aria-orientation="horizontal" aria-valuemin="6" aria-valuemax="94" aria-valuenow="50">
       <i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 7-5 5 5 5M15 7l5 5-5 5"/></svg></i>
     </div>
-    <p class="note">응력은 선체 거더 굽힘을 보 이론으로 계산한 예시입니다. 실제 호선의 해석 결과가 아닙니다. 가운데 선을 끌어 보세요.</p>
+    <p class="note">실제 LNG 운반선 FE 모델의 만재 상태 해석 결과(Nastran)입니다. 색은 길이 방향 응력이고 처짐은 과장했습니다.</p>
+    <div class="sect" data-sect aria-hidden="true">
+      <canvas></canvas>
+      <p><b>횡단면</b><span data-sect-x></span></p>
+      <p class="hint">가운데 선을 끌면 그 자리의 단면이 보입니다</p>
+    </div>
   </div>
 
   <div class="lede">
