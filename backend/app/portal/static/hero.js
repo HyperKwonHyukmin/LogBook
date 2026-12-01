@@ -120,16 +120,16 @@ async function start() {
   // ── 재료 ───────────────────────────────────────────────────────
   // uCut = 절단 스테이션(선체 x), uLoad = 하중 배율, uBend = 처짐 과장
   const uBend = { value: 0 }, uLoad = { value: 1 }, uCut = { value: 0 }, uSel = { value: -1 };
-  // vR = 선체 축(중심선, 깊이 가운데)에서 바깥으로 향하는 방향. 겉판을 안쪽에서 보는지 가리는 데 쓴다
-  const VERT = 'uniform float uBend;attribute float aU,aT,aKind,aS,aW;varying float vU,vT,vKind,vS;varying vec3 vP,vV,vR;\n'
+  const VERT = 'uniform float uBend;attribute float aU,aT,aKind,aS,aW;varying float vU,vT,vKind,vS;varying vec3 vP,vV;\n'
     + 'void main(){vU=aU;vT=aT;vKind=aKind;vS=aS;vP=position;vec3 p=position;p.y+=uBend*aW;'
-    + 'vR=normalMatrix*(position-vec3(clamp(position.x,' + ux(0.12).toFixed(2) + ',' + ux(0.9).toFixed(2) + '),' + (deckY * 0.5).toFixed(3) + ',0.));'
     + 'vec4 mv=modelViewMatrix*vec4(p,1.);vV=-mv.xyz;gl_Position=projectionMatrix*mv;}';
+  // uCam = 선체 좌표로 본 카메라 자리, uBox = 절단 위치 단면의 (반폭, 가장 낮은 곳, 가장 높은 곳)
+  const uCam = { value: new THREE.Vector3() }, uBox = { value: new THREE.Vector3() };
   const MINT = 'vec3(.42,.91,.757)';
   const stressMat = (inner) => new THREE.ShaderMaterial({
-    uniforms: { uBend, uLoad, uCut, uInner: { value: inner } },
+    uniforms: { uBend, uLoad, uCut, uCam, uBox, uInner: { value: inner } },
     vertexShader: VERT,
-    fragmentShader: 'uniform float uLoad,uCut,uInner;varying float vS,vKind;varying vec3 vP,vV,vR;\n'
+    fragmentShader: 'uniform float uLoad,uCut,uInner;uniform vec3 uCam,uBox;varying float vS;varying vec3 vP,vV;\n'
       // 겉면의 망선: 실제 요소는 화면에서 3화소쯤이라, 약 3.3m 간격의 스테이션, 수선, 버톡 선을 면 위에 그린다
       + 'float grid(float v){float q=v*9.;float f=fract(q);float w=max(fwidth(q),1e-4);return 1.-smoothstep(0.,w*1.3,min(f,1.-f));}\n'
       // 압축(파랑) ← 0(옅은 회색) → 인장(주황, 빨강)
@@ -143,9 +143,12 @@ async function start() {
       + 'vec3 n=normalize(cross(dFdx(vV),dFdy(vV)));float l=dot(n,normalize(vec3(-.35,.8,.5)))*.5+.5;'
       + 'float fr=pow(1.-abs(dot(n,normalize(vV))),3.);col=col*(.6+.46*l)+fr*.08;'
       // 내부 구조는 절단면에서 멀수록 어둡게 가라앉힌다(깊이감, 안쪽이 어지럽지 않게)
-      // 겉판도 안쪽에서 보이는 면(절단면 너머로 보이는 반대편)은 같이 가라앉힌다. 내부는 깊이 ' + DEPTH + ' 까지만 그린다
-      + 'float in_=uInner>.5?1.:(vKind<1.5?step(dot(n,normalize(vR)),-.15):0.);'
-      + 'col=mix(col,mix(vec3(0.,.07,.19),col,(.25+.75*exp(-d*1.6))*(1.-smoothstep(1.5,' + DEPTH.toFixed(1) + ',d))),in_);'
+      // 절단면의 열린 자리를 통해 보이는 면만 깊을수록 가라앉힌다(내부는 깊이 ' + DEPTH + ' 까지만 그린다).
+      // 판정: 카메라에서 이 점으로 가는 시선이 절단 평면을 선체 단면 안에서 지나는가. 창이나 갑판 개구부로 보이는 면은
+      // 건드리지 않는다(2026-12-01: 그것까지 가라앉혔더니 거주구 창과 연돌 사이가 검은 구멍처럼 보였다)
+      + 'vec3 Q=uCam+(vP-uCam)*((uCut-uCam.x)/(vP.x-uCam.x));'
+      + 'float thru=step(abs(Q.z),uBox.x)*step(uBox.y,Q.y)*step(Q.y,uBox.z);'
+      + 'col=mix(col,mix(vec3(0.,.07,.19),col,(.25+.75*exp(-d*1.6))*(1.-smoothstep(1.5,' + DEPTH.toFixed(1) + ',d))),thru);'
       // 잘린 자리는 민트로 빛난다
       + 'float cw=max(fwidth(vP.x)*1.7,.007);col=mix(col,' + MINT + ',(1.-smoothstep(0.,cw,d))*.9);'
       + 'gl_FragColor=vec4(col,1.);}',
@@ -250,6 +253,7 @@ async function start() {
       const c = a < 0.5 ? [0.914, 0.933, 0.957].map((v, k) => v + (mid[k] - v) * a * 2) : mid.map((v, k) => v + (far[k] - v) * (a - 0.5) * 2);
       BAND.push('rgb(' + c.map((v) => Math.round(v * 255)).join(',') + ')');
     }
+    const ext = [0, 0, 0];                      // 이 단면의 범위: 반폭, 가장 낮은 곳, 가장 높은 곳
     let segs = new Float32Array(0), ns = 0, polys = [], at = NaN, top = deckY * 1.07, need = 0;   // top = 도면에 담는 높이, need = 이 단면의 가장 높은 곳
     function cut(x) {
       if (Math.abs(x - at) < 1e-4) return;
@@ -282,9 +286,10 @@ async function start() {
         for (let k = 0; k < m; k++) { const v = corner(e, k); pg[2 * k] = P[3 * v + 2]; pg[2 * k + 1] = P[3 * v + 1]; }
         polys.push(pg);
       }
-      need = 0;
-      for (let i = 1; i < ns; i += 3) if (segs[i] > need) need = segs[i];
+      need = 0; ext[0] = 0; ext[1] = Infinity;
+      for (let i = 0; i < ns; i += 3) { const z = Math.abs(segs[i]), y = segs[i + 1]; if (z > ext[0]) ext[0] = z; if (y < ext[1]) ext[1] = y; if (y > need) need = y; }
       for (const pg of polys) for (let i = 1; i < pg.length; i += 2) if (pg[i] > need) need = pg[i];
+      ext[2] = ns ? need : -Infinity;
       const X = lo[0] + ((x + LEN / 2) / LEN) * span[0];
       if (label) label.textContent = ns || polys.length ? 'A.P. ' + (X >= 0 ? '+' : '−') + Math.abs(X / 1000).toFixed(1) + ' m' : '';   // 선체 밖이면 비운다
     }
@@ -334,7 +339,7 @@ async function start() {
         if (any) { ctx.strokeStyle = BAND[band]; ctx.stroke(); }
       }
     }
-    return { cut, draw };
+    return { cut, draw, ext };
   })();
 
   // ── 이름표(HTML) — 3D 자리를 화면 좌표로 옮긴다 ─────────────────
@@ -461,10 +466,12 @@ async function start() {
     const cutU = stationAt(split.cur);
     uCut.value = ux(cutU);
     setRanges(uCut.value);
+    if (sect) { sect.cut(uCut.value); const bx = sect.ext; if (isFinite(bx[1]) && isFinite(bx[2])) uBox.value.set(bx[0], bx[1] - 0.01, bx[2] + 0.01); else uBox.value.set(0, 1, -1); }
+    shipA.updateMatrixWorld(); shipA.worldToLocal(uCam.value.copy(camera.position));
     renderer.clear();
     renderer.render(sceneA, camera);
     renderer.render(sceneB, camera);                        // 깊이는 지우지 않는다(유리가 불투명한 반쪽 뒤로 가려지게)
-    if (sect) { sect.cut(uCut.value); sect.draw(load); }
+    if (sect) sect.draw(load);
 
     host.style.setProperty('--split', (split.cur * 100).toFixed(2) + '%');
     if (seam) { seam.setAttribute('aria-valuenow', String(Math.round(split.cur * 100))); seam.setAttribute('aria-valuetext', '선미에서 ' + Math.round(Math.min(1, Math.max(0, cutU)) * 100) + '% 자리의 단면'); }
