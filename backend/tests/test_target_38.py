@@ -32,9 +32,19 @@ def test_patch_target_normalizes_and_retitles_draft(db, storage, make_user, setu
     e = service.update_entry(db, storage, e, u, {"version": e.version, "target": "Mooring Fitting"})
     d = service.entry_to_dict(db, e, viewer=u)
     assert d["target"] == "계류 의장품"                     # 동의어 → 용어
-    assert d["title"] == "3496 · 선수부 · 계류 의장품 · rev3"   # 사람이 안 고친 초안 제목은 따라간다
+    # 사람이 안 고친 초안 제목은 따라간다. 대상 동의어는 구별자에서 지우지 않는다(2026-12-03 — 하위 종류 낱말을 지키려고)
+    assert d["title"] == "3496 · 선수부 · 계류 의장품 · Mooring Fitting rev3"
     e = service.update_entry(db, storage, e, u, {"version": e.version, "target": None})
     assert service.target_of(db, e) is None
+
+
+def test_target_subtype_synonym_kept_in_title(db, storage, setup_entry_with_files):
+    """2026-12-03 — Chock 은 계류 의장품의 동의어(하위 종류)지만 제목 구별자에서 지우지 않는다."""
+    vocab.seed(db, storage)
+    _, e = setup_entry_with_files()
+    e.title_source = "3496_Closed_chock_seat"
+    draft = service.quality.TitleContext(db).draft(e, target="계류 의장품")
+    assert draft.endswith("계류 의장품 · Closed chock seat")
 
 
 def test_target_not_listed_needs_admin(db, storage, make_user, setup_entry_with_files):

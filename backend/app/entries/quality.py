@@ -47,7 +47,11 @@ class TitleContext:
         self.vocab = {k: vocab.Vocab(db, k) for k in vocab.KINDS}
 
     def phrases(self, kind: str, values) -> list[str]:
-        """고른 값의 표기들 — 값 자체 + 그 값이 가리키는 용어와 용어의 동의어."""
+        """고른 값의 표기들 — 값 자체 + 그 값이 가리키는 용어(+ 구역은 용어의 동의어).
+
+        2026-12-03 — 대상은 동의어를 넣지 않는다. 대상 동의어에는 번역(Mooring Fitting)뿐 아니라 하위 종류
+        (Chock·Bollard·Seat·Mast)가 섞여 있어, 구별자에서 지우면 'Closed chock seat' → 'Closed seat' 처럼 뜻을 잃는다.
+        번역이 제목에 한 번 더 나오는 것(계류 의장품 · Mooring Fitting rev3)은 받아들인다."""
         v = self.vocab[kind]
         out: list[str] = []
         for raw in values or []:
@@ -57,7 +61,8 @@ class TitleContext:
             term = v.target(raw)
             if term is not None:
                 out.append(term.value)
-                out.extend(s.value for s in v.synonyms(term))
+                if kind != "target":
+                    out.extend(s.value for s in v.synonyms(term))
         return out
 
     def source_of(self, entry: models.Entry) -> str:
