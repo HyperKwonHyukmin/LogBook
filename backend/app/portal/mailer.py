@@ -472,23 +472,6 @@ def answer_mail(post: dict, dev_name: str, content: str, link: str, images=(), o
     return subject, page, picked + ([logo] if logo else [])
 
 
-def note_link_mail(post: dict, note: dict, note_url: str, board_url: str, when: str = "") -> tuple[str, str, list]:
-    """요청이 업데이트 안내에 반영됐다고 요청한 사람에게 알린다(계획 78) → (제목, HTML, 첨부).
-    note = {app, title, date}. 단추는 안내로 가고, 본문에 게시판 글 주소를 함께 싣는다."""
-    title = post.get("title", "")
-    author = (post.get("author_name") or "").strip()
-    app = (note.get("app") or "").strip()
-    subject = f"{SUBJECT_TAG} 요청하신 내용이 업데이트 안내에 반영되었습니다: {title}"
-    lead = (f'{f"<b>{_esc(author)}</b>님, " if author else ""}요청하신 글 <b>{_esc(title)}</b>의 내용이 '
-            f'{_esc(app) + " " if app else ""}업데이트 안내에 반영되었습니다.')
-    text = (f"{app + ' ' if app else ''}업데이트 안내, {note.get('date', '')}\n\n"
-            f"바뀐 사용 방법은 아래 단추로 안내에서 확인해 주세요. 요청하신 글은 {board_url} 에 있습니다.")
-    logo = logo_attachment()
-    page = html_page(lead, when_text(when or time.strftime("%Y-%m-%d %H:%M")), note.get("title", ""), text, note_url, [], 0, False,
-                     button="업데이트 안내에서 확인", logo_cid=logo[3] if logo else "")
-    return subject, page, ([logo] if logo else [])
-
-
 # ── 뒤에서 보내기 ─────────────────────────────────────────────────────────
 def _now() -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S")

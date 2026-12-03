@@ -455,7 +455,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "자기가 쓴 요청만 고칠 수 있습니다.", user, font), send_body)
             return self._page(HTTPStatus.OK, views.board_edit(post, user, font), send_body)
         done = (params.get("done") or [""])[0]
-        note = {"linked": "업데이트 안내를 연결했습니다." + (" 요청한 분께 메일로 알렸습니다." if self.mailer is not None and self.mailer.enabled and post["author_id"] != by else ""),
+        note = {"linked": "업데이트 안내를 연결했습니다.",
                 "linked_same": "이미 연결된 안내입니다.", "unlinked": "업데이트 안내 연결을 풀었습니다.",
                 "status_same": f"지금 상태가 이미 '{post['status']}'입니다. 다른 상태를 골라 주세요.",
                 "saved": "답변을 등록했습니다.", "saved_status": f"답변을 등록하고 처리 상태를 {views.with_ro(post['status'])} 바꿨습니다.",
@@ -501,16 +501,6 @@ class Handler(BaseHTTPRequestHandler):
         """고를 수 있는 안내 {출처: [{id, date, title}]}. WorkBench 는 9091 에서 읽어 둔 목록(꺼져 있으면 빈 목록)."""
         wb = self.page.updates.get(self.config.get().updates_url).get("choices") or []
         return {"wb": list(wb), "lb": load_lb_notes()}
-
-    def _notify_note(self, post: dict, note: dict) -> None:
-        if self.mailer is None or not self.mailer.enabled:
-            return
-        try:
-            host = f"http://{self.config.hosts[0]}"
-            subject, body, att = mailer_mod.note_link_mail(post, note, host + note["path"], self._board_link(post["id"]))
-            self.mailer.notify(subject, body, att, to_employee=str(post["author_id"]))
-        except Exception as exc:      # noqa: BLE001
-            self.mailer.log("WARNING", f"안내 연결 알림 준비 실패({type(exc).__name__})")
 
     def _mail_state(self, user: dict):
         """관리자에게만 메일 알림 상태를 보인다(끊겨도 아무도 모르는 일을 막으려고, 2026-12-03)."""
@@ -596,9 +586,7 @@ class Handler(BaseHTTPRequestHandler):
             state = self.board.link_note(post["id"], source=source, note_id=note_id, title=pick["title"], date=pick["date"], by=by)
             if state is None:
                 return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "그 사이 지워진 요청입니다.", user, font), True)
-            if state == "new" and post["author_id"] != by:
-                self._notify_note(post, {**pick, "source": source, "app": board_mod.NOTE_SOURCES[source],
-                                         "path": board_mod.note_path(source, note_id)})
+            # 연결해도 메일은 보내지 않는다(2026-12-04 사용자 결정). 글 위 [업데이트 안내에서 확인] 단추만 생긴다
             return self._redirect(f"/board/{post['id']}?done={'linked_same' if state == 'same' else 'linked'}#notes")
         if path.endswith("/reply") or path.endswith("/answer"):
             if not (is_admin or post["author_id"] == by):

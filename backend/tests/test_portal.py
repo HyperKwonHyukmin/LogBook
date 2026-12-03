@@ -1024,23 +1024,19 @@ def test_board_note_link_only_linker_and_button(member_server, mail_outbox, tmp_
     status, headers, _ = _post(port, "/board/1/notes", {"note": "lb:2026-12-04-search"}, "admin")
     assert status == 302 and headers["Location"].endswith("done=linked#notes")
     mail_outbox.drain()
-    assert len(mail_outbox.box) == 1
-    subj, body, to, _ = mail_outbox.box[0]
-    assert to == ["a2@hd.test"] and "업데이트 안내에 반영되었습니다" in subj
-    assert "http://hitess.hd.com/logbook/update-notes/2026-12-04-search" in body and "검색 &lt;빨라짐&gt;" in body
+    assert mail_outbox.box == []                                                  # 연결은 메일을 보내지 않는다(2026-12-04 사용자 결정)
     _, _, other = _lab(port, "/board/1", "lee")
     assert 'href="/logbook/update-notes/2026-12-04-search"' in other and "업데이트 안내에서 확인" in other
     assert "검색 &lt;빨라짐&gt;" in other and "<빨라짐>" not in other
     assert "업데이트 안내 있음" in _lab(port, "/board", "lee")[2]
     assert _post(port, "/board/1/notes", {"note": "lb:2026-12-04-search"}, "admin")[1]["Location"].endswith("done=linked_same#notes")
-    # 풀었다 다시 붙여도 메일은 한 번뿐
     assert _post(port, "/board/1/notes/remove", {"note": "lb:2026-12-04-search"}, "admin")[0] == 302
     assert "업데이트 안내에서 확인" not in _lab(port, "/board/1", "lee")[2]
     assert _post(port, "/board/1/notes", {"note": "lb:2026-12-04-search"}, "admin")[0] == 302
     assert _post(port, "/board/1/notes", {"note": "wb:wb-101"}, "admin")[0] == 302
     mail_outbox.drain()
-    assert len(mail_outbox.box) == 2                                              # 다시 붙인 것은 빼고 WorkBench 안내 1통만 더
-    assert "http://hitess.hd.com/wbupdates/wb-101" in mail_outbox.box[1][1]
+    assert mail_outbox.box == []
+    assert 'href="/wbupdates/wb-101"' in _lab(port, "/board/1", "lee")[2]
     assert [n["note_id"] for n in store.note_links(1)] == ["2026-12-04-search", "wb-101"]
     assert store.list()[0]["notes"] == 2 and store.counts()["waiting"] == 1     # 연결은 답변 기다림 판정을 바꾸지 않는다
 

@@ -739,7 +739,7 @@ def _note_box(post: dict, notes: list[dict], choices: dict | None) -> str:
         form = (f'<form method="post" action="/board/{post["id"]}/notes" data-once><label class="sr" for="note-pick">연결할 업데이트 안내</label>'
                 f'<div class="row"><select id="note-pick" name="note" required><option value="">안내 고르기</option>{groups}</select>'
                 f'<button class="btn sub" type="submit">안내 연결</button></div>'
-                f'<p class="hint">연결하면 이 글 위에 [업데이트 안내에서 확인] 단추가 생기고 요청한 분께 메일로 알립니다.{missing}</p></form>')
+                f'<p class="hint">연결하면 이 글 위에 [업데이트 안내에서 확인] 단추가 생깁니다. 메일은 보내지 않습니다.{missing}</p></form>')
     else:
         form = f'<p class="hint">연결할 수 있는 안내가 없습니다.{missing}</p>'
     return (f'<div class="side" id="note-links"><h2>업데이트 안내 연결</h2>'
