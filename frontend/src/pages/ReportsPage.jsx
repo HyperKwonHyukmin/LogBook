@@ -200,9 +200,12 @@ function ReportPanel({ fileId, options, onClose, onSaved }) {
   }
 
   const c = data?.catalog;
+  // 2026-12-03 — 목록을 내려 아래쪽 문서를 골라도 미리보기가 위에 남아 안 보이던 것: 넓은 화면에서는 칸을 화면에 붙이고
+  // 칸 안에서 따로 스크롤한다(높이 = 화면 - 위쪽 바 3rem). 한 줄로 쌓이는 1100px 이하는 그대로
   return (
-    <aside aria-label="문서 미리보기" className="flex min-w-0 flex-col border-l border-n-200 bg-n-0 max-[1100px]:border-l-0 max-[1100px]:border-t">
-      <div className="flex items-center gap-2 border-b border-n-200 px-4 py-3">
+    <aside aria-label="문서 미리보기" className="flex min-w-0 flex-col border-l border-n-200 bg-n-0 max-[1100px]:border-l-0 max-[1100px]:border-t
+      min-[1101px]:sticky min-[1101px]:top-0 min-[1101px]:max-h-[calc(100vh-3rem)] min-[1101px]:self-start min-[1101px]:overflow-y-auto">
+      <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-n-200 bg-n-0 px-4 py-3">
         <h2 className="min-w-0 flex-1 truncate text-body font-semibold text-n-900">{data?.file.name || '문서'}</h2>
         <Button variant="ghost" size="icon-sm" aria-label="문서 닫기" onClick={onClose}><X size={16} /></Button>
       </div>
