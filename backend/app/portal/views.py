@@ -270,6 +270,37 @@ aside.facts{position:sticky;top:20px}
 .votes form{margin-top:10px}
 .votes .btn{width:100%;height:36px;font-size:13.5px}
 .votes .btn[aria-pressed=true]{background:var(--brand-subtle);color:var(--brand);box-shadow:inset 0 0 0 1px #C9D6EA}
+/* 옆 칸: 관리자 상태 바꾸기, 업데이트 안내 연결(2026-12-04) */
+.facts .side{padding:14px 18px;border-top:1px solid var(--n-200)}
+.facts .side:first-child{border-top:0}
+.facts .side h2{font-size:13px;font-weight:600;color:var(--n-700)}
+.facts .side label{display:block;font-size:13px;font-weight:600;color:var(--n-700)}
+.facts .side .row{display:flex;gap:8px;margin-top:8px}
+.facts .side select{flex:1;min-width:0;height:36px;padding:0 8px;font-size:13.5px}
+.facts .side .btn{height:36px;padding:0 14px;font-size:13.5px}
+.facts .side .hint{margin-top:8px;font-size:12.5px;line-height:1.55;color:var(--n-500)}
+.facts .side ul{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.facts .side li{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.5;color:var(--n-800)}
+.facts .side li span{flex:1;min-width:0}
+.facts .side li small{display:block;font-size:12px;color:var(--n-500)}
+.facts .side li form{flex:none}
+.facts .side li button{height:26px;padding:0 8px;border:0;border-radius:5px;background:none;color:var(--n-600);font:inherit;font-size:12.5px;cursor:pointer}
+.facts .side li button:hover{background:var(--danger-subtle);color:var(--danger)}
+/* 반영된 업데이트 안내(누구나) */
+.shipped{list-style:none;margin:24px 0 0;padding:0;display:grid;gap:10px}
+.shipped li{display:flex;align-items:center;gap:16px;padding:14px 16px 14px 18px;border:1px solid #B7DCC3;border-radius:10px;background:var(--n-0)}
+.shipped .ico{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--ok-subtle);color:var(--ok)}
+.shipped .ico svg{width:19px;height:19px}
+.shipped .txt{flex:1;min-width:0}
+.shipped .k{font-size:12.5px;font-weight:600;color:var(--ok)}
+.shipped .t{margin-top:2px;font-size:15px;font-weight:600;color:var(--n-900)}
+.shipped .t .app{display:inline-flex;align-items:center;height:20px;margin-right:8px;padding:0 7px;border-radius:4px;background:var(--n-100);color:var(--n-700);font-size:12px;font-weight:600;vertical-align:1px}
+.shipped .t time{margin-left:8px;font-family:var(--mono);font-size:12.5px;font-weight:400;font-variant-numeric:tabular-nums;color:var(--n-500)}
+.shipped .btn{flex:none}
+.shipped .btn svg{transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.shipped .btn:hover svg{transform:translateX(3px)}
+.shipmark{display:inline-flex;align-items:center;gap:4px;color:var(--ok);font-weight:600}
+@media (prefers-reduced-motion:reduce){.shipped .btn svg{transition:none}}
 .meta .same{color:var(--n-600)}
 
 /* 글쓰기 */
@@ -307,6 +338,7 @@ form.card textarea{min-height:220px}
   .grid2,.rooms li{grid-template-columns:1fr}
   .post > header time{margin-left:0;width:100%}
   .turns::before{display:none} .turn{grid-template-columns:1fr} .av{display:none} .composer,.readonly{margin-left:0}
+  .shipped li{flex-wrap:wrap} .shipped .btn{width:100%}
 }
 """
 
@@ -315,6 +347,10 @@ ICON_REPLY = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
               'aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>')
 ICON_PLUS = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">'
              '<path d="M12 5v14M5 12h14"/></svg>')
+ICON_NOTE = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+             'aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 14 2 2 4-4"/></svg>')
+ICON_ARROW = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+              'aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>')
 ICON_FLAG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
              'aria-hidden="true"><path d="M5 21V4h11l-1.5 4L16 12H5"/></svg>')
 
@@ -441,6 +477,7 @@ def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None
             last = f'{mark}<span>{esc(_short(r["last_reply_at"]))}</span>'
         last = f'<span class="last">{last}</span>' if last else ""
         same = f'<span class="same">같은 문제 {int(r["votes"])}명</span>' if r.get("votes") else ""
+        same += '<span class="shipmark">업데이트 안내 있음</span>' if r.get("notes") else ""
         items.append(
             f'<li><a class="req" href="/board/{r["id"]}">{status_badge(r["status"])}'
             f'<span><span class="req-title">{esc(r["title"])}</span><span class="meta"><span class="no">#{r["id"]}</span>'
@@ -465,7 +502,8 @@ def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None
     flash = f'<p class="done" role="status">{esc(note)}</p>' if note else ""
     body = (f'<div class="page-head"><div><h1>사용자 게시판</h1>'
             f'<p class="lead">오류와 바라는 기능을 남기면 {esc(board_mod.ANSWER_NAME)}가 답변하고 처리 상태를 적습니다.</p>'
-            f'{mail_state(mail) if (mail or {}).get("state") in ("ok", "off") else ""}</div>'
+            f'{mail_state(mail) if (mail or {}).get("state") in ("ok", "off") else ""}'
+            f'{"<p class=mailstate><a href=/stats>접속 통계 보기</a></p>" if user.get("is_admin") else ""}</div>'
             f'<a class="btn" href="/board/new">{ICON_PLUS}요청 등록</a></div>{flash}{mail_state(mail, quiet=False)}{tools}{found}{listing}')
     return shell("사용자 게시판", body, font, "/board", user)
 
@@ -581,8 +619,10 @@ document.querySelectorAll('form[data-pics]').forEach(function (box) {
 
 
 def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: list[dict] | None = None, error: str = "",
-               draft: str = "", files: list[dict] | None = None, mail: dict | None = None, votes: tuple[int, bool] | None = None) -> bytes:
+               draft: str = "", files: list[dict] | None = None, mail: dict | None = None, votes: tuple[int, bool] | None = None,
+               notes: list[dict] | None = None, linker: bool = False, choices: dict | None = None) -> bytes:
     replies = replies or []
+    notes = notes or []
     by_reply: dict = {}
     for f in files or []:
         by_reply.setdefault(f["reply_id"], []).append(f)
@@ -647,17 +687,63 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
                 f'<form method="post" action="/board/{post["id"]}/vote"><button class="btn sub" type="submit" aria-pressed="{"true" if voted else "false"}">'
                 f'{"같은 문제 표시 취소" if voted else "저도 같은 문제예요"}</button></form></div>')
     tool = f'<div class="tool"><a href="/board/{post["id"]}/edit">{ICON_EDIT}요청 고치기</a></div>' if mine else ""
-    facts = (f'<aside class="facts" aria-label="요청 정보"><div class="box"><dl>'
+    status_box = ""
+    if is_dev:   # 상태만 바꾸기(2026-12-04): 답변 칸 머리의 고르기만으로는 찾기 어렵다는 신고
+        opts = "".join(f'<option value="{esc(s)}"{" selected" if s == post["status"] else ""}>{esc(s)}</option>' for s in board_mod.STATUSES)
+        status_box = (f'<form class="side" method="post" action="/board/{post["id"]}/reply" data-once>'
+                      f'<input type="hidden" name="only_status" value="1"><label for="side-status">처리 상태</label>'
+                      f'<div class="row"><select id="side-status" name="status">{opts}</select><button class="btn sub" type="submit">바꾸기</button></div>'
+                      f'<p class="hint">바꾸면 대화에 기록되고{"" if mine else " 요청한 분께 메일로 알립니다"}.</p></form>')
+    note_box = _note_box(post, notes, choices) if linker else ""
+    facts = (f'<aside class="facts" aria-label="요청 정보"><div class="box">{status_box}<dl>'
              f'<dt>등록</dt><dd class="num">{esc(post["created_at"])}</dd>'
              f'<dt>대화</dt><dd class="num">{len(talk)}개{f"<span class=hint>마지막 {esc(_short(last))}</span>" if last else ""}</dd>'
-             f'</dl>{vote}{tool}{remove}</div></aside>')
+             f'</dl>{vote}{note_box}{tool}{remove}</div></aside>')
     dept = f' {esc(post["author_department"])}' if post["author_department"] else ""
     sub = (f'<p class="post-sub">{status_badge(post["status"])}<span class="no">#{post["id"]}</span><span>{esc(post["target"])}</span>'
            f'<span>{esc(post["author_name"])}{dept}</span></p>')
     body = (f'<nav class="crumb" aria-label="위치"><a href="/board">사용자 게시판</a><span aria-hidden="true">/</span><span>#{post["id"]}</span></nav>'
-            f'<div class="page-head post-head"><h1>{esc(post["title"])}</h1>{sub}</div>{flash}{mail_state(mail, quiet=False)}'
+            f'<div class="page-head post-head"><h1>{esc(post["title"])}</h1>{sub}</div>{flash}{mail_state(mail, quiet=False)}{_shipped(notes)}'
             f'<div class="detail"><div class="thread"><div class="turns">{"".join(blocks)}</div>{composer}</div>{facts}</div>')
     return shell(post["title"], body, font, "/board", user, script=COMPOSER_SCRIPT)
+
+
+def _shipped(notes: list[dict]) -> str:
+    """요청이 반영된 업데이트 안내(누구나 본다, 계획 78). 단추는 메인 페이지 주소로 안내를 연다."""
+    if not notes:
+        return ""
+    rows = "".join(
+        f'<li><span class="ico">{ICON_NOTE}</span><div class="txt"><p class="k">업데이트 안내에 반영된 요청입니다</p>'
+        f'<p class="t"><span class="app">{esc(n["app"])}</span>{esc(n["title"])}<time datetime="{esc(n["date"])}">{esc(n["date"])}</time></p></div>'
+        f'<a class="btn" href="{esc(n["path"])}">업데이트 안내에서 확인{ICON_ARROW}</a></li>' for n in notes if n.get("path"))
+    return f'<ul class="shipped" id="notes" aria-label="반영된 업데이트 안내">{rows}</ul>'
+
+
+def _note_box(post: dict, notes: list[dict], choices: dict | None) -> str:
+    """옆 칸 '업데이트 안내 연결'(지정한 사람만). 글 대상이 LogBook 이면 LogBook 안내를 위에 둔다."""
+    have = {(n["source"], n["note_id"]) for n in notes}
+    linked = "".join(
+        f'<li><span>{esc(n["title"])}<small>{esc(n["app"])} {esc(n["date"])}</small></span>'
+        f'<form method="post" action="/board/{post["id"]}/notes/remove"><input type="hidden" name="note" value="{esc(n["source"] + ":" + n["note_id"])}">'
+        f'<button type="submit" aria-label="{esc(n["title"])} 연결 풀기">풀기</button></form></li>' for n in notes)
+    choices = choices or {}
+    order = ("lb", "wb") if post.get("target") == "LogBook" else ("wb", "lb")
+    groups = ""
+    for src in order:
+        opts = "".join(f'<option value="{esc(src + ":" + c["id"])}">{esc(c["date"])} {esc(c["title"])}</option>'
+                       for c in choices.get(src, []) if (src, c["id"]) not in have)
+        if opts:
+            groups += f'<optgroup label="{esc(board_mod.NOTE_SOURCES[src])} 업데이트 안내">{opts}</optgroup>'
+    missing = "" if choices.get("wb") else " WorkBench 안내 목록은 지금 불러오지 못했습니다."
+    if groups:
+        form = (f'<form method="post" action="/board/{post["id"]}/notes" data-once><label class="sr" for="note-pick">연결할 업데이트 안내</label>'
+                f'<div class="row"><select id="note-pick" name="note" required><option value="">안내 고르기</option>{groups}</select>'
+                f'<button class="btn sub" type="submit">안내 연결</button></div>'
+                f'<p class="hint">연결하면 이 글 위에 [업데이트 안내에서 확인] 단추가 생기고 요청한 분께 메일로 알립니다.{missing}</p></form>')
+    else:
+        form = f'<p class="hint">연결할 수 있는 안내가 없습니다.{missing}</p>'
+    return (f'<div class="side" id="note-links"><h2>업데이트 안내 연결</h2>'
+            f'{f"<ul>{linked}</ul>" if linked else ""}{form}</div>')
 
 
 GUIDE = ("<ol class=guide><li><b>어느 화면</b>에서 (프로그램 이름과 버전, 호선이나 파일 이름)</li><li><b>무엇을 했을 때</b></li>"
@@ -753,3 +839,198 @@ def lab_page(user: dict, font: str = "", council: bool = False) -> bytes:
             f'<span class="note">{lock}{note}</span></div>'
             f'<a class="btn{"" if council else " off"}" href="/lab/council">과제 관리 열기</a></li></ul>')
     return shell("연구실 전용", body, font, "/lab", user, narrow=True)
+
+
+# ── 접속 통계(/stats, 2026-12-04 재구성) ─────────────────────────────────
+# 질문 넷에 답한다: 사람이 오는가(날마다 PC), 어느 문으로 가는가, 예전 주소를 정리해도 되는가, 게시판에 할 일이 있는가(관리자만).
+# 큰 숫자 카드 대신 판단 문장 한 줄, 막대는 한 색(네이비), 오늘은 빗금(집계 중), 주말은 옅은 바탕, 원본 표는 접어 둔다.
+STATS_STYLE = """<style>
+.st-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 32px}
+.st-sum{margin-top:10px;font-size:16px;line-height:1.7;color:var(--n-700);max-width:44em}
+.st-sum b{color:var(--n-900);font-weight:600}
+.st-sum .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.st-sec{margin-top:40px;padding-top:28px;border-top:1px solid var(--n-200)}
+.st-sec header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 24px}
+.st-sec h2 + .sub,.st-sec header .sub{margin:0}
+.st-sec .sub{font-size:13.5px;color:var(--n-500)}
+.chart{position:relative;margin-top:22px;padding-top:22px}
+.plot{position:relative;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));align-items:end;height:180px;border-bottom:1px solid var(--n-300)}
+.plot .gl{position:absolute;left:0;right:0;border-top:1px dashed var(--n-200);pointer-events:none}
+.plot .gl i{position:absolute;right:0;top:-20px;font-style:normal;font-family:var(--mono);font-size:11.5px;color:var(--n-500)}
+.col{position:relative;height:100%;display:flex;align-items:flex-end;justify-content:center;padding:0 1px}
+.col.we{background:var(--n-50)}
+.col b{display:block;width:100%;max-width:28px;min-height:0;border-radius:4px 4px 0 0;background:var(--navy-700)}
+.col b.z{height:2px!important;border-radius:1px;background:var(--n-250)}
+.col.today b{background:repeating-linear-gradient(135deg,var(--navy-700) 0 3px,#6E86AB 3px 6px)}
+.col.before b{display:none}
+.col .lbl{position:absolute;left:50%;transform:translateX(-50%);margin-bottom:4px;font-family:var(--mono);font-size:11.5px;color:var(--n-700);white-space:nowrap}
+.col:hover b:not(.z){background:var(--brand-hover)}
+.col[data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);z-index:2;
+  padding:6px 9px;border-radius:6px;background:var(--n-900);color:#fff;font-size:12.5px;line-height:1.4;white-space:nowrap;box-shadow:0 4px 12px rgb(19 23 28 / .18)}
+.axis{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));margin-top:6px;font-family:var(--mono);font-size:11.5px;color:var(--n-500)}
+.axis span{white-space:nowrap;overflow:visible}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:14px;font-size:12.5px;color:var(--n-600)}
+.legend i{display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:3px;vertical-align:-1px}
+.legend .k-today{background:repeating-linear-gradient(135deg,var(--navy-700) 0 3px,#6E86AB 3px 6px)}
+.legend .k-we{background:var(--n-50);box-shadow:inset 0 0 0 1px var(--n-200)}
+.st-grid{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:0 48px}
+.doors h3{margin-top:18px;font-size:12.5px;font-weight:600;color:var(--n-500)}
+.doors ul{list-style:none;margin:6px 0 0;padding:0}
+.doors li{display:grid;grid-template-columns:minmax(150px,13em) minmax(0,1fr) 4.5em;align-items:center;gap:14px;min-height:34px;font-size:14px}
+.doors li small{display:block;font-size:12px;color:var(--n-500);line-height:1.3}
+.doors .trk{height:8px;border-radius:4px;background:var(--n-100);overflow:hidden}
+.doors .trk b{display:block;height:100%;border-radius:4px;background:var(--navy-700)}
+.doors .v{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--n-900)}
+.doors li.zero .nm,.doors li.zero .v{color:var(--n-500)}
+.judge{margin-top:18px;padding:16px 18px;border:1px solid var(--n-200);border-radius:10px;background:var(--n-0)}
+.judge + .judge{margin-top:14px}
+.judge h3{font-size:14px;font-weight:600;color:var(--n-800)}
+.judge .verdict{display:inline-flex;align-items:center;gap:6px;height:24px;margin-top:10px;padding:0 9px;border-radius:12px;font-size:12.5px;font-weight:600}
+.judge .verdict i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.judge .verdict.ok{background:var(--ok-subtle);color:var(--ok)}
+.judge .verdict.wait{background:var(--warn-subtle);color:var(--warn)}
+.judge dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:12px 0 0;font-size:13.5px}
+.judge dt{color:var(--n-500)}
+.judge dd{margin:0;color:var(--n-900)}
+.judge dd.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.judge p{margin-top:10px;font-size:13px;line-height:1.6;color:var(--n-600)}
+.judge .go{display:inline-flex;align-items:center;gap:6px;margin-top:12px;font-size:13.5px;font-weight:600;white-space:nowrap}
+.judge .go svg{width:16px;height:16px;flex:none}
+.judge .stline{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.judge .stline .st span{font-family:var(--mono);font-weight:500}
+details.raw{margin-top:40px;padding-top:24px;border-top:1px solid var(--n-200)}
+details.raw summary{cursor:pointer;font-size:15px;font-weight:600;color:var(--n-800)}
+details.raw summary span{margin-left:8px;font-size:13px;font-weight:400;color:var(--n-500)}
+.tbl{margin-top:16px;overflow-x:auto;border:1px solid var(--n-200);border-radius:8px;background:var(--n-0)}
+.tbl table{width:100%;border-collapse:collapse;font-size:13.5px}
+.tbl caption{padding:10px 14px;text-align:left;font-size:12.5px;color:var(--n-500);caption-side:top}
+.tbl th,.tbl td{padding:9px 12px;border-bottom:1px solid var(--n-200);text-align:right;white-space:nowrap}
+.tbl thead th{background:var(--n-50);font-size:12.5px;font-weight:500;color:var(--n-600)}
+.tbl th[scope=row],.tbl thead th:first-child,.tbl td.wd{text-align:left}
+.tbl th[scope=row] .d,.tbl td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.tbl th[scope=row]{font-weight:500;color:var(--n-700)}
+.tbl td.n0{color:var(--n-400)}
+.tbl tr.we th,.tbl tr.we td{background:var(--n-25)}
+.tbl tr.today .now{margin-left:6px;font-size:12px;font-weight:600;color:var(--brand)}
+.tbl tfoot th,.tbl tfoot td{font-weight:600;background:var(--n-50);border-bottom:0}
+.notes{margin-top:28px;font-size:13px;line-height:1.7;color:var(--n-500);max-width:60em}
+.notes li{margin-top:2px}
+@media (max-width:1000px){.st-grid{grid-template-columns:1fr}.st-grid > section + section{margin-top:36px}}
+@media (max-width:640px){.doors li{grid-template-columns:minmax(0,1fr) 4em} .doors .trk{grid-column:1 / -1;order:3}}
+</style>"""
+
+
+def _num(n) -> str:
+    return f"{n:,}" if isinstance(n, int) else (f"{n:.1f}" if isinstance(n, float) else "-")
+
+
+def stats_page(m: dict, font: str = "", board: dict | None = None, login_url: str = "") -> bytes:
+    rows, days = m["rows"], m["days"]
+    seg = "".join(f'<a href="/stats{"" if d == 30 else f"?days={d}"}"{" aria-current=page" if d == days else ""}>최근 {d}일</a>' for d in (7, 30, 90))
+    # 판단 문장
+    if not m["first"]:
+        summary = "아직 세어진 기록이 없습니다."
+    else:
+        last7, prev7 = m["avg_last7"], m["avg_prev7"]
+        parts = []
+        if last7 is not None:
+            parts.append(f'지난 7일 하루 평균 <b>PC <span class="num">{_num(last7)}</span>대</b>'
+                         + (f', 그 전 7일은 <span class="num">{_num(prev7)}</span>대입니다.' if prev7 is not None else "입니다. 그 전 7일은 기록이 없습니다."))
+        else:
+            parts.append("지난 날의 기록이 아직 없습니다.")
+        parts.append(f'오늘은 <span class="num">{esc(m["clock"])}</span> 기준 <b>PC <span class="num">{m["today_visitors"]}</span>대</b>이고 아직 세는 중입니다.')
+        summary = " ".join(parts)
+    head = (f'<div class="st-head"><div><h1>접속 통계</h1><p class="st-sum">{summary}</p></div>'
+            f'<nav class="seg" aria-label="기간">{seg}</nav></div>')
+    # 날마다 들어온 PC
+    peak = max(m["peak"], 1)
+    first_mark = {i for i, r in enumerate(rows) if i == 0 or r["wd"] == "월" or r["today"]}
+    cols, axis = [], []
+    label_at = {i for i, r in enumerate(rows) if r["today"]}          # 가장 많은 날 값은 눈금 줄이 말한다
+    for i, r in enumerate(rows):
+        cls = "col" + (" we" if r["weekend"] else "") + (" today" if r["today"] else "") + (" before" if r["before"] else "")
+        if r["before"]:
+            tip = f'{r["date"][5:]}({r["wd"]}) 기록 전'
+            bar = "<b></b>"
+        else:
+            tip = f'{r["date"][5:]}({r["wd"]}) PC {r["visitors"]}대, 메인 열람 {r["page"]:,}회' + (" (집계 중)" if r["today"] else "")
+            h = round(r["visitors"] / peak * 100, 1)
+            bar = f'<b style="height:{h}%"></b>' if r["visitors"] else '<b class="z"></b>'
+        lbl = (f'<span class="lbl" style="bottom:{round(r["visitors"] / peak * 100, 1)}%">{r["visitors"]}</span>'
+               if i in label_at and not r["before"] else "")
+        cols.append(f'<div class="{cls}" data-tip="{esc(tip)}">{lbl}{bar}</div>')
+        near_end = len(rows) - 1 - i < (3 if days <= 30 else 8) and not r["today"]       # 오늘 날짜 글자와 겹치지 않게
+        marked = (i in first_mark) if days <= 30 else (i == 0 or r["today"] or r["date"].endswith("-01"))
+        axis.append(f'<span>{r["date"][5:].replace("-", "/") if marked and not near_end else ""}</span>')
+    before_note = (f' 기록은 <span class="num">{esc(m["first"])}</span> 부터 있습니다.' if m["first"] and rows[0]["before"] else "")
+    aria = f'최근 {days}일 날마다 들어온 서로 다른 PC 수. 가장 많은 날 {m["peak"]}대. 자세한 숫자는 아래 날짜별 표에 있습니다.'
+    chart = (f'<section class="st-sec" aria-labelledby="pc-title"><header><h2 id="pc-title">날마다 들어온 PC</h2>'
+             f'<p class="sub">하루 안에서만 같은 PC 를 가려 셉니다. 기간 평균 {_num(m["avg_period"])}대.{before_note}</p></header>'
+             f'<div class="chart" role="img" aria-label="{esc(aria)}" style="--n:{days}">'
+             f'<div class="plot" style="--n:{days}"><span class="gl" style="bottom:100%"><i>{m["peak"]}대</i></span>{"".join(cols)}</div>'
+             f'<div class="axis" aria-hidden="true">{"".join(axis)}</div></div>'
+             f'<p class="legend" aria-hidden="true"><span><i class="k-today"></i>오늘(집계 중)</span><span><i class="k-we"></i>주말</span></p></section>')
+    # 어느 문으로 갔나
+    dmax = max(m["door_max"], 1)
+    groups = ""
+    for name, doors in m["groups"]:
+        items = "".join(
+            f'<li class="{"zero" if d["n"] == 0 else ""}"><span class="nm">{esc(d["label"])}<small>{esc(d["unit"])}</small></span>'
+            f'<span class="trk" aria-hidden="true"><b style="width:{round(d["n"] / dmax * 100, 1)}%"></b></span><span class="v">{d["n"]:,}</span></li>'
+            for d in doors)
+        groups += f'<h3>{esc(name)}</h3><ul>{items}</ul>'
+    doors = (f'<section class="doors" aria-labelledby="door-title"><header><h2 id="door-title">어느 문으로 갔나</h2>'
+             f'<p class="sub">최근 {days}일 합계, 묶음 안에서 많은 순</p></header>{groups}</section>')
+    # 판단 칸: 예전 주소, 게시판
+    lg = m["legacy"]
+    if not m["first"]:
+        verdict = '<span class="verdict wait"><i></i>기록을 모으는 중</span>'
+    elif lg["clear"]:
+        verdict = '<span class="verdict ok"><i></i>정리해도 됩니다</span>'
+    else:
+        verdict = f'<span class="verdict wait"><i></i>아직 들어옵니다</span>'
+    legacy = (f'<div class="judge"><h3>예전 주소(logbook.hd.com) 정리</h3>{verdict}'
+              f'<dl><dt>최근 7일</dt><dd class="num">{lg["week"]:,}회</dd>'
+              f'<dt>마지막으로 온 날</dt><dd class="num">{esc(lg["last"]) or "없음"}</dd>'
+              f'<dt>이어서 0 인 날</dt><dd class="num">{lg["quiet"]}일</dd></dl>'
+              f'<p>{lg["need"]}일 이어서 0 이면 정리해도 된다고 봅니다. 정리는 portal.json 의 legacy_hosts 와 DNS 를 함께 봅니다.</p></div>')
+    if board is not None:
+        c = board["counts"]
+        stline = "".join(f'<span class="st {STATUS_CLASS.get(s, "s4")}"><i aria-hidden="true"></i>{esc(s)} <span>{c.get(s, 0)}</span></span>'
+                         for s in board["statuses"])
+        oldest = f'{board["oldest"]}일째' if board["oldest"] is not None else "없음"
+        board_box = (f'<div class="judge"><h3>사용자 게시판 처리</h3>'
+                     f'<dl><dt>답변 기다림</dt><dd class="num">{board["waiting"]}건</dd><dt>가장 오래 기다린 글</dt><dd class="num">{oldest}</dd>'
+                     f'<dt>전체 요청</dt><dd class="num">{c.get("all", 0)}건</dd></dl><div class="stline">{stline}</div>'
+                     f'<a class="go" href="/board?wait=1">답변 기다리는 글 보기{ICON_ARROW}</a></div>')
+    else:
+        board_box = (f'<div class="judge"><h3>사용자 게시판 처리</h3><p>관리자에게만 보입니다.'
+                     f'{f" <a href={chr(34)}{esc(login_url)}{chr(34)}>Windows 계정으로 확인하기</a>" if login_url else ""}</p></div>')
+    side = (f'<section aria-labelledby="judge-title"><header><h2 id="judge-title">판단할 것</h2></header>{legacy}{board_box}</section>')
+    grid = f'<div class="st-sec st-grid">{doors}{side}</div>'
+    # 날짜별 원본 표(접어 둠)
+    columns = [("visitors", "서로 다른 PC"), ("page", "메인 페이지 열람")] + [("go:" + k, label) for k, label in m["columns"]] + [("legacy", "예전 주소")]
+
+    def cell(r, key):
+        return r["go"].get(key[3:], 0) if key.startswith("go:") else r[key]
+
+    shown = [r for r in reversed(rows) if not r["before"]]
+    body = ""
+    for r in shown:
+        tds = "".join(f'<td class="n{" n0" if cell(r, k) == 0 else ""}">{cell(r, k):,}</td>' for k, _ in columns)
+        now = '<span class="now">집계 중</span>' if r["today"] else ""
+        body += (f'<tr class="{"we" if r["weekend"] else ""}{" today" if r["today"] else ""}"><th scope="row"><span class="d">{r["date"]}</span>{now}</th>'
+                 f'<td class="wd">{r["wd"]}</td>{tds}</tr>')
+    if not shown:
+        body = f'<tr><td colspan="{len(columns) + 2}" style="text-align:center;color:var(--n-500)">아직 기록이 없습니다.</td></tr>'
+    foot = "".join((f'<td class="n">평균 {_num(m["avg_period"])}</td>' if k == "visitors" else f'<td class="n">{sum(cell(r, k) for r in shown):,}</td>')
+                   for k, _ in columns)
+    heads = "".join(f'<th scope="col">{esc(label)}</th>' for _, label in columns)
+    table = (f'<details class="raw"><summary>날짜별 숫자<span>{len(shown)}일, 최근 날이 위</span></summary>'
+             f'<div class="tbl" tabindex="0" role="region" aria-label="날짜별 숫자 표"><table><caption>최근 {days}일. 서로 다른 PC 는 날마다 따로 세므로 합계 대신 평균입니다.</caption>'
+             f'<thead><tr><th scope="col">날짜</th><th scope="col">요일</th>{heads}</tr></thead><tbody>{body}</tbody>'
+             f'<tfoot><tr><th scope="row">합계</th><td></td>{foot}</tr></tfoot></table></div></details>')
+    notes = ('<ul class="notes"><li>hitess.hd.com 을 거쳐 간 숫자입니다. 누가 들어왔는지는 남기지 않고, IP 는 저장하지 않습니다.</li>'
+             '<li>메인 페이지 열람은 새로 고칠 때마다 셉니다. 사람 수는 서로 다른 PC 로 봅니다.</li>'
+             '<li>LogBook 안의 활동과 WorkBench 안의 사용은 각 프로그램에서 봅니다.</li></ul>')
+    return shell("접속 통계", head + chart + grid + table + notes, font, "/stats", script=STATS_STYLE)

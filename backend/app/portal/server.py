@@ -114,6 +114,7 @@ class Config:
         self.materials: list[dict] = []          # 프로그램 안내의 관련 자료(/docs/<file>)
         self.downloads: list[dict] = []          # Download(회원만): workbench, beam, serverip
         self.members: dict = {}                  # 회원 가입 신청을 보낼 WorkBench 주소(register_url)
+        self.board_cfg: dict = parse_board(None)  # 게시판: 업데이트 안내를 연결할 수 있는 사번(계획 78)
 
     def get(self) -> "Config":
         try:
@@ -151,6 +152,7 @@ class Config:
                     members = data.get("members") if isinstance(data.get("members"), dict) else {}
                     url = str(members.get("register_url") or "").strip()
                     self.members = {"register_url": url if re.fullmatch(r"https?://[^\s\"'<>]+", url) else ""}
+                    self.board_cfg = parse_board(data.get("board"))
                 except (OSError, ValueError, TypeError, AttributeError) as exc:
                     print(f"WARNING: {self.path.name} 을 읽지 못했습니다({type(exc).__name__}: {exc}). 직전 설정을 씁니다", flush=True)
                 self._mtime = mtime
@@ -164,6 +166,15 @@ def host_name(header: str | None) -> str:
     """Host 머리에서 포트를 뗀 소문자 이름(믿을 수 없는 값 — 목록과 견줄 때만 쓴다)."""
     host = (header or "").strip().lower()
     return host.rsplit(":", 1)[0] if ":" in host and not host.startswith("[") else host
+
+
+def parse_board(raw) -> dict:
+    """portal.json board → {"note_linkers": (사번, …)}. 사번은 대문자로 맞춘다(Windows 계정은 소문자로 올 수 있다)."""
+    board = raw if isinstance(raw, dict) else {}
+    linkers = board.get("note_linkers")
+    ids = tuple(str(x).strip().upper() for x in linkers if re.fullmatch(r"[A-Za-z0-9]{1,20}", str(x or "").strip())) \
+        if isinstance(linkers, list) else ()
+    return {"note_linkers": ids}
 
 
 STATUS_KINDS = ("ready", "health", "maintenance")
@@ -273,7 +284,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/wbdownload":                  # 먼저 알린 짧은 주소 → 회원 확인을 거친다
             return self._redirect("/download/workbench")
         if path == "/stats":
-            body = render_stats(self.stats, font=self.page.font) if self.stats is not None else b"stats off"
+            body = self._stats_body(query)
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-store")
         if path == "/healthz":
             return self._send(HTTPStatus.OK, b"ok", "text/plain; charset=utf-8", send_body, "no-store")
@@ -444,12 +455,62 @@ class Handler(BaseHTTPRequestHandler):
                 return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "자기가 쓴 요청만 고칠 수 있습니다.", user, font), send_body)
             return self._page(HTTPStatus.OK, views.board_edit(post, user, font), send_body)
         done = (params.get("done") or [""])[0]
-        note = {"saved": "답변을 등록했습니다.", "saved_status": f"답변을 등록하고 처리 상태를 {views.with_ro(post['status'])} 바꿨습니다.",
+        note = {"linked": "업데이트 안내를 연결했습니다." + (" 요청한 분께 메일로 알렸습니다." if self.mailer is not None and self.mailer.enabled and post["author_id"] != by else ""),
+                "linked_same": "이미 연결된 안내입니다.", "unlinked": "업데이트 안내 연결을 풀었습니다.",
+                "status_same": f"지금 상태가 이미 '{post['status']}'입니다. 다른 상태를 골라 주세요.",
+                "saved": "답변을 등록했습니다.", "saved_status": f"답변을 등록하고 처리 상태를 {views.with_ro(post['status'])} 바꿨습니다.",
                 "status": f"처리 상태를 {views.with_ro(post['status'])} 바꿨습니다.", "removed": "답변을 지웠습니다.", "edited": "고친 내용을 저장했습니다.",
                 "new": "요청을 등록했습니다. Hi-TESS가 답변하면 이 화면에 적히고 메일로도 알려 드립니다."}.get(done, "")
+        linker = self._can_link(user)
         return self._page(HTTPStatus.OK, views.board_post(post, user, font, note, self.board.replies(post["id"]),
                                                           files=self.board.files(post["id"]), mail=self._mail_state(user),
-                                                          votes=self.board.votes(post["id"], by)), send_body)
+                                                          votes=self.board.votes(post["id"], by), notes=self.board.note_links(post["id"]),
+                                                          linker=linker, choices=self._note_choices() if linker else None), send_body)
+
+    # ── 접속 통계(/stats) ──────────────────────────────────────────
+    def _stats_body(self, query: str) -> bytes:
+        from urllib.parse import parse_qs
+
+        if self.stats is None:
+            return views.message("접속 통계", "이 서버에서는 접속 통계를 세지 않습니다.", font=self.page.font)
+        raw = (parse_qs(query).get("days") or [""])[0]
+        days = int(raw) if raw.isdigit() and int(raw) in STATS_PERIODS else 30
+        user = self._peek_user()
+        board = board_model(self.board) if user and user.get("is_admin") else None
+        cfg = self.config.get()
+        login = ""
+        if user is None and cfg.lab["login"]:
+            login = target_url(cfg.lab["login"], request_host(self.headers.get("Host"), cfg.hosts), "", "next=/stats")
+        return render_stats(self.stats, days, self.page.font, board=board, login_url=login)
+
+    def _peek_user(self) -> dict | None:
+        """쿠키가 있으면 누구인지만 본다(없거나 무효면 None, 확인하러 보내지 않는다). /stats 처럼 누구나 여는 화면용."""
+        token = read_cookie(self.headers.get("Cookie"), LAB_COOKIE)
+        url = self.config.get().lab["whoami_url"]
+        if not token or not url:
+            return None
+        state, user = fetch_identity(url, token)
+        return user if state == "ok" and user and str(user.get("state") or "member") == "member" else None
+
+    # ── 업데이트 안내 연결(계획 78) ──────────────────────────────────
+    def _can_link(self, user: dict) -> bool:
+        """portal.json board.note_linkers 에 적힌 사번만(2026-12-04 사용자 결정: 관리자 전체가 아니라 지정한 사람)."""
+        return str(user.get("employee_id") or "").upper() in self.config.get().board_cfg["note_linkers"]
+
+    def _note_choices(self) -> dict[str, list[dict]]:
+        """고를 수 있는 안내 {출처: [{id, date, title}]}. WorkBench 는 9091 에서 읽어 둔 목록(꺼져 있으면 빈 목록)."""
+        wb = self.page.updates.get(self.config.get().updates_url).get("choices") or []
+        return {"wb": list(wb), "lb": load_lb_notes()}
+
+    def _notify_note(self, post: dict, note: dict) -> None:
+        if self.mailer is None or not self.mailer.enabled:
+            return
+        try:
+            host = f"http://{self.config.hosts[0]}"
+            subject, body, att = mailer_mod.note_link_mail(post, note, host + note["path"], self._board_link(post["id"]))
+            self.mailer.notify(subject, body, att, to_employee=str(post["author_id"]))
+        except Exception as exc:      # noqa: BLE001
+            self.mailer.log("WARNING", f"안내 연결 알림 준비 실패({type(exc).__name__})")
 
     def _mail_state(self, user: dict):
         """관리자에게만 메일 알림 상태를 보인다(끊겨도 아무도 모르는 일을 막으려고, 2026-12-03)."""
@@ -520,10 +581,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "자기가 쓴 답변만 지울 수 있습니다.", user, font), True)
             self.board.delete_reply(post["id"], row["id"], by=by)
             return self._redirect(f"/board/{post['id']}?done=removed")
+        if path.endswith("/notes") or path.endswith("/notes/remove"):     # 업데이트 안내 연결과 풀기(계획 78)
+            if not self._can_link(user):
+                return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "업데이트 안내 연결은 지정된 관리자만 할 수 있습니다.", user, font), True)
+            source, _, note_id = str(form.get("note") or "").partition(":")
+            if path.endswith("/remove"):
+                self.board.unlink_note(post["id"], source, note_id)
+                return self._redirect(f"/board/{post['id']}?done=unlinked#notes")
+            pick = next((c for c in self._note_choices().get(source, []) if c["id"] == note_id), None)
+            if pick is None:
+                back = f'<p><a class="btn sub" href="/board/{post["id"]}">요청으로 돌아가기</a></p>'
+                return self._page(HTTPStatus.BAD_REQUEST, views.message("사용자 게시판", "고른 업데이트 안내를 목록에서 찾지 못했습니다. "
+                                                                         "목록이 바뀌었을 수 있으니 다시 골라 주세요.", user, font, action=back), True)
+            state = self.board.link_note(post["id"], source=source, note_id=note_id, title=pick["title"], date=pick["date"], by=by)
+            if state is None:
+                return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "그 사이 지워진 요청입니다.", user, font), True)
+            if state == "new" and post["author_id"] != by:
+                self._notify_note(post, {**pick, "source": source, "app": board_mod.NOTE_SOURCES[source],
+                                         "path": board_mod.note_path(source, note_id)})
+            return self._redirect(f"/board/{post['id']}?done={'linked_same' if state == 'same' else 'linked'}#notes")
         if path.endswith("/reply") or path.endswith("/answer"):
             if not (is_admin or post["author_id"] == by):
                 return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "답변은 Hi-TESS와 이 요청을 쓴 사람만 남길 수 있습니다.", user, font), True)
             content = form.get("content", form.get("answer", ""))
+            if is_admin and form.get("only_status") == "1" and form.get("status", "") == post["status"]:   # 옆 칸 '상태 바꾸기'에서 그대로 누름
+                return self._redirect(f"/board/{post['id']}?done=status_same")
             try:
                 images = form.get("_images") or []
                 saved = self.board.reply(post["id"], author_id=by, author_name=str(user.get("name") or ""), is_dev=is_admin,
@@ -707,7 +789,7 @@ class Handler(BaseHTTPRequestHandler):
         form["_images"] = images
         if path == "/join":
             return self._join("", True, form)
-        if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply|delete|edit|vote|reply/\d+/(delete|edit))", path):
+        if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply|delete|edit|vote|notes|notes/remove|reply/\d+/(delete|edit))", path):
             return self._board_post(path, form)
         return self._not_found(True)
 
@@ -984,6 +1066,7 @@ def render_contact(contact: dict) -> str:
 
 
 UPDATES_SHOWN = 5
+NOTE_CHOICES = 60                                   # 게시판 '안내 연결'에서 고를 수 있는 최근 안내 수(출처마다)
 UPDATE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}")
 
 
@@ -992,6 +1075,7 @@ def parse_updates(data) -> dict:
     남의 서버가 준 값이라 모양을 확인하고 길이를 자른다(화면에 넣을 때 한 번 더 이스케이프한다)."""
     entries = data.get("entries") if isinstance(data, dict) else None
     items: list[dict] = []
+    choices: list[dict] = []
     total = 0
     for entry in entries if isinstance(entries, list) else []:
         if not isinstance(entry, dict):
@@ -1000,11 +1084,48 @@ def parse_updates(data) -> dict:
         if not UPDATE_ID_RE.fullmatch(ident) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) or not title:
             continue
         total += 1
+        if len(choices) < NOTE_CHOICES:
+            choices.append({"id": ident, "date": date, "title": title[:200]})
         if len(items) < UPDATES_SHOWN:
             items.append({"id": ident, "date": date, "title": title[:120],
                           "app": str(entry.get("app") or "").strip()[:60],
                           "summary": str(entry.get("summary") or "").strip()[:240]})
-    return {"total": total, "items": items}
+    choices.sort(key=lambda c: c["date"], reverse=True)
+    return {"total": total, "items": items, "choices": choices}
+
+
+# LogBook 업데이트 안내(계획 70)는 같은 저장소의 파일이라 직접 읽는다. routers/update_notes 를 가져오면 FastAPI 와
+# SQLAlchemy 까지 따라와 안내 프로그램 시작이 느려지고 WMI 멈춤의 영향을 받는다(전역 CLAUDE.md) — 규칙만 같게 둔다
+LB_NOTES_FILE = REPO_ROOT / "backend" / "app" / "update_notes" / "notes.json"
+LB_NOTE_ID_RE = re.compile(r"[0-9a-z][0-9a-z-]{0,63}")
+_lb_cache: dict = {"key": None, "items": []}
+
+
+def load_lb_notes(path: Path | None = None) -> list[dict]:
+    """LogBook 안내 → [{id, date, title}] 최근 순. 파일이 바뀌었을 때만 다시 읽는다."""
+    path = path or LB_NOTES_FILE
+    try:
+        stat = path.stat()
+    except OSError:
+        return []
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    if _lb_cache["key"] == key:
+        return _lb_cache["items"]
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8")).get("items") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    out, seen = [], set()
+    for it in raw if isinstance(raw, list) else []:
+        if not isinstance(it, dict):
+            continue
+        nid, date, title = str(it.get("id") or ""), str(it.get("date") or ""), str(it.get("title") or "").strip()
+        if LB_NOTE_ID_RE.fullmatch(nid) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) and title and nid not in seen:
+            seen.add(nid)
+            out.append({"id": nid, "date": date, "title": title[:200]})
+    out.sort(key=lambda c: c["date"], reverse=True)
+    _lb_cache.update(key=key, items=out[:NOTE_CHOICES])
+    return _lb_cache["items"]
 
 
 def render_updates(found: dict) -> str:
@@ -1049,7 +1170,7 @@ class Page:
         self.font = font_css(assets)
         self._template = text.replace("{{FONT_CSS}}", self.font).replace("{{ASSET_V}}", asset_version(static_dir))
         self.versions = VersionCache()
-        self.updates = Fetched(parse_updates, {"total": 0, "items": []})
+        self.updates = Fetched(parse_updates, {"total": 0, "items": [], "choices": []})
         self.news = Fetched(parse_news, {})
         self.status = StatusCache()
 
@@ -1102,9 +1223,19 @@ def keep_fresh(page: "Page", config: Config, stop: threading.Event, every: float
 STATS_FILE = REPO_ROOT / "backend" / "logs" / "portal" / "stats.json"   # git 밖(.gitignore 의 backend/logs/)
 STATS_KEEP_DAYS = 400
 STATS_SAVE_SEC = 30.0
-# 세는 문. 이름은 portal.json redirects 의 이름과 같다(화면의 열 이름은 STATS_COLUMNS)
-STATS_COLUMNS = (("logbook", "LogBook"), ("download", "다운로드"), ("wbupdates", "업데이트 안내"),
-                 ("docs", "관련 자료"), ("board", "게시판"), ("lab", "연구실 전용"), ("council", "협의체"))
+# 세는 문(2026-12-04 /stats 재구성). 이름은 _count(go=…) 값 = portal.json redirects 이름 또는 화면 이름. (이름, 화면 이름, 세는 단위)
+# 여기에 없는 이름도 세어지며 화면에는 '그 밖'으로 모인다(예전에는 wbnews, lbmanual 이 보이지 않았다)
+STATS_DOORS = (
+    ("프로그램", (("logbook", "LogBook", "넘긴 횟수"), ("download", "다운로드", "받기를 시작한 횟수"),
+                 ("wbupdates", "WorkBench 업데이트 안내", "넘긴 횟수"), ("lbmanual", "LogBook 설명서", "넘긴 횟수"),
+                 ("wbnews", "WorkBench 소식지", "넘긴 횟수"))),
+    ("소통", (("board", "사용자 게시판", "목록을 연 횟수"),)),
+    ("연구실", (("lab", "연구실 전용", "화면을 연 횟수"), ("council", "협의체", "넘긴 횟수"))),
+    ("자료", (("docs", "관련 자료", "자료를 연 횟수"),)),
+)
+STATS_COLUMNS = tuple((key, label) for _, doors in STATS_DOORS for key, label, _ in doors)   # 날짜별 표의 열
+STATS_PERIODS = (7, 30, 90)
+LEGACY_CLEAR_DAYS = 14             # 예전 주소(logbook.hd.com)가 이만큼 이어서 0 이면 정리해도 된다고 보인다
 
 
 # ── 연구실 전용(/lab) ─────────────────────────────────────────────
@@ -1334,55 +1465,89 @@ class Stats:
                 self._dirty = True
             print(f"WARNING: 접속 통계를 쓰지 못했습니다({type(exc).__name__}: {exc})", flush=True)
 
+    def snapshot(self) -> tuple[str, dict[str, dict]]:
+        """(오늘 날짜, 날짜별 숫자 사본)."""
+        with self._lock:
+            return self._today(), json.loads(json.dumps(self.days))
+
     def recent(self, n: int = 30) -> list[tuple[str, dict]]:
         with self._lock:
             return [(d, json.loads(json.dumps(self.days[d]))) for d in sorted(self.days, reverse=True)[:n]]
 
 
-def render_stats(stats: Stats, days: int = 30, font: str = "") -> bytes:
-    """/stats — 최근 30일 표 한 장. 숫자뿐이라 주소를 아는 사람은 누구나 본다(2026-11-30 사용자 결정)."""
-    rows = stats.recent(days)
-    cols = [("page", "메인 페이지 열람"), ("visitors", "서로 다른 PC")] + [("go:" + k, v) for k, v in STATS_COLUMNS] + [("legacy", "예전 주소")]
+def stats_model(stats: Stats, days: int = 30, clock: str | None = None) -> dict:
+    """/stats 화면의 숫자(2026-12-04 재구성). 빈 날은 0 으로 채우고, 첫 기록 전의 날은 '기록 전'으로 둔다.
+    서로 다른 PC 는 하루 안에서만 가린 수라 여러 날을 더하지 않고 평균만 낸다(같은 PC 가 이틀 오면 2 가 된다)."""
+    import datetime as dt
 
-    def cell(row: dict, key: str) -> int:
-        if key.startswith("go:"):
-            return int((row.get("go") or {}).get(key[3:], 0))
-        return int(row.get(key, 0))
+    today_s, data = stats.snapshot()
+    today = dt.date.fromisoformat(today_s)
+    first = min(data) if data else ""
 
-    head = "".join(f"<th scope=\"col\">{label}</th>" for _, label in cols)
-    body = "".join("<tr><th scope=\"row\">" + day + "</th>" + "".join(f"<td>{cell(row, k):,}</td>" for k, _ in cols) + "</tr>"
-                   for day, row in rows)
-    total = "".join(f"<td>{sum(cell(r, k) for _, r in rows):,}</td>" for k, _ in cols)
-    if not rows:
-        body = f"<tr><td colspan=\"{len(cols) + 1}\" class=\"none\">아직 기록이 없습니다.</td></tr>"
-    html_text = f"""<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hi-TESS 접속 통계</title><link rel="icon" href="/favicon.png" type="image/png"><meta name="robots" content="noindex">
-<style>
-{font}
-body{{margin:0;font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;color:#13171C;background:#FAFCFF;word-break:keep-all}}
-main{{max-width:1080px;margin:0 auto;padding:48px 32px 64px}}
-a{{color:#002554}}
-h1{{margin:0;font-size:28px;font-weight:600;letter-spacing:-.02em}}
-p{{margin:10px 0 0;font-size:14.5px;line-height:1.7;color:#4E5359}}
-.wrap{{margin-top:28px;overflow-x:auto;border:1px solid #E0E5EC;border-radius:8px;background:#fff}}
-table{{width:100%;border-collapse:collapse;font-size:14px}}
-th,td{{padding:11px 14px;border-bottom:1px solid #E0E5EC;text-align:right;white-space:nowrap}}
-thead th{{background:#F5F8FD;font-size:12.5px;font-weight:500;color:#4E5359}}
-th[scope=row],thead th:first-child{{text-align:left}}
-th[scope=row],td{{font-family:"JetBrains Mono",Consolas,monospace;font-variant-numeric:tabular-nums slashed-zero}}
-th[scope=row]{{font-weight:500;color:#383C42}}
-tfoot td,tfoot th{{font-weight:600;background:#F5F8FD;border-bottom:0}}
-.none{{text-align:center;color:#686D74;font-family:inherit}}
-</style></head><body><main>
-<h1>Hi-TESS 접속 통계</h1>
-<p>hitess.hd.com 을 거쳐 간 횟수입니다(최근 {days}일). 누가 들어왔는지는 기록하지 않고, 서로 다른 PC 는 그날 하루 안에서만 가려 셉니다.
-'예전 주소'는 logbook.hd.com 으로 들어와 LogBook 으로 넘긴 횟수로, 0 에 가까워지면 예전 이름을 정리할 수 있습니다.
-LogBook 안의 활동과 WorkBench 다운로드 횟수는 각 프로그램의 통계에서 봅니다.</p>
-<div class="wrap"><table><thead><tr><th scope="col">날짜</th>{head}</tr></thead><tbody>{body}</tbody>
-<tfoot><tr><th scope="row">합계</th>{total}</tr></tfoot></table></div>
-<p><a href="/">Hi-TESS 첫 화면으로</a></p>
-</main></body></html>"""
-    return html_text.encode("utf-8")
+    def day(d: "dt.date") -> dict:
+        key = d.isoformat()
+        row = data.get(key) or {}
+        go = {str(k): int(v) for k, v in (row.get("go") or {}).items() if isinstance(v, (int, float))}
+        return {"date": key, "wd": "월화수목금토일"[d.weekday()], "weekend": d.weekday() >= 5, "today": key == today_s,
+                "before": not first or key < first, "visitors": int(row.get("visitors", 0)), "page": int(row.get("page", 0)),
+                "legacy": int(row.get("legacy", 0)), "go": go}
+
+    rows = [day(today - dt.timedelta(days=i)) for i in range(days - 1, -1, -1)]
+    last14 = [day(today - dt.timedelta(days=i)) for i in range(14, 0, -1)]          # 오늘을 뺀 지난 14일
+
+    def avg(rs: list[dict]):
+        rs = [r for r in rs if not r["before"]]
+        return round(sum(r["visitors"] for r in rs) / len(rs), 1) if rs else None
+
+    counted = [r for r in rows if not r["before"]]
+    known = {key for _, doors in STATS_DOORS for key, _, _ in doors}
+    totals: dict[str, int] = {}
+    for r in counted:
+        for k, v in r["go"].items():
+            totals[k] = totals.get(k, 0) + v
+    groups = [(name, sorted(({"key": k, "label": label, "unit": unit, "n": totals.get(k, 0)} for k, label, unit in doors),
+                             key=lambda x: -x["n"])) for name, doors in STATS_DOORS]
+    other = sum(v for k, v in totals.items() if k not in known)
+    if other:
+        groups.append(("그 밖", [{"key": "other", "label": "그 밖의 짧은 주소", "unit": "넘긴 횟수", "n": other}]))
+    legacy_days = sorted(d for d, r in data.items() if int((r or {}).get("legacy", 0)) > 0)
+    last_legacy = legacy_days[-1] if legacy_days else ""
+    since = last_legacy or first
+    quiet = (today - dt.date.fromisoformat(since)).days if since else 0
+    if last_legacy == today_s:
+        quiet = 0
+    return {
+        "days": days, "today": today_s, "clock": clock or time.strftime("%H:%M"), "first": first, "rows": rows,
+        "avg_last7": avg(last14[7:]), "avg_prev7": avg(last14[:7]), "avg_period": avg([r for r in rows if not r["today"]]),
+        "today_visitors": rows[-1]["visitors"], "peak": max((r["visitors"] for r in rows), default=0),
+        "groups": groups, "door_max": max([d["n"] for _, ds in groups for d in ds] + [0]),
+        "legacy": {"week": sum(r["legacy"] for r in rows[-7:]), "last": last_legacy, "quiet": quiet,
+                   "clear": bool(first) and quiet >= LEGACY_CLEAR_DAYS, "need": LEGACY_CLEAR_DAYS},
+        "columns": STATS_COLUMNS,
+    }
+
+
+def board_model(board) -> dict:
+    """/stats 의 게시판 처리 현황(관리자에게만). 제목과 작성자는 싣지 않는다."""
+    import datetime as dt
+
+    counts = board.counts()
+    waiting = board.list(waiting=True, limit=500)
+    oldest = None
+    for r in waiting:
+        since = max(str(r.get("created_at") or ""), str(r.get("last_reply_at") or ""))[:10]
+        try:
+            age = (dt.date.today() - dt.date.fromisoformat(since)).days
+        except ValueError:
+            continue
+        oldest = age if oldest is None else max(oldest, age)
+    return {"counts": counts, "waiting": counts.get("waiting", 0), "oldest": oldest, "statuses": board_mod.STATUSES}
+
+
+def render_stats(stats: Stats, days: int = 30, font: str = "", board: dict | None = None, login_url: str = "",
+                 clock: str | None = None) -> bytes:
+    """/stats — 숫자뿐이라 주소를 아는 사람은 누구나 본다(2026-11-30 사용자 결정). 게시판 현황(board)은 관리자에게만 넘긴다."""
+    return views.stats_page(stats_model(stats, days, clock), font, board=board, login_url=login_url)
 
 
 class PortalServer(ThreadingHTTPServer):

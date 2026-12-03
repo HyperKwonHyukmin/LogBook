@@ -28,6 +28,23 @@ test('탭은 주소 링크이고 현재 화면 탭이 선택되며, 바깥 Outle
   expect(screen.getByText('지도:ok')).toBeInTheDocument();
 });
 
+test('href 탭은 새 탭으로 여는 바깥 링크다', () => {
+  const items = [{ to: '/admin/users', label: '사용자' }, { href: 'http://hitess.hd.com/stats', label: '접속 통계' }];
+  render(
+    <MemoryRouter initialEntries={['/admin/users']}>
+      <Routes>
+        <Route element={<SectionTabs label="관리" items={items} />}>
+          <Route path="admin/users" element={<p>사용자 화면</p>} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  );
+  const link = screen.getByRole('link', { name: /접속 통계/ });
+  expect(link).toHaveAttribute('href', 'http://hitess.hd.com/stats');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).not.toHaveAttribute('aria-current');
+});
+
 function OuterOutlet() {
   return <Outlet context={{ storage: 'ok' }} />;
 }

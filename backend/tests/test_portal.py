@@ -180,8 +180,9 @@ def test_parse_updates_keeps_only_well_formed_entries():
     assert found["total"] == 7 and [item["id"] for item in found["items"]] == [e["id"] for e in good[:5]]
     long = portal.parse_updates({"entries": [{"id": "a", "date": "2026-01-01", "title": "가" * 500, "summary": "나" * 900}]})
     assert len(long["items"][0]["title"]) == 120 and len(long["items"][0]["summary"]) == 240
+    assert [c["id"] for c in found["choices"]] == [e["id"] for e in reversed(good)]   # 게시판 '안내 연결'용 목록은 최근 순 전부(78)
     for junk in (None, [], "x", {"entries": "x"}, {"entries": None}):
-        assert portal.parse_updates(junk) == {"total": 0, "items": []}
+        assert portal.parse_updates(junk) == {"total": 0, "items": [], "choices": []}
 
 
 def test_render_updates_escapes_and_links():
@@ -303,6 +304,39 @@ def test_stats_through_server(tmp_path):
 
 def test_stats_page_empty():
     assert "아직 기록이 없습니다" in portal.render_stats(portal.Stats(Path("Z:/none/never.json"))).decode("utf-8")
+
+
+def test_stats_model_fills_days_and_judges(tmp_path):
+    """2026-12-04 재구성: 빈 날은 0, 첫 기록 전은 '기록 전', PC 는 더하지 않고 평균, 모르는 문은 '그 밖', 예전 주소 판단."""
+    days = {"2026-11-20": {"visitors": 4, "page": 9, "legacy": 2, "go": {"logbook": 3, "wbnews": 1, "새문": 2}},
+            "2026-11-25": {"visitors": 2, "page": 3, "legacy": 0, "go": {"board": 5}},
+            "2026-12-04": {"visitors": 1, "page": 1, "legacy": 0, "go": {}}}
+    path = tmp_path / "s.json"
+    path.write_text(json.dumps({"days": days}), encoding="utf-8")
+    m = portal.stats_model(portal.Stats(path, today=lambda: "2026-12-04"), 30, clock="09:00")
+    rows = {r["date"]: r for r in m["rows"]}
+    assert len(m["rows"]) == 30 and m["rows"][-1]["today"] and m["rows"][-1]["date"] == "2026-12-04"
+    assert rows["2026-11-19"]["before"] and not rows["2026-11-21"]["before"] and rows["2026-11-21"]["visitors"] == 0
+    assert m["avg_last7"] == 0.0 and m["avg_prev7"] == round(6 / 7, 1)         # 11-27~12-03 은 0, 11-20~11-26 은 4 + 2
+    doors = {d["key"]: d["n"] for _, ds in m["groups"] for d in ds}
+    assert doors["logbook"] == 3 and doors["wbnews"] == 1 and doors["board"] == 5 and doors["other"] == 2
+    assert m["legacy"]["last"] == "2026-11-20" and m["legacy"]["quiet"] == 14 and m["legacy"]["clear"]
+    html = portal.render_stats(portal.Stats(path, today=lambda: "2026-12-04"), 30, clock="09:00").decode("utf-8")
+    assert "정리해도 됩니다" in html and "관리자에게만 보입니다" in html and "가장 오래 기다린 글" not in html
+    assert "평균" in html and "집계 중" in html and "·" not in html.split("<style>")[0] + html.split("</style>")[-1]
+    with_board = portal.render_stats(portal.Stats(path, today=lambda: "2026-12-04"), 7, board={
+        "counts": {"접수": 1, "all": 3, "waiting": 2}, "waiting": 2, "oldest": 5, "statuses": ("접수", "완료")}).decode("utf-8")
+    assert "가장 오래 기다린 글" in with_board and "5일째" in with_board and 'href="/board?wait=1"' in with_board
+
+
+def test_stats_board_section_admin_only(member_server):
+    """게시판 처리 현황은 관리자 쿠키가 있을 때만. 없으면 확인하러 보내지 않고 숫자만 보인다."""
+    port, _, _ = member_server
+    status, _, page = _lab(port, "/stats?days=7", "admin")
+    assert status == 200 and "가장 오래 기다린 글" in page and "최근 7일" in page
+    assert "가장 오래 기다린 글" not in _lab(port, "/stats", "kim")[2]
+    status, headers, anon = _lab(port, "/stats?days=999")
+    assert status == 200 and "Location" not in headers and "Windows 계정으로 확인하기" in anon and 'aria-current=page>최근 30일' in anon
 
 
 def test_status_cache(monkeypatch):
@@ -516,6 +550,7 @@ def member_server(tmp_path, monkeypatch, mail_outbox):
     cfg.write_text(json.dumps({
         "lab": {"departments": ["구조시스템연구실"], "whoami_url": "http://lb.test/whoami", "login": {"port": 9095, "path": "portal/login"}},
         "members": {"register_url": "http://wb.test/api/register"},
+        "board": {"note_linkers": ["a1", "bad id!"]},
         "downloads": [
             {"id": "workbench", "title": "WorkBench", "version": "auto", "kind": "redirect", "url": {"port": 9091, "path": "download"}},
             {"id": "beam", "title": "BEAM", "kind": "file", "path": str(beam), "filename": "HiTESSBEAM.zip"},
@@ -957,3 +992,69 @@ def test_shipped_config_and_page():
     assert (portal.STATIC_DIR / three).is_file() and (portal.STATIC_DIR / three).with_name("three.core.min.js").is_file()
     assert "HiTESS" not in html                                            # 표기는 Hi-TESS(전역 규칙)
     assert "·" not in html and "—" not in html            # 가운뎃점과 em dash 금지(전역 규칙)
+
+
+def _note_setup(member_server, tmp_path, monkeypatch):
+    """업데이트 안내 연결 시험용: LogBook 안내 파일과 WorkBench 목록(9091 대신)을 채운다."""
+    from app.portal import server as srv_mod
+    notes = tmp_path / "notes.json"
+    notes.write_text(json.dumps({"items": [
+        {"id": "2026-12-04-search", "date": "2026-12-04", "title": "검색 <빨라짐>"},
+        {"id": "Bad Id", "date": "2026-12-04", "title": "형식 틀림"}]}), encoding="utf-8")
+    monkeypatch.setattr(srv_mod, "LB_NOTES_FILE", notes)
+    import gc
+    for obj in gc.get_objects():          # 띄운 서버의 Page 를 찾아 WorkBench 목록을 넣는다
+        if isinstance(obj, srv_mod.Page):
+            obj.updates.value = {"total": 1, "items": [], "choices": [{"id": "wb-101", "date": "2026-12-02", "title": "보고서 저장"}]}
+
+
+def test_board_note_link_only_linker_and_button(member_server, mail_outbox, tmp_path, monkeypatch):
+    """계획 78: 지정한 사번(portal.json board.note_linkers)만 안내를 연결하고, 누구나 [업데이트 안내에서 확인] 단추를 본다."""
+    port, store, _ = member_server
+    _note_setup(member_server, tmp_path, monkeypatch)
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "검색 느림", "content": "c"}, "kim")[0] == 302
+    _, _, page = _lab(port, "/board/1", "admin")
+    assert "업데이트 안내 연결" in page and 'value="lb:2026-12-04-search"' in page and 'value="wb:wb-101"' in page
+    assert "형식 틀림" not in page                                               # 형식이 틀린 안내는 고를 수 없다
+    assert page.index("LogBook 업데이트 안내") < page.index("WorkBench 업데이트 안내")   # LogBook 글이면 LogBook 안내가 위
+    assert 'id="note-links"' not in _lab(port, "/board/1", "lee")[2] and 'id="note-links"' in page
+    assert _post(port, "/board/1/notes", {"note": "lb:2026-12-04-search"}, "kim")[0] == 403   # 지정 안 된 사람(작성자도)
+    assert _post(port, "/board/1/notes", {"note": "lb:none"}, "admin")[0] == 400           # 목록에 없는 안내
+    mail_outbox.box.clear()
+    status, headers, _ = _post(port, "/board/1/notes", {"note": "lb:2026-12-04-search"}, "admin")
+    assert status == 302 and headers["Location"].endswith("done=linked#notes")
+    mail_outbox.drain()
+    assert len(mail_outbox.box) == 1
+    subj, body, to, _ = mail_outbox.box[0]
+    assert to == ["a2@hd.test"] and "업데이트 안내에 반영되었습니다" in subj
+    assert "http://hitess.hd.com/logbook/update-notes/2026-12-04-search" in body and "검색 &lt;빨라짐&gt;" in body
+    _, _, other = _lab(port, "/board/1", "lee")
+    assert 'href="/logbook/update-notes/2026-12-04-search"' in other and "업데이트 안내에서 확인" in other
+    assert "검색 &lt;빨라짐&gt;" in other and "<빨라짐>" not in other
+    assert "업데이트 안내 있음" in _lab(port, "/board", "lee")[2]
+    assert _post(port, "/board/1/notes", {"note": "lb:2026-12-04-search"}, "admin")[1]["Location"].endswith("done=linked_same#notes")
+    # 풀었다 다시 붙여도 메일은 한 번뿐
+    assert _post(port, "/board/1/notes/remove", {"note": "lb:2026-12-04-search"}, "admin")[0] == 302
+    assert "업데이트 안내에서 확인" not in _lab(port, "/board/1", "lee")[2]
+    assert _post(port, "/board/1/notes", {"note": "lb:2026-12-04-search"}, "admin")[0] == 302
+    assert _post(port, "/board/1/notes", {"note": "wb:wb-101"}, "admin")[0] == 302
+    mail_outbox.drain()
+    assert len(mail_outbox.box) == 2                                              # 다시 붙인 것은 빼고 WorkBench 안내 1통만 더
+    assert "http://hitess.hd.com/wbupdates/wb-101" in mail_outbox.box[1][1]
+    assert [n["note_id"] for n in store.note_links(1)] == ["2026-12-04-search", "wb-101"]
+    assert store.list()[0]["notes"] == 2 and store.counts()["waiting"] == 1     # 연결은 답변 기다림 판정을 바꾸지 않는다
+
+
+def test_board_side_status_change(member_server):
+    """관리자 옆 칸 '처리 상태 바꾸기'(2026-12-04 신고: 검토 중에서 바꿀 곳을 못 찾음)."""
+    port, store, _ = member_server
+    assert _post(port, "/board/new", {"target": "WorkBench", "title": "t", "content": "c"}, "kim")[0] == 302
+    _, _, page = _lab(port, "/board/1", "admin")
+    assert 'id="side-status"' in page and 'name="only_status"' in page
+    assert 'id="side-status"' not in _lab(port, "/board/1", "kim")[2]
+    assert _post(port, "/board/1/reply", {"only_status": "1", "status": "검토 중"}, "admin")[0] == 302 and store.get(1)["status"] == "검토 중"
+    assert _post(port, "/board/1/reply", {"only_status": "1", "status": "완료"}, "admin")[0] == 302 and store.get(1)["status"] == "완료"
+    status, headers, _ = _post(port, "/board/1/reply", {"only_status": "1", "status": "완료"}, "admin")   # 같은 상태면 오류 화면 대신 안내
+    assert status == 302 and headers["Location"].endswith("done=status_same")
+    assert "다른 상태를 골라 주세요" in _lab(port, "/board/1?done=status_same", "admin")[2]
+    assert _post(port, "/board/1/reply", {"only_status": "1", "status": "보류"}, "kim")[0] == 400 and store.get(1)["status"] == "완료"   # 작성자는 못 바꿈(상태는 무시, 빈 덧붙임은 거절)

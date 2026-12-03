@@ -9,6 +9,8 @@ WorkBench 의 User Requests 를 없앨 예정이라(사용자 결정) 요청은 
 - 고치기(2026-12-03): 글은 쓴 사람만, 답변과 덧붙임은 남긴 사람만 고친다(edited_at 에 고친 때). 관리자도 남의 글은 고치지 않는다.
 - 같은 문제(2026-12-03): votes 표에 (글, 사번) 하나씩. 쓴 사람은 자기 글에 누르지 않는다. 다시 누르면 취소.
 - 답변 기다림(2026-12-03): 마지막 대화(답변, 덧붙임, 상태 변경)가 Hi-TESS 것이 아닌 글. 답 없는 새 글도 들어간다.
+- 업데이트 안내 연결(2026-12-04, 계획 78): note_links 표에 (글, 출처 wb|lb, 안내 id) 하나씩. 안내 파일(notes.json, WorkBench updates.json)은
+  고치지 않는다. 풀기는 표시만(removed_at), 다시 연결하면 비운다. 연결은 대화(replies)에 넣지 않아 답변 기다림 판정이 그대로다.
 - 그림(2026-12-03): 글과 답변에 화면 캡처를 붙인다. 파일은 board.sqlite3 옆 board-files/<글 번호>/ 에, 목록은 files 표.
   PNG, JPEG, GIF, WEBP 만 받고 종류는 파일 앞 바이트로 정한다(브라우저가 보낸 이름과 종류는 믿지 않는다, SVG 는 스크립트가 들어갈 수 있어 받지 않음).
   ⚠ 이 폴더도 MySQL 백업에 들어가지 않는다 — board.sqlite3 와 같이 복사해 둔다.
@@ -31,6 +33,9 @@ STATUSES = ("접수", "검토 중", "진행 중", "완료", "보류")
 # 저장은 그대로(replies.author_id, author_name) 두고 보일 때만 바꾼다. 누가 답했는지는 DB 에 남는다.
 ANSWER_NAME = "Hi-TESS"
 TITLE_MAX, CONTENT_MAX, ANSWER_MAX = 120, 5000, 5000
+# 업데이트 안내 출처(계획 78): 화면 이름과 메인 페이지(80번)에서 여는 길. WorkBench 는 짧은 주소, LogBook 은 /logbook 넘기기가 뒤 경로를 붙인다
+NOTE_SOURCES = {"wb": "WorkBench", "lb": "LogBook"}
+NOTE_PATHS = {"wb": "/wbupdates/", "lb": "/logbook/update-notes/"}
 IMAGE_MAX = 10 * 1024 * 1024        # 그림 한 장
 IMAGES_PER_POST = 6                 # 한 번에 붙이는 그림 수
 # 답변 기다림: 마지막 대화가 Hi-TESS(개발자) 것이 아니다(대화가 없으면 예전 한 칸 답변으로 본다). r = requests 별칭
@@ -78,6 +83,17 @@ CREATE TABLE IF NOT EXISTS files (
     stored TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS files_request ON files(request_id, id);
+CREATE TABLE IF NOT EXISTS note_links (
+    request_id INTEGER NOT NULL REFERENCES requests(id),
+    source TEXT NOT NULL,
+    note_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    date TEXT NOT NULL DEFAULT '',
+    linked_by TEXT NOT NULL,
+    linked_at TEXT NOT NULL,
+    removed_at TEXT,
+    PRIMARY KEY (request_id, source, note_id)
+);
 CREATE TABLE IF NOT EXISTS votes (
     request_id INTEGER NOT NULL REFERENCES requests(id),
     employee_id TEXT NOT NULL,
@@ -184,7 +200,8 @@ class Board:
                "r.answered_at) AS last_reply_at, "
                "COALESCE((SELECT p.is_dev FROM replies p WHERE p.request_id = r.id AND p.kind = 'reply' AND p.deleted_at IS NULL "
                "ORDER BY p.id DESC LIMIT 1), r.answer != '') AS last_dev, "
-               "(SELECT COUNT(*) FROM votes v WHERE v.request_id = r.id) AS votes "
+               "(SELECT COUNT(*) FROM votes v WHERE v.request_id = r.id) AS votes, "
+               "(SELECT COUNT(*) FROM note_links n WHERE n.request_id = r.id AND n.removed_at IS NULL) AS notes "
                f"FROM requests r WHERE {' AND '.join(where)} ORDER BY r.id DESC LIMIT ?")
         with self._lock, self._open() as con:
             rows = con.execute(sql, (*args, limit)).fetchall()
@@ -375,11 +392,53 @@ class Board:
             con.execute("INSERT INTO votes (request_id, employee_id, created_at) VALUES (?, ?, ?)", (request_id, employee_id, _now()))
             return True
 
+    def note_links(self, request_id: int) -> list[dict]:
+        """연결된 업데이트 안내(먼저 연결한 것이 위). path = 메인 페이지에서 여는 주소."""
+        with self._lock, self._open() as con:
+            rows = con.execute("SELECT source, note_id, title, date, linked_by, linked_at FROM note_links "
+                               "WHERE request_id = ? AND removed_at IS NULL ORDER BY linked_at, rowid", (request_id,)).fetchall()
+        return [{**dict(r), "app": NOTE_SOURCES.get(r["source"], ""), "path": note_path(r["source"], r["note_id"])} for r in rows]
+
+    def link_note(self, request_id: int, *, source: str, note_id: str, title: str, date: str, by: str) -> str | None:
+        """업데이트 안내를 글에 연결한다 → "new"(처음), "again"(풀었던 것을 다시), "same"(이미 연결됨), 지운 글이면 None.
+        알림 메일은 "new" 일 때만 보낸다(풀었다 다시 붙여도 두 번 가지 않게)."""
+        if source not in NOTE_SOURCES or not note_id:
+            raise ValueError("note")
+        with self._lock, self._open() as con:
+            if con.execute("SELECT 1 FROM requests WHERE id = ? AND deleted_at IS NULL", (request_id,)).fetchone() is None:
+                return None
+            row = con.execute("SELECT removed_at FROM note_links WHERE request_id = ? AND source = ? AND note_id = ?",
+                              (request_id, source, note_id)).fetchone()
+            now = _now()
+            if row is None:
+                con.execute("INSERT INTO note_links (request_id, source, note_id, title, date, linked_by, linked_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (request_id, source, note_id, title[:200], date[:10], by, now))
+                return "new"
+            if row["removed_at"]:
+                con.execute("UPDATE note_links SET removed_at = NULL, title = ?, date = ?, linked_by = ?, linked_at = ? "
+                            "WHERE request_id = ? AND source = ? AND note_id = ?", (title[:200], date[:10], by, now, request_id, source, note_id))
+                return "again"
+            return "same"
+
+    def unlink_note(self, request_id: int, source: str, note_id: str) -> bool:
+        with self._lock, self._open() as con:
+            cur = con.execute("UPDATE note_links SET removed_at = ? WHERE request_id = ? AND source = ? AND note_id = ? AND removed_at IS NULL",
+                              (_now(), request_id, source, note_id))
+            return cur.rowcount == 1
+
     def delete(self, request_id: int, *, by: str) -> bool:
         with self._lock, self._open() as con:
             cur = con.execute("UPDATE requests SET deleted_at = ?, deleted_by = ? WHERE id = ? AND deleted_at IS NULL",
                               (_now(), by, request_id))
             return cur.rowcount == 1
+
+
+def note_path(source: str, note_id: str) -> str:
+    """안내를 여는 메인 페이지 경로(80번 기준). 모르는 출처면 빈 값."""
+    from urllib.parse import quote
+
+    base = NOTE_PATHS.get(source)
+    return base + quote(note_id, safe="") if base and note_id else ""
 
 
 def validate(*, target: str, title: str, content: str) -> dict:

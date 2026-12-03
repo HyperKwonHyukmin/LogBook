@@ -51,6 +51,7 @@ const ADMIN_TABS = [
   { to: '/admin/stats', label: '자료 현황' }, { to: '/admin/entries', label: '자료 목록' },
   { to: '/admin/cleanup', label: '자료 정비' }, { to: '/admin/updates', label: '업데이트 이력' },
   { to: '/admin/update-notes', label: '업데이트 안내' },
+  { href: 'http://hitess.hd.com/stats', label: '접속 통계' },   // Hi-TESS 메인 페이지(80번)의 숫자, 2026-12-04
 ];
 
 export default function App() {
