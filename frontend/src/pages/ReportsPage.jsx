@@ -13,6 +13,7 @@ import { SCOPE_LABELS, errorText, formatDateTime } from '../lib/labels.js';
 import { highlightParts } from '../lib/search.js';
 import { reportLocatorLabel } from '../lib/reportLocator.js';
 import SearchModeTabs from '../components/search/SearchModeTabs.jsx';
+import SummaryAnswer from '../components/reports/SummaryAnswer.jsx';
 import { QUICK_BULK_TYPES, bulkResultText, bulkSummary } from '../lib/reportBulk.js';
 
 /**
@@ -38,6 +39,12 @@ const LIST_KEYS = ['q', 'mode', 'retrieval', 'scope', 'model', 'sort'];
 const STATUS_POLL_MS = 60000;   // 색인 상태는 화면이 보일 때만 1분마다(서버도 Ollama 확인을 60초 캐시한다)
 const reportError = (e) => errorText(e, '문서 정보를 불러오지 못했습니다.');
 const INDEX_STATE_LABELS = { pending: '대기', failed: '실패', partial: '일부 추출', stale: '갱신 대기', missing: '원본 없음' };
+// 2026-12-03 — 형식을 정해 줘야 머리말, 맺음말 없이 세 구역으로 짧게 쓴다(화면은 SummaryAnswer 가 구역과 출처 칩으로 그린다)
+const SUMMARY_QUESTION = [
+  '이 문서를 아래 형식 그대로 한국어로 요약해 주세요. 머리말과 맺음말은 쓰지 마세요.',
+  '## 목적', '- 항목 [S번호]', '## 주요 결과', '- 수치가 있으면 수치와 판정을 함께 쓴 항목 [S번호]', '## 제한사항', '- 항목 [S번호]',
+  '항목은 한 문장으로 짧게 쓰고 끝에 출처를 붙이세요. 발췌문에 없는 구역은 "- 발췌문에 없음" 한 줄만 쓰세요.',
+].join('\n');
 const SUMMARY_ERRORS = {
   no_indexed_sources: '이 문서에 요약할 본문 색인이 없습니다. 색인이 끝난 뒤 다시 시도해 주세요.',
   rag_busy_user: '이미 요약을 만들고 있습니다. 끝난 뒤 다시 시도해 주세요.',
@@ -112,7 +119,7 @@ function ReportSummary({ fileId }) {
     setBusy(true); setError(''); setSummary(null);
     try {
       setSummary(await api('/reports/answer', { method: 'POST', body: {
-        question: '이 문서의 목적, 주요 결과와 제한사항을 한국어로 요약하고 근거 위치를 표시해 주세요.',
+        question: SUMMARY_QUESTION,
         file_ids: [fileId], retrieval: 'keyword',
       } }));
     } catch (e) {
@@ -125,14 +132,8 @@ function ReportSummary({ fileId }) {
       <p className="text-meta text-n-500">색인된 본문 일부를 근거로 만듭니다. 인용 위치의 원문을 함께 확인하세요.</p>
       {error && <p role="status" className="text-meta text-n-600">{error}</p>}
       {summary && <>
-        <p className="whitespace-pre-wrap text-ui text-n-800">{summary.answer}</p>
+        <SummaryAnswer answer={summary.answer} citations={summary.citations} />
         {summary.truncated && <p className="text-meta text-n-500">본문 일부만 사용한 요약입니다.</p>}
-        <ul aria-label="요약 근거" className="space-y-2">{summary.citations.map((c) => (
-          <li key={c.id} className="text-meta text-n-600">
-            <span className="font-medium" title={c.locator}>[{c.id}] {c.name} · {reportLocatorLabel(c.locator)}</span>
-            <p>{c.text}</p>
-          </li>
-        ))}</ul>
       </>}
     </section>
   );

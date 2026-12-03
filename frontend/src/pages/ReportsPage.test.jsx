@@ -205,8 +205,11 @@ test('근거 요약은 단추를 눌렀을 때만 선택 파일로 요청하고 
   const button = await screen.findByRole('button', { name: '이 문서 근거로 요약' });
   expect(fetch.mock.calls.some(([url]) => url === '/api/reports/answer')).toBe(false);
   await user.click(button);
-  expect(await screen.findByText('응력 검토 결과 [S1]')).toBeInTheDocument();
-  expect(screen.getByText('[S1] 독립연구.pdf · 2쪽')).toBeInTheDocument();
+  expect(await screen.findByText('응력 검토 결과')).toBeInTheDocument();
+  // 출처는 쪽 칩으로, 발췌는 접혀 있다가 칩을 누르면 열린다
+  expect(screen.queryByRole('list', { name: '요약 근거' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: '근거 2쪽 보기' }));
+  expect(screen.getByRole('list', { name: '요약 근거' })).toHaveTextContent('허용 응력 이내');
   expect(JSON.parse(fetch.mock.calls.find(([url]) => url === '/api/reports/answer')[1].body).file_ids).toEqual([11]);
 });
 
