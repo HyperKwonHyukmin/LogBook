@@ -421,7 +421,8 @@ class Handler(BaseHTTPRequestHandler):
             q = (params.get("q") or [""])[0].strip()[:60]
             me = str(user.get("employee_id") or "") if mine else ""
             rows = self.board.list(status=status, author_id=me, q=q)
-            return self._page(HTTPStatus.OK, views.board_list(rows, user, font, self.board.counts(author_id=me), status, mine, q), send_body)
+            return self._page(HTTPStatus.OK, views.board_list(rows, user, font, self.board.counts(author_id=me), status, mine, q,
+                                                              mail=self._mail_state(user)), send_body)
         if path == "/board/new":
             return self._page(HTTPStatus.OK, views.board_new(user, font), send_body)
         post = self._post_of(path)
@@ -430,7 +431,16 @@ class Handler(BaseHTTPRequestHandler):
         note = {"saved": "답변을 등록했습니다.", "new": "요청을 등록했습니다. 개발자가 확인하면 이 글에 답변과 처리 상태가 적힙니다."}.get(
             (params.get("done") or [""])[0], "")
         return self._page(HTTPStatus.OK, views.board_post(post, user, font, note, self.board.replies(post["id"]),
-                                                          files=self.board.files(post["id"])), send_body)
+                                                          files=self.board.files(post["id"]), mail=self._mail_state(user)), send_body)
+
+    def _mail_state(self, user: dict):
+        """관리자에게만 메일 알림 상태를 보인다(끊겨도 아무도 모르는 일을 막으려고, 2026-12-03)."""
+        if not user.get("is_admin") or self.mailer is None:
+            return None
+        try:
+            return self.mailer.status()
+        except Exception:                 # noqa: BLE001 — 상태 표시 때문에 화면이 깨지면 안 된다
+            return None
 
     def _post_of(self, path: str):
         parts = path.strip("/").split("/")
@@ -474,8 +484,12 @@ class Handler(BaseHTTPRequestHandler):
                                                                           error=text, draft=content), True)
             if saved is None:                    # 그 사이 지워졌다
                 return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "그 사이 지워진 요청이라 저장하지 못했습니다.", user, font), True)
-            if not is_admin and saved:           # 관리자 답변과 상태 변경은 알리지 않는다(관리자끼리 소음)
+            if not is_admin and saved:           # 작성자 덧붙임 → 관리자(Hi-TESS 메일함 규칙)
                 self._notify_reply(post, str(user.get("name") or ""), content, saved)
+            elif is_admin and post["author_id"] != by:   # 개발자 답변이나 상태 변경 → 요청한 사람(2026-12-03)
+                new_status = form.get("status", "")
+                self._notify_author(post, str(user.get("name") or ""), content, saved,
+                                    new_status if new_status in board_mod.STATUSES and new_status != post["status"] else "")
             return self._redirect(f"/board/{post['id']}?done=saved#composer-title")
         if path.endswith("/delete"):
             if not (is_admin or post["author_id"] == by):
@@ -483,6 +497,17 @@ class Handler(BaseHTTPRequestHandler):
             self.board.delete(post["id"], by=by)
             return self._redirect("/board")
         return self._not_found(True)
+
+    def _notify_author(self, post: dict, dev_name: str, content: str, reply_id: int, new_status: str) -> None:
+        if self.mailer is None or not self.mailer.enabled or not (reply_id or new_status):
+            return
+        try:
+            images = self.board.read_images(post["id"], reply_id) if reply_id else []
+            subject, body, att = mailer_mod.answer_mail(post, dev_name, content if reply_id else "", self._board_link(post["id"]), images,
+                                                        old_status=post["status"], new_status=new_status)
+            self.mailer.notify(subject, body, att, to_employee=str(post["author_id"]))
+        except Exception as exc:      # noqa: BLE001
+            self.mailer.log("WARNING", f"답변 알림 준비 실패({type(exc).__name__})")
 
     def _board_file(self, file_id: int, query: str, send_body: bool):
         """게시판 그림. 회원만(글과 같은 조건), 지운 글의 그림은 404. 종류는 저장할 때 바이트로 정한 값만 쓴다."""
@@ -1371,6 +1396,7 @@ def main(argv: list[str] | None = None) -> int:
     names = ", ".join(f"/{n}" for n in server.config.redirects) or "없음"
     print(f"INFO: Hi-TESS 안내 페이지 포트 {args.port} 에서 받습니다(넘기기 {names})", flush=True)
     print(f"INFO: {mailer.describe()}", flush=True)
+    mailer.start_checks()                 # 1분 뒤, 그다음 12시간마다 로그인 점검(메일은 보내지 않음)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -58,6 +58,12 @@ h2{font-size:17px;font-weight:600;letter-spacing:-.01em}
 .crumb a{color:var(--n-600);text-decoration:none}
 .crumb a:hover{color:var(--brand);text-decoration:underline}
 .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 32px}
+.post-head{display:block}
+.post-head h1{max-width:34em;text-wrap:balance}
+.post-sub{display:flex;flex-wrap:wrap;align-items:center;gap:6px 0;margin-top:12px;font-size:13.5px;color:var(--n-600)}
+.post-sub > span:not(.st) + span::before,.post-sub .st + span::before{content:"";display:inline-block;width:1px;height:11px;margin:0 12px;background:var(--n-250);vertical-align:-1px}
+.post-sub .no{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--n-500)}
+.page-head + .done,.page-head + .err{margin-top:20px}
 
 /* 단추와 입력 */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 16px;border:0;border-radius:6px;background:var(--brand);color:#fff;
@@ -127,58 +133,99 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .empty b{display:block;font-size:16px;color:var(--n-800);margin-bottom:6px}
 .empty .btn{margin-top:16px}
 .count-line{margin-top:12px;font-size:13px;color:var(--n-500)}
+/* 메일 알림 상태(관리자만, 2026-12-03) */
+.mailstate{margin-top:10px;font-size:12.5px;color:var(--n-500)}
+.mailstate i{display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:50%;background:var(--ok);vertical-align:1px}
+.mailstate.off i{background:var(--n-400)}
+.mailstate .when,.mailwarn .when{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
+.mailstate code,.mailwarn code{font-family:var(--mono);font-size:12px}
+.mailwarn{margin-top:20px;padding:14px 18px;border:1px solid #F4C7C1;border-radius:8px;background:var(--danger-subtle);font-size:14px;line-height:1.65;color:var(--n-800)}
+.mailwarn b{display:block;color:var(--danger);font-weight:600}
+.mailwarn p{margin:4px 0 0}
+.mailwarn .fix{color:var(--n-700)}
+.page-head + .mailwarn{margin-top:20px}
 
 /* 글: 대화 + 옆 정보 */
 .detail{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:32px;align-items:start;margin-top:22px}
-.thread{display:grid;gap:14px}
-.post{border:1px solid var(--n-200);border-radius:10px;background:var(--n-0);overflow:hidden}
+.thread{display:grid;gap:22px;min-width:0}
+/* 대화: 동그라미를 세로선으로 잇는다(누가 말했는지 한눈에, 개발자는 네이비) */
+.turns{position:relative;display:grid;gap:16px}
+.turns::before{content:"";position:absolute;left:17px;top:20px;bottom:20px;width:2px;border-radius:1px;background:var(--n-200)}
+.turn{position:relative;display:grid;grid-template-columns:36px minmax(0,1fr);gap:14px;align-items:start}
+.av{position:relative;z-index:1;display:grid;place-items:center;width:36px;height:36px;margin-top:4px;border-radius:50%;
+  background:var(--n-150);color:var(--n-700);font-size:14px;font-weight:600;box-shadow:0 0 0 4px var(--n-25)}
+.turn.dev .av{background:var(--navy-900);color:#fff}
+.turn.ev{align-items:center}
+.turn.ev .av{width:36px;height:28px;margin:0;background:var(--n-25);box-shadow:none;color:var(--n-500)}
+.turn.ev .av svg{width:15px;height:15px}
+.post{min-width:0;border:1px solid var(--n-200);border-radius:10px;background:var(--n-0);overflow:hidden}
 .post > header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:12px 18px;border-bottom:1px solid var(--n-200);background:var(--n-50);font-size:13.5px;color:var(--n-600)}
 .post > header b{font-size:14px;color:var(--n-900);font-weight:600}
+.post > header .dept{color:var(--n-500)}
 .post > header time{margin-left:auto;font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--n-500)}
 .role{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:4px;font-size:11.5px;font-weight:600;background:var(--n-100);color:var(--n-700)}
 .role.dev{background:var(--navy-900);color:#fff}
-.post .body{padding:16px 18px 18px;font-size:15px;line-height:1.8;white-space:pre-wrap;color:var(--n-800)}
+.post .body{max-width:72ch;padding:16px 20px 18px;font-size:15px;line-height:1.8;white-space:pre-wrap;color:var(--n-800)}
 .post.dev{border-color:#C9D6EA}
 .post.dev > header{background:var(--brand-subtle);border-bottom-color:#C9D6EA}
-.event{display:flex;align-items:center;gap:10px;padding:2px 4px;font-size:13px;color:var(--n-600)}
-.event svg{width:15px;height:15px;color:var(--n-400);flex:none}
-.event time{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--n-500)}
-.composer{display:grid;gap:12px;margin-top:6px;padding:16px 18px;border:1px solid var(--n-200);border-radius:10px;background:var(--n-0)}
+.event{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0;font-size:13px;color:var(--n-600)}
+.event time{margin-left:auto;padding-right:4px;font-family:var(--mono);font-size:12px;color:var(--n-500)}
+.composer{display:grid;gap:12px;margin-left:50px;padding:18px 20px;border:1px solid var(--n-250);border-radius:10px;background:var(--n-0);
+  box-shadow:0 1px 2px rgb(0 37 84 / .05)}
+.composer:focus-within{border-color:var(--brand-ring)}
+.c-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
 .composer h2{font-size:15px}
-.composer .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-.composer .row .hint{margin-right:auto}
-.composer select{height:38px;padding:0 10px}
+.state{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--n-700)}
+.state select{height:34px;padding:0 10px;font-size:14px}
+.composer textarea{min-height:130px}
+.c-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.c-foot .hint{flex:1;min-width:200px}
+.keys{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--n-500);white-space:nowrap}
+kbd{display:inline-block;min-width:22px;padding:1px 6px;border:1px solid var(--n-250);border-bottom-width:2px;border-radius:5px;background:var(--n-50);
+  font-family:var(--mono);font-size:11px;line-height:16px;color:var(--n-700);text-align:center}
+.btn.ghost{height:34px;padding:0 12px;background:var(--n-0);color:var(--n-800);box-shadow:inset 0 0 0 1px var(--n-250);font-size:13.5px;font-weight:500}
+.btn.ghost:hover{background:var(--n-50);color:var(--brand)}
+.btn.ghost svg{width:16px;height:16px;color:var(--n-500)}
+input[type=file].sr:focus-visible + .btn{outline:2px solid var(--brand-ring);outline-offset:2px}
+.field-group{display:grid;gap:8px}
 /* 그림 붙이기(2026-12-03) */
-.pics{display:grid;gap:8px}
-.pics .pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
-.pics .pick .btn{height:34px;padding:0 12px;font-size:13.5px;cursor:pointer}
-.pics .pick input:focus-visible + .btn{outline:2px solid var(--brand-ring);outline-offset:2px}
 .thumbs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:10px}
 .thumbs:empty{display:none}
 .thumbs li{position:relative}
 .thumbs img{display:block;width:112px;height:80px;object-fit:cover;border:1px solid var(--n-250);border-radius:6px;background:var(--n-50)}
-.thumbs button{position:absolute;top:-7px;right:-7px;width:22px;height:22px;border:0;border-radius:50%;background:var(--n-800);color:#fff;
-  font-size:13px;line-height:22px;cursor:pointer}
+.thumbs button{position:absolute;top:-7px;right:-7px;display:grid;place-items:center;width:22px;height:22px;padding:0;border:2px solid var(--n-0);
+  border-radius:50%;background:var(--n-800);color:#fff;cursor:pointer}
+.thumbs button svg{width:11px;height:11px}
 .thumbs button:hover{background:var(--danger)}
-form.dropping textarea{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-muted)}
+form.dropping{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-muted)}
+form.dropping textarea{border-color:var(--brand)}
 .pics-err{color:var(--danger);font-size:13px}
 .pics-err:empty{display:none}
-.post .shots{display:flex;flex-wrap:wrap;gap:10px;padding:0 18px 18px}
-.post .body + .shots{margin-top:-4px}
+.post .shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;padding:0 20px 20px}
 .post > header + .shots{padding-top:16px}
-.post .shots a{display:block;max-width:100%}
-.post .shots img{display:block;max-width:100%;max-height:420px;border:1px solid var(--n-200);border-radius:6px;background:var(--n-50)}
-.readonly{padding:14px 18px;border:1px dashed var(--n-250);border-radius:10px;font-size:13.5px;color:var(--n-600)}
-aside.facts{position:sticky;top:20px;display:grid;gap:16px}
-.facts dl{margin:0;padding:16px 18px;border:1px solid var(--n-200);border-radius:10px;background:var(--n-0);display:grid;grid-template-columns:76px 1fr;gap:10px 12px;font-size:13.5px}
+.post .shots a{display:block;overflow:hidden;border:1px solid var(--n-200);border-radius:8px;background:var(--n-50);transition:border-color .15s}
+.post .shots a:hover{border-color:var(--brand-ring)}
+.post .shots img{display:block;width:100%;height:170px;object-fit:cover;object-position:top left}
+.post .shots.one{display:block}
+.post .shots.one a{display:inline-block;max-width:100%}
+.post .shots.one img{width:auto;max-width:100%;height:auto;max-height:460px;object-fit:contain}
+.readonly{margin-left:50px;padding:14px 18px;border:1px dashed var(--n-250);border-radius:10px;font-size:13.5px;color:var(--n-600)}
+aside.facts{position:sticky;top:20px}
+.facts .box{border:1px solid var(--n-200);border-radius:10px;background:var(--n-0)}
+.facts dl{margin:0;padding:16px 18px;display:grid;grid-template-columns:64px 1fr;gap:12px 12px;font-size:13.5px;align-items:baseline}
 .facts dt{color:var(--n-500)}
 .facts dd{margin:0;color:var(--n-800);min-width:0}
+.facts dd .hint{display:block;margin-top:1px}
 .facts dd.num{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums}
-.facts details{padding:0 4px;font-size:13.5px}
-.facts summary{cursor:pointer;color:var(--danger);list-style:none}
-.facts summary::-webkit-details-marker{display:none}
-.facts summary:hover{text-decoration:underline}
-.facts details p{margin:8px 0 10px;color:var(--n-600);line-height:1.6}
+.facts dd.num .hint{font-family:inherit}
+.remove{padding:10px 18px 12px;border-top:1px solid var(--n-200);font-size:13px}
+.remove summary{display:inline-flex;align-items:center;gap:6px;cursor:pointer;list-style:none;color:var(--n-600)}
+.remove summary svg{width:15px;height:15px;color:var(--n-400)}
+.remove summary::-webkit-details-marker{display:none}
+.remove summary:hover,.remove[open] summary{color:var(--danger)}
+.remove summary:hover svg,.remove[open] summary svg{color:var(--danger)}
+.remove p{margin:8px 0 10px;color:var(--n-600);line-height:1.6}
+.remove .btn{height:34px}
 
 /* 글쓰기 */
 form.card{display:grid;gap:20px;margin-top:22px;padding:24px;border:1px solid var(--n-200);border-radius:10px;background:var(--n-0)}
@@ -211,6 +258,7 @@ form.card textarea{min-height:220px}
   .req{grid-template-columns:1fr;gap:6px} .side-info{flex-direction:row;align-items:center;gap:10px}
   .grid2,.rooms li{grid-template-columns:1fr}
   .post > header time{margin-left:0;width:100%}
+  .turns::before{display:none} .turn{grid-template-columns:1fr} .av{display:none} .composer,.readonly{margin-left:0}
 }
 """
 
@@ -266,8 +314,52 @@ def _board_url(status: str = "", mine: bool = False, q: str = "") -> str:
     return "/board" + (f"?{query}" if query else "")
 
 
+MAIL_REASON = {
+    "auth": "Hi-TESS 메일 계정 로그인이 거부됐습니다(암호 만료나 계정 잠김).",
+    "net": "메일 서버(exmail.hd.com)에 닿지 못했습니다.",
+    "http": "메일 서버가 요청을 받지 않았습니다.",
+    "ews": "메일 서버가 메일을 거절했습니다.",
+    "setup": "메일을 보낼 준비가 안 됐습니다(pywin32).",
+    "error": "알 수 없는 오류로 보내지 못했습니다.",
+}
+
+
+def mail_state(mail: dict | None, quiet: bool = True) -> str:
+    """관리자에게만: 게시판 메일 알림이 도는지(2026-12-03). 문제가 있으면 눈에 띄는 경고, 정상이면 quiet 일 때만 작은 한 줄."""
+    if not mail:
+        return ""
+    state = mail.get("state")
+    stamp = lambda s: _short(str(s or "")[:16]) if s else ""  # noqa: E731
+    if state in ("blocked", "failing"):
+        fail = mail.get("last_fail") or {}
+        kind = str(fail.get("kind") or "error")
+        head = "메일 알림이 멈췄습니다" if state == "blocked" else "최근 메일 알림을 보내지 못했습니다"
+        what = f'<span class="when">{esc(stamp(fail.get("at")))}</span>, {MAIL_REASON.get(kind, MAIL_REASON["error"])}'
+        lost = f' 그 뒤 못 보낸 알림 {int(mail.get("missed") or 0)}건.' if mail.get("missed") else ""
+        if kind == "auth":
+            fix = ("145 의 <code>backend\\.env</code> 에서 <code>HITESS_MAIL_PASSWORD</code> 를 새 암호로 바꾸고 Server Manager 에서 Portal 을 "
+                   "다시 시작하세요. 다시 시작하면 1분 안에 점검하고 이 안내가 사라집니다.")
+        else:
+            fix = ("다음 알림이 나가거나 정기 점검(12시간마다)이 성공하면 이 안내는 사라집니다. "
+                   "기록은 145 <code>backend\\logs\\portal\\mail.log</code>.")
+        last = f' 마지막으로 보낸 때 <span class="when">{esc(stamp(mail.get("last_ok")))}</span>.' if mail.get("last_ok") else ""
+        return (f'<div class="mailwarn" role="alert"><b>{head}</b><p>{what}{lost}{last}</p><p class="fix">{fix}</p></div>')
+    if not quiet:
+        return ""
+    if state == "off":
+        return ('<p class="mailstate off"><i aria-hidden="true"></i>메일 알림 꺼짐: 145 <code>backend\\.env</code> 에 '
+                '<code>HITESS_MAIL_USER</code>, <code>HITESS_MAIL_PASSWORD</code> 가 없습니다.</p>')
+    bits = ["메일 알림 정상"]
+    if mail.get("last_ok"):
+        bits.append(f'마지막 보냄 <span class="when">{esc(stamp(mail["last_ok"]))}</span>')
+    check = mail.get("last_check") or {}
+    if check.get("ok"):
+        bits.append(f'로그인 점검 <span class="when">{esc(stamp(check.get("at")))}</span>')
+    return f'<p class="mailstate"><i aria-hidden="true"></i>{", ".join(bits)}<span class="sr">(관리자에게만 보입니다)</span></p>'
+
+
 def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None = None, status: str = "", mine: bool = False,
-               q: str = "") -> bytes:
+               q: str = "", mail: dict | None = None) -> bytes:
     counts = counts or {}
     tabs = [("", "전체", counts.get("all", len(rows)))] + [(s, s, counts.get(s, 0)) for s in board_mod.STATUSES]
     seg = "".join(f'<a href="{esc(_board_url(key, mine, q))}"{" aria-current=page" if key == status else ""}>{esc(label)}<span>{n}</span></a>'
@@ -303,36 +395,52 @@ def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None
         listing = (f'<div class="empty"><b>아직 등록된 요청이 없습니다</b>WorkBench 나 LogBook 을 쓰다 막힌 곳, 바라는 기능을 처음으로 남겨 주세요.'
                    f'<br><a class="btn" href="/board/new">{ICON_PLUS}요청 등록</a></div>')
     body = (f'<div class="page-head"><div><h1>사용자 게시판</h1>'
-            f'<p class="lead">WorkBench 와 LogBook 을 쓰며 겪은 오류와 바라는 기능을 남기면 개발자가 답변하고 처리 상태를 적습니다.</p></div>'
-            f'<a class="btn" href="/board/new">{ICON_PLUS}요청 등록</a></div>{tools}{listing}')
+            f'<p class="lead">WorkBench 와 LogBook 을 쓰며 겪은 오류와 바라는 기능을 남기면 개발자가 답변하고 처리 상태를 적습니다.</p>'
+            f'{mail_state(mail) if (mail or {}).get("state") in ("ok", "off") else ""}</div>'
+            f'<a class="btn" href="/board/new">{ICON_PLUS}요청 등록</a></div>{mail_state(mail, quiet=False)}{tools}{listing}')
     return shell("사용자 게시판", body, font, "/board", user)
 
 
+ICON_IMAGE = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+              'aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>')
+ICON_X = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">'
+          '<path d="M6 6l12 12M18 6 6 18"/></svg>')
+ICON_TRASH = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+              'aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>')
+
+
+def _initial(name: str) -> str:
+    name = (name or "").strip()
+    return name[:1] or "?"
+
+
 def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: bool, pics: list[dict] | None = None) -> str:
-    who = f'<b>{esc(name)}</b>' + (f'<span>{esc(dept)}</span>' if dept else "")
+    """대화 한 칸: 왼쪽 동그라미(이름 첫 글자, 개발자는 네이비)와 글 상자. 동그라미들은 세로선(.turns::before)으로 이어진다."""
+    who = f'<b>{esc(name)}</b>' + (f'<span class="dept">{esc(dept)}</span>' if dept else "")
     tag = f'<span class="role{" dev" if dev else ""}">{esc(role)}</span>' if role else ""
     text = f'<div class="body">{esc(content)}</div>' if content else ""
     shots = ""
     if pics:
-        shots = '<div class="shots">' + "".join(
+        shots = f'<div class="shots{" one" if len(pics) == 1 else ""}">' + "".join(
             f'<a href="/board/files/{int(p["id"])}" target="_blank" rel="noopener" title="원래 크기로 보기">'
             f'<img src="/board/files/{int(p["id"])}" alt="{esc(p.get("name") or "붙인 그림")}" loading="lazy"></a>' for p in pics) + "</div>"
-    return (f'<article class="post{" dev" if dev else ""}"><header>{who}{tag}<time>{esc(stamp)}</time></header>'
-            f'{text}{shots}</article>')
+    return (f'<div class="turn{" dev" if dev else ""}"><span class="av" aria-hidden="true">{esc(_initial(name))}</span>'
+            f'<article class="post{" dev" if dev else ""}"><header>{who}{tag}<time>{esc(stamp)}</time></header>'
+            f'{text}{shots}</article></div>')
 
 
 IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp"
 
 
-def _picker(uid: str) -> str:
-    """그림 붙이기 칸. 파일 고르기는 스크립트 없이도 되고, 붙여넣기(Ctrl+V)와 끌어다 놓기는 PICKER_SCRIPT 가 맡는다."""
+def _pick_button(uid: str) -> str:
+    """그림 고르기 단추(스크립트 없이도 됨). 붙여넣기와 끌어다 놓기, 미리보기는 data-pics 가 붙은 양식에서 COMPOSER_SCRIPT 가 맡는다."""
     mb = board_mod.IMAGE_MAX // (1024 * 1024)
-    return (f'<div class="pics" data-pics><div class="pick">'
-            f'<input class="sr" type="file" id="{uid}" name="images" accept="{IMAGE_ACCEPT}" multiple>'
-            f'<label class="btn sub" for="{uid}">그림 붙이기</label>'
-            f'<span class="hint">화면 캡처는 Ctrl+V 로 바로 붙일 수 있고, 파일을 끌어다 놓아도 됩니다. 한 장 {mb}MB, '
-            f'{board_mod.IMAGES_PER_POST}장까지.</span></div>'
-            f'<p class="pics-err" role="alert"></p><ul class="thumbs" aria-label="붙인 그림"></ul></div>')
+    return (f'<input class="sr" type="file" id="{uid}" name="images" accept="{IMAGE_ACCEPT}" multiple>'
+            f'<label class="btn ghost" for="{uid}" title="PNG, JPG, GIF, WEBP 한 장 {mb}MB, {board_mod.IMAGES_PER_POST}장까지">'
+            f'{ICON_IMAGE}그림 붙이기</label>')
+
+
+PICK_LIST = '<p class="pics-err" role="alert"></p><ul class="thumbs" aria-label="붙인 그림"></ul>'
 
 
 COMPOSER_SCRIPT = """<script>
@@ -345,8 +453,8 @@ document.querySelectorAll('form[data-once]').forEach(function (f) {
   f.addEventListener('submit', function () { var b = f.querySelector('button[type=submit]'); if (b) { b.disabled = true; b.textContent = '보내는 중'; } });
 });
 // 그림 붙이기: 고르기, Ctrl+V, 끌어다 놓기를 한 목록(DataTransfer)으로 모아 file 칸에 넣는다
-document.querySelectorAll('[data-pics]').forEach(function (box) {
-  var form = box.closest('form'), input = box.querySelector('input[type=file]'), list = box.querySelector('.thumbs'),
+document.querySelectorAll('form[data-pics]').forEach(function (box) {
+  var form = box, input = box.querySelector('input[type=file]'), list = box.querySelector('.thumbs'),
       err = box.querySelector('.pics-err'), MAX = __IMAGE_MAX__, COUNT = __IMAGES_PER_POST__,
       OK = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
   if (!window.DataTransfer) return;
@@ -370,7 +478,7 @@ document.querySelectorAll('[data-pics]').forEach(function (box) {
     Array.prototype.forEach.call(dt.files, function (f, i) {
       var li = document.createElement('li'), img = document.createElement('img'), x = document.createElement('button');
       img.src = URL.createObjectURL(f); img.alt = f.name; img.onload = function () { URL.revokeObjectURL(img.src); };
-      x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', f.name + ' 빼기');
+      x.type = 'button'; x.innerHTML = '__ICON_X__'; x.setAttribute('aria-label', f.name + ' 빼기'); x.title = '빼기';
       x.addEventListener('click', function () { dt.items.remove(i); err.textContent = ''; sync(); });
       li.appendChild(img); li.appendChild(x); list.appendChild(li);
     });
@@ -384,11 +492,11 @@ document.querySelectorAll('[data-pics]').forEach(function (box) {
   form.addEventListener('dragleave', function (e) { if (!form.contains(e.relatedTarget)) form.classList.remove('dropping'); });
   form.addEventListener('drop', function (e) { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); form.classList.remove('dropping'); add(e.dataTransfer.files); } });
 });
-</script>""".replace("__IMAGE_MAX__", str(board_mod.IMAGE_MAX)).replace("__IMAGES_PER_POST__", str(board_mod.IMAGES_PER_POST))
+</script>""".replace("__IMAGE_MAX__", str(board_mod.IMAGE_MAX)).replace("__IMAGES_PER_POST__", str(board_mod.IMAGES_PER_POST)).replace("__ICON_X__", ICON_X)
 
 
 def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: list[dict] | None = None, error: str = "",
-               draft: str = "", files: list[dict] | None = None) -> bytes:
+               draft: str = "", files: list[dict] | None = None, mail: dict | None = None) -> bytes:
     replies = replies or []
     by_reply: dict = {}
     for f in files or []:
@@ -400,8 +508,9 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
     answers = 0
     for r in replies:
         if r["kind"] == "status":
-            blocks.append(f'<p class="event">{ICON_FLAG}<span>{esc(r["author_name"] or "개발자")} 님이 상태를 {status_badge(r["content"])}'
-                          f'(으)로 바꿨습니다</span><time>{esc(r["created_at"])}</time></p>')
+            blocks.append(f'<div class="turn ev"><span class="av" aria-hidden="true">{ICON_FLAG}</span>'
+                          f'<p class="event"><span>{esc(r["author_name"] or "개발자")} 님이 상태를 {status_badge(r["content"])}'
+                          f'(으)로 바꿨습니다</span><time>{esc(r["created_at"])}</time></p></div>')
             continue
         answers += 1
         same = r["author_id"] == post["author_id"] and not r["is_dev"]
@@ -414,34 +523,40 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
         if is_dev:
             options = "".join(f'<option value="{esc(s)}"{" selected" if s == post["status"] else ""}>{esc(s)}'
                               f'{" (지금)" if s == post["status"] else ""}</option>' for s in board_mod.STATUSES)
-            extra = f'<label class="field" style="grid-auto-flow:column;align-items:center;gap:8px">상태<select name="status">{options}</select></label>'
+            extra = f'<label class="state">상태<select name="status">{options}</select></label>'
             heading, button, ph = "개발자 답변", "답변 등록", "확인한 내용, 처리 계획, 고친 판 번호를 적어 주세요."
+            hint = "캡처는 Ctrl+V 로 붙입니다. 상태만 바꿀 때는 비워 두세요."
         else:
             extra, heading, button, ph = "", "덧붙이기", "덧붙이기", "더 알게 된 점이나 아직 안 되는 점을 적어 주세요."
-        composer = (f'<form class="composer" method="post" action="/board/{post["id"]}/reply" enctype="multipart/form-data" data-once>{err}'
-                    f'<h2 id="composer-title">{heading}</h2>'
+            hint = "캡처는 Ctrl+V 로 붙입니다."
+        composer = (f'<form class="composer" method="post" action="/board/{post["id"]}/reply" enctype="multipart/form-data" data-once data-pics>{err}'
+                    f'<div class="c-head"><h2 id="composer-title">{heading}</h2>{extra}</div>'
                     f'<label class="sr" for="reply-body">{heading} 내용</label>'
                     f'<textarea id="reply-body" name="content" maxlength="{board_mod.ANSWER_MAX}" placeholder="{esc(ph)}" data-submit>{esc(draft)}</textarea>'
-                    f'{_picker("reply-images")}'
-                    f'<div class="row"><span class="hint">Ctrl+Enter 로 바로 등록{"합니다. 상태만 바꿀 때는 내용을 비워 두세요" if is_dev else "합니다"}</span>'
-                    f'{extra}<button class="btn" type="submit">{button}</button></div></form>')
+                    f'{PICK_LIST}'
+                    f'<div class="c-foot">{_pick_button("reply-images")}<span class="hint">{hint}</span>'
+                    f'<span class="keys" aria-hidden="true"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span>'
+                    f'<button class="btn" type="submit">{button}</button></div></form>')
     else:
         composer = '<p class="readonly">답변은 개발자와 이 요청을 쓴 사람만 남길 수 있습니다.</p>'
     remove = ""
     if is_dev or mine:
-        remove = (f'<details><summary>이 요청 지우기</summary><p>지우면 목록과 이 화면에서 사라집니다. 답변도 함께 숨겨집니다.</p>'
+        remove = (f'<details class="remove"><summary>{ICON_TRASH}이 요청 지우기</summary><p>지우면 목록과 이 화면에서 사라집니다. 답변도 함께 숨겨집니다.</p>'
                   f'<form method="post" action="/board/{post["id"]}/delete"><button class="btn danger" type="submit">지우기</button></form></details>')
     last = next((r["created_at"] for r in reversed(replies) if r["kind"] == "reply"), "")
-    facts = (f'<aside class="facts" aria-label="요청 정보"><dl>'
+    facts = (f'<aside class="facts" aria-label="요청 정보"><div class="box"><dl>'
              f'<dt>상태</dt><dd>{status_badge(post["status"])}</dd>'
              f'<dt>대상</dt><dd>{esc(post["target"])}</dd>'
-             f'<dt>작성자</dt><dd>{esc(post["author_name"])}<br><span class="hint">{esc(post["author_department"])}</span></dd>'
+             f'<dt>작성자</dt><dd>{esc(post["author_name"])}<span class="hint">{esc(post["author_department"])}</span></dd>'
              f'<dt>등록</dt><dd class="num">{esc(post["created_at"])}</dd>'
-             f'<dt>답변</dt><dd class="num">{answers}개{f"<br><span class=hint>마지막 {esc(_short(last))}</span>" if last else ""}</dd>'
-             f'</dl>{remove}</aside>')
+             f'<dt>답변</dt><dd class="num">{answers}개{f"<span class=hint>마지막 {esc(_short(last))}</span>" if last else ""}</dd>'
+             f'</dl>{remove}</div></aside>')
+    dept = f' {esc(post["author_department"])}' if post["author_department"] else ""
+    sub = (f'<p class="post-sub">{status_badge(post["status"])}<span class="no">#{post["id"]}</span><span>{esc(post["target"])}</span>'
+           f'<span>{esc(post["author_name"])}{dept}</span></p>')
     body = (f'<nav class="crumb" aria-label="위치"><a href="/board">사용자 게시판</a><span aria-hidden="true">/</span><span>#{post["id"]}</span></nav>'
-            f'<div class="page-head"><h1>{esc(post["title"])}</h1></div>{flash}'
-            f'<div class="detail"><div class="thread">{"".join(blocks)}{composer}</div>{facts}</div>')
+            f'<div class="page-head post-head"><h1>{esc(post["title"])}</h1>{sub}</div>{flash}{mail_state(mail, quiet=False)}'
+            f'<div class="detail"><div class="thread"><div class="turns">{"".join(blocks)}</div>{composer}</div>{facts}</div>')
     return shell(post["title"], body, font, "/board", user, script=COMPOSER_SCRIPT)
 
 
@@ -454,13 +569,16 @@ def board_new(user: dict, font: str = "", error: str = "", values: dict | None =
     ph = "어느 화면에서:\n무엇을 했을 때:\n어떻게 되었는지(오류 문구가 있으면 그대로):\n어떻게 되기를 바라는지:"
     body = (f'<nav class="crumb" aria-label="위치"><a href="/board">사용자 게시판</a><span aria-hidden="true">/</span><span>요청 등록</span></nav>'
             f'<h1>요청 등록</h1><p class="lead">등록하면 개발자가 확인하고 이 글에 답변과 처리 상태를 적습니다.</p>'
-            f'<form class="card" method="post" action="/board/new" enctype="multipart/form-data" data-once>{err}'
+            f'<form class="card" method="post" action="/board/new" enctype="multipart/form-data" data-once data-pics>{err}'
             f'<fieldset><legend>대상</legend><div class="chips">{chips}</div></fieldset>'
             f'<label class="field">제목<input name="title" required maxlength="{board_mod.TITLE_MAX}" value="{esc(values.get("title", ""))}" '
             f'placeholder="한 줄로, 예: Model Builder 에서 CSV 오류 줄 번호가 안 나옵니다"></label>'
-            f'<label class="field">내용<textarea name="content" required maxlength="{board_mod.CONTENT_MAX}" placeholder="{esc(ph)}" data-submit>'
-            f'{esc(values.get("content", ""))}</textarea></label>{_picker("new-images")}'
-            f'<div class="actions"><button class="btn" type="submit">등록</button><a class="btn sub" href="/board">취소</a></div></form>')
+            f'<div class="field-group"><label class="field" for="new-body">내용</label>'
+            f'<textarea id="new-body" name="content" required maxlength="{board_mod.CONTENT_MAX}" placeholder="{esc(ph)}" data-submit>'
+            f'{esc(values.get("content", ""))}</textarea>{PICK_LIST}'
+            f'<div class="c-foot">{_pick_button("new-images")}<span class="hint">오류 화면은 캡처해서 Ctrl+V 로 붙여 주세요. 원인을 찾는 데 가장 도움이 됩니다.</span></div></div>'
+            f'<div class="actions"><button class="btn" type="submit">등록</button><a class="btn sub" href="/board">취소</a>'
+            f'<span class="keys" aria-hidden="true"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 로 등록</span></div></form>')
     return shell("요청 등록", body, font, "/board", user, narrow=True, script=COMPOSER_SCRIPT)
 
 

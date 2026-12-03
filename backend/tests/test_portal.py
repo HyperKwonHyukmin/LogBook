@@ -502,7 +502,7 @@ def mail_outbox(tmp_path):
     box = []
     m = mailer_mod.Mailer(mailer_mod.Settings(user="u@test", password="p"),
                           send=lambda s, subj, body, to, att=(): box.append((subj, body, to, att)),
-                          log_file=tmp_path / "mail.log", out=io.StringIO())
+                          log_file=tmp_path / "mail.log", out=io.StringIO(), resolve=lambda s, eid: f"{eid.lower()}@hd.test")
     m.box = box
     return m
 
@@ -623,11 +623,29 @@ def test_board_mail_new_post_and_user_reply_only(member_server, mail_outbox):
     assert "느려요 &amp; 답답" in body and "&lt;김&gt;</b>님(선체설계부)이 LogBook 관련 요청을" in body
     assert 'href="http://hitess.hd.com/board/1"' in body and "<느림>" not in body
     assert _post(port, "/board/1/reply", {"content": "화면 번호는 3"}, "kim")[0] == 302                   # 쓴 사람의 덧붙임 → 알림
-    assert _post(port, "/board/1/reply", {"status": "완료", "content": "고쳤습니다"}, "admin")[0] == 302   # 관리자 답변 → 알림 없음
-    assert _post(port, "/board/1/reply", {"status": "보류", "content": ""}, "admin")[0] == 302             # 상태만 → 알림 없음
+    assert _post(port, "/board/1/reply", {"status": "완료", "content": "고쳤습니다"}, "admin")[0] == 302   # 개발자 답변 → 작성자에게
+    assert _post(port, "/board/1/reply", {"status": "보류", "content": ""}, "admin")[0] == 302             # 상태만 → 작성자에게
     mail_outbox.drain()
-    assert [m[0] for m in mail_outbox.box] == ["[Hi-TESS 게시판] <김>님의 새 요청: 검색 <느림>", "[Hi-TESS 게시판] <김>님의 덧붙임: 검색 <느림>"]
+    got = [(m[0], m[2]) for m in mail_outbox.box]
+    assert got == [("[Hi-TESS 게시판] <김>님의 새 요청: 검색 <느림>", ["hitess@hd.com"]),
+                   ("[Hi-TESS 게시판] <김>님의 덧붙임: 검색 <느림>", ["hitess@hd.com"]),
+                   ("[Hi-TESS 게시판] 요청하신 글에 답변이 달렸습니다: 검색 <느림>", ["a2@hd.test"]),           # 작성자 사번 A2 → 주소록
+                   ("[Hi-TESS 게시판] 요청하신 글의 처리 상태가 '보류'(으)로 바뀌었습니다: 검색 <느림>", ["a2@hd.test"])]
     assert "화면 번호는 3" in mail_outbox.box[1][1]
+    assert "고쳤습니다" in mail_outbox.box[2][1] and "&rarr; <b" in mail_outbox.box[2][1] and ">완료</b>" in mail_outbox.box[2][1]
+    assert ">보류</b>" in mail_outbox.box[3][1] and ">완료</span>" in mail_outbox.box[3][1]                   # 완료 → 보류
+
+
+def test_board_mail_state_only_for_admins(member_server, mail_outbox):
+    port, _, _ = member_server
+    assert "메일 알림 정상" in _get_raw(port, "/board", "admin")[2].decode("utf-8")
+    assert "메일 알림 정상" not in _get_raw(port, "/board", "kim")[2].decode("utf-8")
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "t", "content": "c"}, "kim")[0] == 302
+    mail_outbox.blocked = "로그인 거부(401)"
+    mail_outbox.last_fail = {"at": "2026-12-03 13:40:00", "kind": "auth", "text": "로그인 거부(401)", "subject": "t"}
+    page = _get_raw(port, "/board/1", "admin")[2].decode("utf-8")
+    assert "메일 알림이 멈췄습니다" in page and "HITESS_MAIL_PASSWORD" in page
+    assert "메일 알림이 멈췄습니다" not in _get_raw(port, "/board/1", "kim")[2].decode("utf-8")
 
 
 PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x03\x20\x00\x00\x01\x2c\x08\x02\x00\x00\x00" + b"\x00" * 64)   # 800x300

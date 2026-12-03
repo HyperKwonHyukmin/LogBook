@@ -148,3 +148,134 @@ def test_retry_keeps_logo(tmp_path):
     m.notify("s", "<html><body>x</body></html>", [("a.png", "image/png", b"x", "c@x"), ("l.png", "image/png", b"y", mailer.LOGO_CID)])
     m.drain()
     assert calls == [["c@x", mailer.LOGO_CID], [mailer.LOGO_CID]]
+
+
+RESOLVE_OK = (b'<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>'
+              b'<m:ResolveNamesResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" '
+              b'xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><m:ResponseMessages>'
+              b'<m:ResolveNamesResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode>'
+              b'<m:ResolutionSet TotalItemsInView="1"><t:Resolution><t:Mailbox><t:Name>A1</t:Name>'
+              b'<t:EmailAddress>kim@hd.com</t:EmailAddress></t:Mailbox></t:Resolution></m:ResolutionSet>'
+              b'</m:ResolveNamesResponseMessage></m:ResponseMessages></m:ResolveNamesResponse></s:Body></s:Envelope>')
+
+
+def test_parse_resolve():
+    assert mailer.parse_resolve(RESOLVE_OK) == "kim@hd.com"
+    none = RESOLVE_OK.replace(b'"Success"', b'"Error"').replace(b"NoError", b"ErrorNameResolutionNoResults")
+    assert mailer.parse_resolve(none) is None
+    two = RESOLVE_OK.replace(b"</t:Resolution>", b"</t:Resolution><t:Resolution><t:Mailbox><t:EmailAddress>lee@hd.com"
+                                                 b"</t:EmailAddress></t:Mailbox></t:Resolution>", 1)
+    assert mailer.parse_resolve(two) is None                                      # 여럿이면 아무에게도 안 보냄
+    assert mailer.resolve_email(mailer.Settings(user="u", password="p"), "A1<x>") is None   # 사번 모양이 아니면 묻지도 않음
+
+
+def test_author_mail_skipped_when_address_unknown(tmp_path):
+    sent = []
+    m = mailer.Mailer(mailer.Settings(user="u", password="p"), send=lambda s, subj, body, to, att=(): sent.append(to),
+                      log_file=tmp_path / "mail.log", out=io.StringIO(), resolve=lambda s, eid: {"A1": "a1@hd.com"}.get(eid))
+    m.notify("a", "<html><body>x</body></html>", to_employee="A1")
+    m.notify("b", "<html><body>x</body></html>", to_employee="Z9")
+    m.notify("c", "<html><body>x</body></html>")
+    m.drain()
+    assert sent == [["a1@hd.com"], ["hitess@hd.com"]]
+    assert "Z9 의 메일 주소를 사내 주소록에서 찾지 못해" in (tmp_path / "mail.log").read_text(encoding="utf-8")
+
+
+def test_answer_mail_texts():
+    post = {"id": 1, "title": "검색 느림", "author_name": "김", "status": "접수"}
+    s, b, _ = mailer.answer_mail(post, "권", "고쳤습니다", "http://x/board/1", old_status="접수", new_status="완료")
+    assert s == "[Hi-TESS 게시판] 요청하신 글에 답변이 달렸습니다: 검색 느림" and "<b>김</b>님, 요청하신 글에 <b>권</b>님이 답변을" in b
+    assert "답변 보기" in b and ">완료</b>" in b
+    s, b, _ = mailer.answer_mail(post, "권", "", "http://x/board/1", old_status="접수", new_status="검토 중")
+    assert "처리 상태가 '검토 중'(으)로 바뀌었습니다" in s and "처리 상태를 &#x27;검토 중&#x27;(으)로 바꿨습니다." in b
+
+
+
+# ── 발송 상태와 정기 점검(2026-12-03) ──
+def _status_mailer(tmp_path, send, check=lambda s: None):
+    return mailer.Mailer(mailer.Settings(user="u@test", password="p"), send=send, log_file=tmp_path / "mail.log",
+                         out=io.StringIO(), check=check)
+
+
+def test_status_ok_after_send_and_survives_restart(tmp_path):
+    m = _status_mailer(tmp_path, lambda *a: None)
+    assert m.status()["state"] == "ok" and m.status()["last_ok"] == ""
+    m.notify("a", "<html><body>x</body></html>")
+    m.drain()
+    st = m.status()
+    assert st["state"] == "ok" and st["last_ok"] and st["missed"] == 0
+    again = _status_mailer(tmp_path, lambda *a: None)                  # Portal 재시작
+    assert again.status()["last_ok"] == st["last_ok"]
+    assert mailer.Mailer(mailer.Settings(), log_file=None, out=io.StringIO()).status()["state"] == "off"
+
+
+def test_status_failing_then_recovers(tmp_path, monkeypatch):
+    clock = iter(f"2026-12-03 10:00:{i:02d}" for i in range(60))
+    monkeypatch.setattr(mailer, "_now", lambda: next(clock))
+    fail = {"on": True}
+
+    def send(*a):
+        if fail["on"]:
+            raise mailer.MailError("net", "연결 실패")
+    m = _status_mailer(tmp_path, send)
+    m.notify("a", "<html><body>x</body></html>")
+    m.drain()
+    st = m.status()
+    assert st["state"] == "failing" and st["last_fail"]["kind"] == "net" and st["last_fail"]["subject"] == "a" and st["missed"] == 1
+    fail["on"] = False
+    m.notify("b", "<html><body>x</body></html>")
+    m.drain()
+    assert m.status()["state"] == "ok" and m.status()["missed"] == 0
+
+
+def test_auth_failure_blocks_and_counts_missed(tmp_path):
+    def send(*a):
+        raise mailer.MailError("auth", "로그인 거부(401)")
+    m = _status_mailer(tmp_path, send)
+    m.notify("a", "<html><body>x</body></html>")
+    m.drain()
+    m.notify("b", "<html><body>x</body></html>")                      # 멈춘 뒤 → 보내지 않고 센다
+    st = m.status()
+    assert st["state"] == "blocked" and st["last_fail"]["kind"] == "auth" and st["missed"] == 2
+
+
+def test_check_now_detects_expired_password_without_sending(tmp_path, monkeypatch):
+    clock = iter(f"2026-12-03 11:00:{i:02d}" for i in range(60))
+    monkeypatch.setattr(mailer, "_now", lambda: next(clock))
+    sent, calls = [], []
+
+    def bad(settings):
+        calls.append(settings.sender)
+        raise mailer.MailError("auth", "로그인 거부(401)")
+    m = _status_mailer(tmp_path, lambda *a: sent.append(a), check=bad)
+    assert m.check_now() is False and calls == ["hitess@hd.com"] and sent == []
+    st = m.status()
+    assert st["state"] == "blocked" and st["last_check"]["ok"] is False and st["missed"] == 0
+    assert m.check_now() is False and len(calls) == 1                 # 멈춘 뒤에는 다시 로그인하지 않는다(잠김 방지)
+    good = _status_mailer(tmp_path, lambda *a: None)                   # 암호를 고치고 재시작
+    assert good.status()["state"] == "failing"                         # 지난 실패가 남아 있다가
+    assert good.check_now() is True and good.status()["state"] == "ok"  # 점검이 성공하면 풀린다
+
+
+def test_check_login_reads_resolve_names(monkeypatch):
+    seen = []
+    ok = (b'<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>'
+          b'<m:ResolveNamesResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages"><m:ResponseMessages>'
+          b'<m:ResolveNamesResponseMessage ResponseClass="Error"><m:ResponseCode>ErrorNameResolutionNoResults</m:ResponseCode>'
+          b'</m:ResolveNamesResponseMessage></m:ResponseMessages></m:ResolveNamesResponse></s:Body></s:Envelope>')
+    monkeypatch.setattr(mailer, "ews_call", lambda s, data: seen.append(data) or ok)
+    mailer.check_login(mailer.Settings(user="u", password="p"))
+    assert b"<m:UnresolvedEntry>hitess@hd.com</m:UnresolvedEntry>" in seen[0]
+
+
+def test_mail_state_view():
+    from app.portal import views
+    assert views.mail_state(None) == ""
+    ok = views.mail_state({"state": "ok", "last_ok": "2026-12-03 13:40:12", "last_check": {"at": "2026-12-03 13:00:00", "ok": True}})
+    assert "메일 알림 정상" in ok and "12-03 13:40" in ok and "로그인 점검" in ok
+    assert views.mail_state({"state": "ok"}, quiet=False) == ""
+    warn = views.mail_state({"state": "blocked", "missed": 3, "last_ok": "2026-12-03 09:00:00",
+                             "last_fail": {"at": "2026-12-03 13:40:00", "kind": "auth"}}, quiet=False)
+    assert 'role="alert"' in warn and "메일 알림이 멈췄습니다" in warn and "HITESS_MAIL_PASSWORD" in warn and "3건" in warn
+    assert "·" not in warn + ok
+    assert "꺼짐" in views.mail_state({"state": "off"})

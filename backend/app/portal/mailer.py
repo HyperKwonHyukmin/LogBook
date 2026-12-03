@@ -49,6 +49,8 @@ SUBJECT_TAG = "[Hi-TESS 게시판]"      # ⚠ Hi-TESS 메일함 규칙의 조�
 TIMEOUT = 20.0                         # 메일 한 통(연결과 응답)에 기다리는 시간
 BODY_MAX = 1000                        # 본문에 싣는 글 내용 길이
 QUEUE_MAX = 100
+CHECK_FIRST = 60.0                 # Portal 이 뜬 뒤 첫 점검까지(초)
+CHECK_EVERY = 12 * 3600.0          # 정기 점검 간격(초). 로그인 실패가 잠김으로 번지지 않게 드물게
 
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")   # XML 1.0 에 넣을 수 없는 제어 문자
 _M = "{http://schemas.microsoft.com/exchange/services/2006/messages}"
@@ -167,13 +169,65 @@ def _client(settings: Settings, host: str):
 
 
 def send_ews(settings: Settings, subject: str, body: str, to: list[str], attachments=()) -> None:
-    """한 통 보낸다. 실패하면 MailError. 인증은 한 연결 안에서 주고받는다(NTLM 은 연결에 묶인다)."""
+    """한 통 보낸다. 실패하면 MailError."""
+    check_response(ews_call(settings, soap_message(subject, body, to, attachments)))
+
+
+EMPLOYEE_RE = re.compile(r"^[A-Za-z0-9._-]{2,30}$")
+
+
+def resolve_email(settings: Settings, employee_id: str) -> str | None:
+    """사번(Windows 계정 이름) → 회사 메일 주소. 사내 주소록(EWS ResolveNames, 읽기만)에서 딱 하나 나올 때만 돌려준다.
+    2026-12-03 실측: A476854 → 그 사람 주소 하나, 없는 사번 → ErrorNameResolutionNoResults."""
+    if not EMPLOYEE_RE.fullmatch(employee_id or ""):
+        return None
+    xml = ('<?xml version="1.0" encoding="utf-8"?>'
+           '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" '
+           'xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types" '
+           'xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages">'
+           '<soap:Header><t:RequestServerVersion Version="Exchange2016"/></soap:Header><soap:Body>'
+           '<m:ResolveNames ReturnFullContactData="false" SearchScope="ActiveDirectory">'
+           f'<m:UnresolvedEntry>{_xml(employee_id)}</m:UnresolvedEntry></m:ResolveNames></soap:Body></soap:Envelope>')
+    return parse_resolve(ews_call(settings, xml.encode("utf-8")))
+
+
+def check_login(settings: Settings) -> None:
+    """정기 점검(2026-12-03): 메일을 보내지 않고 로그인만 확인한다. 보내는 주소를 주소록에서 찾는 읽기 요청 하나.
+    암호가 만료되면 다음 글이 올라오기 전에 알아채려고 둔다. 실패하면 MailError."""
+    xml = ('<?xml version="1.0" encoding="utf-8"?>'
+           '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" '
+           'xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types" '
+           'xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages">'
+           '<soap:Header><t:RequestServerVersion Version="Exchange2016"/></soap:Header><soap:Body>'
+           '<m:ResolveNames ReturnFullContactData="false" SearchScope="ActiveDirectory">'
+           f'<m:UnresolvedEntry>{_xml(settings.sender)}</m:UnresolvedEntry></m:ResolveNames></soap:Body></soap:Envelope>')
+    parse_resolve(ews_call(settings, xml.encode("utf-8")))
+
+
+def parse_resolve(payload: bytes) -> str | None:
+    try:
+        root = ET.fromstring(payload)
+    except ET.ParseError:
+        raise MailError("ews", "주소록 응답을 읽지 못했습니다")
+    msg = next((el for el in root.iter() if el.tag.endswith("ResolveNamesResponseMessage")), None)
+    if msg is None:
+        raise MailError("ews", "주소록 응답에 결과가 없습니다")
+    code = msg.findtext(f"{_M}ResponseCode") or ""
+    if code == "ErrorNameResolutionNoResults":
+        return None
+    if msg.get("ResponseClass") != "Success":
+        raise MailError("ews", f"주소록 찾기 실패 {code}".strip())
+    found = [el.text.strip() for el in msg.iter() if el.tag.endswith("}EmailAddress") and el.text and "@" in el.text]
+    return found[0] if len(found) == 1 else None
+
+
+def ews_call(settings: Settings, data: bytes) -> bytes:
+    """EWS 에 SOAP 하나를 보내고 응답 본문을 돌려준다. 인증은 한 연결 안에서 주고받는다(NTLM 은 연결에 묶인다)."""
     if not settings.ready:
         raise MailError("setup", "HITESS_MAIL_USER 나 HITESS_MAIL_PASSWORD 가 없습니다")
     url = urlsplit(settings.ews)
     if url.scheme != "https" or not url.hostname:
         raise MailError("setup", "HITESS_MAIL_EWS 는 https 주소여야 합니다")
-    data = soap_message(subject, body, to, attachments)
     conn = http.client.HTTPSConnection(url.hostname, url.port or 443, timeout=TIMEOUT, context=ssl.create_default_context())
     try:
         client = _client(settings, url.hostname)
@@ -200,7 +254,7 @@ def send_ews(settings: Settings, subject: str, body: str, to: list[str], attachm
             raise MailError("auth", "로그인 거부(401): 인증 주고받기가 끝나지 않았습니다")
         if resp.status != 200:
             raise MailError("http", f"EWS 응답 {resp.status} {resp.reason}")
-        check_response(payload)
+        return payload
     finally:
         conn.close()
 
@@ -332,7 +386,7 @@ def signature_html(logo_cid: str = "", contact: dict | None = None) -> str:
 <div style="font-size:12px;color:#686D74;line-height:1.6;margin-top:6px">{sep.join(who)}</div>
 <div style="font-size:12px;line-height:1.6">{goes}</div></td></tr></table></td></tr>
 <tr><td style="padding:14px 22px 24px;font-family:{FONT};font-size:11.5px;line-height:1.6;color:#90959C">
-게시판에 글이 올라오면 자동으로 보내는 알림입니다. 이 메일에 회신하면 전달되지 않으니, 답은 게시판에 남겨 주세요.</td></tr>"""
+Hi-TESS 게시판에서 자동으로 보내는 알림입니다. 이 메일에 회신하면 Hi-TESS 메일함({DEFAULT_SENDER})으로 갑니다. 다른 분도 볼 수 있게 답은 게시판에 남겨 주시면 좋습니다.</td></tr>"""
 
 
 def html_page(lead: str, when: str, title: str, content: str, link: str, images, left: int = 0, clipped: bool = False,
@@ -395,19 +449,60 @@ def reply_mail(post: dict, author_name: str, content: str, link: str, images=(),
     return subject, page, picked + ([logo] if logo else [])
 
 
+def answer_mail(post: dict, dev_name: str, content: str, link: str, images=(), old_status: str = "", new_status: str = "",
+                when: str = "") -> tuple[str, str, list]:
+    """개발자 답변이나 상태 변경을 요청한 사람에게 알린다 → (제목, HTML, 첨부)."""
+    title = post.get("title", "")
+    author = (post.get("author_name") or "").strip()
+    dev = (dev_name or "").strip() or "개발자"
+    changed = bool(new_status) and new_status != old_status
+    if content.strip() or images:
+        subject = f"{SUBJECT_TAG} 요청하신 글에 답변이 달렸습니다: {title}"
+        lead = f'{f"<b>{_esc(author)}</b>님, " if author else ""}요청하신 글에 <b>{_esc(dev)}</b>님이 답변을 남겼습니다.'
+    else:
+        subject = f"{SUBJECT_TAG} 요청하신 글의 처리 상태가 '{new_status}'(으)로 바뀌었습니다: {title}"
+        lead = f'{f"<b>{_esc(author)}</b>님, " if author else ""}요청하신 글의 처리 상태가 바뀌었습니다.'
+    if changed:
+        lead += (f'<div style="margin-top:8px;font-size:13.5px;color:#4E5359">처리 상태 '
+                 f'<span style="color:#90959C">{_esc(old_status or "접수")}</span> &rarr; '
+                 f'<b style="color:#002554">{_esc(new_status)}</b></div>')
+    text, clipped = _clip(content)
+    picked, left = pick_images(images)
+    logo = logo_attachment()
+    page = html_page(lead, when_text(when or time.strftime("%Y-%m-%d %H:%M")), title, text or (f"처리 상태를 '{new_status}'(으)로 바꿨습니다." if changed else ""),
+                     link, picked, left, clipped, button="답변 보기", logo_cid=logo[3] if logo else "")
+    return subject, page, picked + ([logo] if logo else [])
+
+
 # ── 뒤에서 보내기 ─────────────────────────────────────────────────────────
+def _now() -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
 class Mailer:
     """notify() 는 큐에 넣고 바로 돌아온다. 예외를 밖으로 내지 않는다(글 저장을 막지 않게)."""
 
-    def __init__(self, settings: Settings | None = None, send=send_ews, log_file: Path | None = LOG_FILE, out=None):
+    def __init__(self, settings: Settings | None = None, send=send_ews, log_file: Path | None = LOG_FILE, out=None,
+                 resolve=resolve_email, check=check_login):
         self.settings = settings if settings is not None else load_settings()
         self._send = send
+        self._resolve = resolve
+        self._emails: dict[str, str] = {}     # 사번 → 주소(프로세스가 도는 동안만)
         self._log_file = log_file
         self._out = out if out is not None else sys.stdout
         self._queue: queue.Queue = queue.Queue(maxsize=QUEUE_MAX)
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self.blocked = ""                  # 로그인이 거부된 뒤에는 보내지 않는다(계정 잠김 방지)
+        # 발송 상태(관리자 게시판 화면에 보인다, 2026-12-03). 끊겨도 아무도 모르는 일을 막으려고 mail-status.json 에 남긴다.
+        self._check = check
+        self._status_file = log_file.with_name("mail-status.json") if log_file is not None else None
+        self.last_ok = ""                  # 마지막으로 보낸 때
+        self.last_fail: dict = {}          # {at, kind, text, subject}
+        self.last_check: dict = {}         # {at, ok}
+        self.missed = 0                    # 마지막 실패 뒤 못 보낸 알림 수
+        self._checker: threading.Thread | None = None
+        self._load_status()
 
     @property
     def enabled(self) -> bool:
@@ -432,14 +527,107 @@ class Mailer:
             except OSError:
                 pass
 
-    def notify(self, subject: str, body: str, attachments=()) -> bool:
+    # ── 발송 상태 ──
+    def _load_status(self) -> None:
+        if self._status_file is None:
+            return
+        try:
+            data = json.loads(self._status_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        self.last_ok = str(data.get("last_ok") or "")
+        self.last_fail = data.get("last_fail") if isinstance(data.get("last_fail"), dict) else {}
+        self.last_check = data.get("last_check") if isinstance(data.get("last_check"), dict) else {}
+        self.missed = int(data.get("missed") or 0)
+
+    def _save_status(self) -> None:
+        if self._status_file is None:
+            return
+        try:
+            self._status_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._status_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"last_ok": self.last_ok, "last_fail": self.last_fail, "last_check": self.last_check,
+                                       "missed": self.missed}, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(tmp, self._status_file)
+        except OSError:
+            pass
+
+    def _mark_ok(self) -> None:
+        self.last_ok = _now()
+        self.missed = 0
+        self._save_status()
+
+    def _mark_fail(self, kind: str, text: str, subject: str) -> None:
+        self.last_fail = {"at": _now(), "kind": kind, "text": text, "subject": subject}
+        self.missed += 1 if subject else 0
+        self._save_status()
+
+    def _mark_missed(self) -> None:
+        self.missed += 1
+        self._save_status()
+
+    def status(self) -> dict:
+        """state: off(설정 없음) | ok | failing(마지막 시도가 실패) | blocked(로그인 거부로 멈춤)."""
+        if not self.enabled:
+            state = "off"
+        elif self.blocked:
+            state = "blocked"
+        else:
+            good = max(self.last_ok, str(self.last_check.get("at") or "") if self.last_check.get("ok") else "")
+            fail = str(self.last_fail.get("at") or "")
+            state = "failing" if fail and fail > good else "ok"
+        return {"state": state, "last_ok": self.last_ok, "last_fail": dict(self.last_fail), "last_check": dict(self.last_check),
+                "missed": self.missed if state in ("failing", "blocked") else 0, "sender": self.settings.sender}
+
+    def check_now(self) -> bool:
+        """로그인 점검 한 번. 멈춘 뒤에는 하지 않는다(잠김 방지 — 암호를 고치고 Portal 을 다시 시작하면 처음부터)."""
+        if not self.enabled or self.blocked:
+            return False
+        try:
+            self._check(self.settings)
+        except MailError as exc:
+            self.last_check = {"at": _now(), "ok": False}
+            self._mark_fail(exc.kind, str(exc), "")
+            if exc.kind == "auth":
+                self.blocked = str(exc)
+                self.log("WARNING", f"점검: {exc} — 알림을 멈춥니다. backend\\.env 의 HITESS_MAIL_PASSWORD 를 고친 뒤 "
+                                    f"Server Manager 에서 Portal 을 다시 시작하세요.")
+            else:
+                self.log("WARNING", f"점검 실패({exc.kind}) {exc}")
+            return False
+        except Exception as exc:          # noqa: BLE001 — 점검 스레드가 죽지 않게
+            self.last_check = {"at": _now(), "ok": False}
+            self._mark_fail("error", type(exc).__name__, "")
+            self.log("WARNING", f"점검 실패({type(exc).__name__})")
+            return False
+        self.last_check = {"at": _now(), "ok": True}
+        self._save_status()
+        self.log("INFO", "점검: 메일 계정 로그인 정상")
+        return True
+
+    def start_checks(self, first: float = CHECK_FIRST, every: float = CHECK_EVERY) -> None:
+        if not self.enabled or self._checker is not None:
+            return
+
+        def loop() -> None:
+            time.sleep(first)
+            while True:
+                self.check_now()
+                time.sleep(every)
+
+        self._checker = threading.Thread(target=loop, name="portal-mail-check", daemon=True)
+        self._checker.start()
+
+    def notify(self, subject: str, body: str, attachments=(), to_employee: str = "") -> bool:
+        """to_employee 가 없으면 Hi-TESS 메일함 자신(→ 관리자 규칙), 있으면 그 사번의 회사 주소로 보낸다."""
         try:
             if not self.enabled:
                 return False
             if self.blocked:
+                self._mark_missed()
                 self.log("WARNING", f"보내지 않음(로그인 거부 뒤 멈춤): {subject}")
                 return False
-            self._queue.put_nowait((subject, body, list(attachments or [])))
+            self._queue.put_nowait((subject, body, list(attachments or []), to_employee))
             with self._lock:
                 if self._thread is None or not self._thread.is_alive():
                     self._thread = threading.Thread(target=self._run, name="portal-mailer", daemon=True)
@@ -453,14 +641,23 @@ class Mailer:
 
     def _run(self) -> None:
         while True:
-            subject, body, attachments = self._queue.get()
+            subject, body, attachments, to_employee = self._queue.get()
             try:
                 if self.blocked:
+                    self._mark_missed()
                     self.log("WARNING", f"보내지 않음(로그인 거부 뒤 멈춤): {subject}")
                     continue
                 started = time.monotonic()
+                to = [self.settings.sender]
+                if to_employee:
+                    address = self._emails.get(to_employee) or self._resolve(self.settings, to_employee)
+                    if not address:
+                        self.log("WARNING", f"{to_employee} 의 메일 주소를 사내 주소록에서 찾지 못해 보내지 않음: {subject}")
+                        continue
+                    self._emails[to_employee] = address
+                    to = [address]
                 try:
-                    self._send(self.settings, subject, body, [self.settings.sender], attachments)
+                    self._send(self.settings, subject, body, to, attachments)
                 except MailError as exc:
                     keep = [a for a in attachments if a[3] == LOGO_CID]
                     if len(keep) == len(attachments) or exc.kind not in ("ews", "http"):
@@ -470,9 +667,12 @@ class Mailer:
                     note = ('<p style="font-family:Malgun Gothic,sans-serif;font-size:13px;color:#A34A07">'
                             '붙인 그림을 메일에 싣지 못했습니다. 게시판에서 보세요.</p>')
                     body = body.replace("</body>", note + "</body>", 1)
-                    self._send(self.settings, subject, body, [self.settings.sender], keep)
-                self.log("INFO", f"보냄({time.monotonic() - started:.1f}초, 그림 {len(attachments)}장): {subject}")
+                    self._send(self.settings, subject, body, to, keep)
+                self._mark_ok()
+                self.log("INFO", f"보냄({time.monotonic() - started:.1f}초, 그림 {len(attachments)}장"
+                                 f"{', 작성자 ' + to_employee if to_employee else ''}): {subject}")
             except MailError as exc:
+                self._mark_fail(exc.kind, str(exc), subject)
                 if exc.kind == "auth":
                     self.blocked = str(exc)
                     self.log("WARNING", f"{exc} — 알림을 멈춥니다. backend\\.env 의 HITESS_MAIL_PASSWORD 를 고친 뒤 "
@@ -480,6 +680,7 @@ class Mailer:
                 else:
                     self.log("WARNING", f"못 보냄({exc.kind}) {exc}: {subject}")
             except Exception as exc:      # noqa: BLE001 — 스레드가 죽지 않게
+                self._mark_fail("error", type(exc).__name__, subject)
                 self.log("WARNING", f"못 보냄({type(exc).__name__}): {subject}")
             finally:
                 self._queue.task_done()
