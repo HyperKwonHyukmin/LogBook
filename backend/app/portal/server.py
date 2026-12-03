@@ -428,7 +428,7 @@ class Handler(BaseHTTPRequestHandler):
         post = self._post_of(path)
         if post is None:
             return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "없거나 지워진 요청입니다.", user, font), send_body)
-        note = {"saved": "답변을 등록했습니다.", "new": "요청을 등록했습니다. 개발자가 확인하면 이 글에 답변과 처리 상태가 적힙니다."}.get(
+        note = {"saved": "답변을 등록했습니다.", "removed": "답변을 지웠습니다.", "new": "요청을 등록했습니다. 개발자가 확인하면 이 글에 답변과 처리 상태가 적힙니다."}.get(
             (params.get("done") or [""])[0], "")
         return self._page(HTTPStatus.OK, views.board_post(post, user, font, note, self.board.replies(post["id"]),
                                                           files=self.board.files(post["id"]), mail=self._mail_state(user)), send_body)
@@ -469,6 +469,15 @@ class Handler(BaseHTTPRequestHandler):
         if post is None:
             return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "없거나 지워진 요청입니다.", user, font), True)
         is_admin = bool(user.get("is_admin"))
+        one = re.fullmatch(r"/board/\d+/reply/(\d+)/delete", path)
+        if one:                                  # 답변 하나 지우기(2026-12-03): 개발자는 모든 답변, 작성자는 자기 덧붙임만
+            row = self.board.reply_row(post["id"], int(one.group(1)))
+            if row is None:
+                return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "없거나 이미 지운 답변입니다.", user, font), True)
+            if not (is_admin or (row["author_id"] == by and not row["is_dev"])):
+                return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "자기가 쓴 답변만 지울 수 있습니다.", user, font), True)
+            self.board.delete_reply(post["id"], row["id"], by=by)
+            return self._redirect(f"/board/{post['id']}?done=removed")
         if path.endswith("/reply") or path.endswith("/answer"):
             if not (is_admin or post["author_id"] == by):
                 return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "답변은 개발자와 이 요청을 쓴 사람만 남길 수 있습니다.", user, font), True)
@@ -652,7 +661,7 @@ class Handler(BaseHTTPRequestHandler):
         form["_images"] = images
         if path == "/join":
             return self._join("", True, form)
-        if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply|delete)", path):
+        if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply|delete|reply/\d+/delete)", path):
             return self._board_post(path, form)
         return self._not_found(True)
 

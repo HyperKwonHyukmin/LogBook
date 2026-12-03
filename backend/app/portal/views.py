@@ -209,6 +209,19 @@ form.dropping textarea{border-color:var(--brand)}
 .post .shots.one{display:block}
 .post .shots.one a{display:inline-block;max-width:100%}
 .post .shots.one img{width:auto;max-width:100%;height:auto;max-height:460px;object-fit:contain}
+/* 답변 하나 지우기(2026-12-03): 휴지통은 머리 오른쪽, 펼치면 머리 아래 확인 띠 */
+.post{position:relative}
+.post.can-rm > header time{margin-right:34px}
+.rm > summary{position:absolute;top:9px;right:10px;display:grid;place-items:center;width:28px;height:28px;border-radius:6px;
+  color:var(--n-400);cursor:pointer;list-style:none}
+.rm > summary::-webkit-details-marker{display:none}
+.rm > summary svg{width:16px;height:16px}
+.rm > summary:hover,.rm[open] > summary{background:var(--danger-subtle);color:var(--danger)}
+.rm > summary:focus-visible{outline:2px solid var(--brand-ring);outline-offset:1px}
+.rm-ask{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 20px;border-bottom:1px solid #F4C7C1;
+  background:var(--danger-subtle);font-size:13.5px;color:var(--n-800)}
+.rm-ask span{flex:1;min-width:200px}
+.rm-ask .btn{height:32px;padding:0 14px;font-size:13.5px}
 .readonly{margin-left:50px;padding:14px 18px;border:1px dashed var(--n-250);border-radius:10px;font-size:13.5px;color:var(--n-600)}
 aside.facts{position:sticky;top:20px}
 .facts .box{border:1px solid var(--n-200);border-radius:10px;background:var(--n-0)}
@@ -414,7 +427,8 @@ def _initial(name: str) -> str:
     return name[:1] or "?"
 
 
-def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: bool, pics: list[dict] | None = None) -> str:
+def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: bool, pics: list[dict] | None = None,
+                remove: str = "") -> str:
     """대화 한 칸: 왼쪽 동그라미(이름 첫 글자, 개발자는 네이비)와 글 상자. 동그라미들은 세로선(.turns::before)으로 이어진다."""
     who = f'<b>{esc(name)}</b>' + (f'<span class="dept">{esc(dept)}</span>' if dept else "")
     tag = f'<span class="role{" dev" if dev else ""}">{esc(role)}</span>' if role else ""
@@ -424,9 +438,14 @@ def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: 
         shots = f'<div class="shots{" one" if len(pics) == 1 else ""}">' + "".join(
             f'<a href="/board/files/{int(p["id"])}" target="_blank" rel="noopener" title="원래 크기로 보기">'
             f'<img src="/board/files/{int(p["id"])}" alt="{esc(p.get("name") or "붙인 그림")}" loading="lazy"></a>' for p in pics) + "</div>"
+    rm = ""
+    if remove:                             # 답변 하나 지우기: 접힌 확인을 거친다(글 지우기와 같은 방식)
+        rm = (f'<details class="rm"><summary title="이 답변 지우기" aria-label="이 답변 지우기">{ICON_TRASH}</summary>'
+              f'<form class="rm-ask" method="post" action="{esc(remove)}"><span>이 답변을 지울까요? 붙인 그림도 함께 사라집니다.</span>'
+              f'<button class="btn danger" type="submit">지우기</button></form></details>')
     return (f'<div class="turn{" dev" if dev else ""}"><span class="av" aria-hidden="true">{esc(_initial(name))}</span>'
-            f'<article class="post{" dev" if dev else ""}"><header>{who}{tag}<time>{esc(stamp)}</time></header>'
-            f'{text}{shots}</article></div>')
+            f'<article class="post{" dev" if dev else ""}{" can-rm" if rm else ""}"><header>{who}{tag}<time>{esc(stamp)}</time></header>'
+            f'{rm}{text}{shots}</article></div>')
 
 
 IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp"
@@ -515,8 +534,10 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
         answers += 1
         same = r["author_id"] == post["author_id"] and not r["is_dev"]
         role = "개발자" if r["is_dev"] else ("작성자" if same else "")
+        can_rm = bool(r["id"]) and (is_dev or (r["author_id"] == user.get("employee_id") and not r["is_dev"]))
         blocks.append(_post_block(r["author_name"] or ("개발자" if r["is_dev"] else ""), "", r["created_at"], r["content"], role,
-                                  bool(r["is_dev"]), by_reply.get(r["id"]) if r["id"] else None))
+                                  bool(r["is_dev"]), by_reply.get(r["id"]) if r["id"] else None,
+                                  remove=f'/board/{post["id"]}/reply/{int(r["id"])}/delete' if can_rm else ""))
     flash = f'<p class="done" role="status">{esc(note)}</p>' if note else ""
     err = f'<p class="err" role="alert">{esc(error)}</p>' if error else ""
     if is_dev or mine:

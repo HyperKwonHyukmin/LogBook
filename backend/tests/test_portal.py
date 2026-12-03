@@ -648,6 +648,34 @@ def test_board_mail_state_only_for_admins(member_server, mail_outbox):
     assert "메일 알림이 멈췄습니다" not in _get_raw(port, "/board/1", "kim")[2].decode("utf-8")
 
 
+def test_board_delete_one_reply(member_server):
+    port, store, _ = member_server
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "t", "content": "c"}, "kim")[0] == 302
+    assert _post_files(port, "/board/1/reply", {"content": "덧붙임 하나"}, [("a.png", PNG, "image/png")], "kim")[0] == 302
+    assert _post(port, "/board/1/reply", {"content": "개발자 답", "status": "검토 중"}, "admin")[0] == 302
+    rows = store.replies(1)
+    mine_id = next(r["id"] for r in rows if r["content"] == "덧붙임 하나")
+    dev_id = next(r["id"] for r in rows if r["content"] == "개발자 답")
+    status_id = next(r["id"] for r in rows if r["kind"] == "status")
+    pic = store.files(1)[0]["id"]
+    assert _get_raw(port, f"/board/files/{pic}", "kim")[0] == 200
+    page = _get_raw(port, "/board/1", "kim")[2].decode("utf-8")
+    assert f"/board/1/reply/{mine_id}/delete" in page and f"/board/1/reply/{dev_id}/delete" not in page   # 작성자는 자기 덧붙임만
+    assert _post(port, f"/board/1/reply/{dev_id}/delete", {}, "kim")[0] == 403
+    assert _post(port, f"/board/1/reply/{mine_id}/delete", {}, "lee")[0] == 403                     # 남의 덧붙임
+    assert _post(port, f"/board/1/reply/{status_id}/delete", {}, "admin")[0] == 404                 # 상태 변경 기록은 못 지움
+    status, headers, _ = _post(port, f"/board/1/reply/{mine_id}/delete", {}, "kim")
+    assert status == 302 and headers["Location"] == "/board/1?done=removed"
+    assert [r["content"] for r in store.replies(1)] == ["개발자 답", "검토 중"]
+    assert store.files(1) == [] and _get_raw(port, f"/board/files/{pic}", "kim")[0] == 404           # 그림도 숨김
+    assert store.list()[0]["reply_count"] == 1
+    assert _post(port, f"/board/1/reply/{mine_id}/delete", {}, "kim")[0] == 404                      # 이미 지움
+    admin_page = _get_raw(port, "/board/1?done=removed", "admin")[2].decode("utf-8")
+    assert "답변을 지웠습니다." in admin_page and f"/board/1/reply/{dev_id}/delete" in admin_page
+    assert _post(port, f"/board/1/reply/{dev_id}/delete", {}, "admin")[0] == 302                     # 개발자는 모든 답변
+    assert [r["kind"] for r in store.replies(1)] == ["status"]
+
+
 PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x03\x20\x00\x00\x01\x2c\x08\x02\x00\x00\x00" + b"\x00" * 64)   # 800x300
 
 

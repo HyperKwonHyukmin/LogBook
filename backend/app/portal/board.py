@@ -5,6 +5,7 @@ WorkBench 의 User Requests 를 없앨 예정이라(사용자 결정) 요청은 
 - 지우기는 표시만 한다(deleted_at). 되돌릴 일이 생기면 그 칸을 비우면 된다.
 - 쓰기는 한 번에 하나(잠금). 안내 프로그램은 한 프로세스다.
 - 답변은 대화(replies)로 쌓는다: 개발자 답변, 작성자 덧붙임, 상태 변경 기록(kind='status'). 예전 한 칸 답변(requests.answer)은 읽을 때 첫 답변으로 보인다.
+- 답변 하나 지우기(2026-12-03): replies.deleted_at 표시만. 지운 답변과 그 그림은 대화, 목록 숫자, 그림 주소에서 모두 빠진다. 상태 변경 기록은 지우지 않는다.
 - 그림(2026-12-03): 글과 답변에 화면 캡처를 붙인다. 파일은 board.sqlite3 옆 board-files/<글 번호>/ 에, 목록은 files 표.
   PNG, JPEG, GIF, WEBP 만 받고 종류는 파일 앞 바이트로 정한다(브라우저가 보낸 이름과 종류는 믿지 않는다, SVG 는 스크립트가 들어갈 수 있어 받지 않음).
   ⚠ 이 폴더도 MySQL 백업에 들어가지 않는다 — board.sqlite3 와 같이 복사해 둔다.
@@ -116,6 +117,11 @@ class Board:
         con.row_factory = sqlite3.Row
         if not self._ready:
             con.executescript(SCHEMA)
+            have = {r["name"] for r in con.execute("PRAGMA table_info(replies)")}
+            for col in ("deleted_at TEXT", "deleted_by TEXT NOT NULL DEFAULT ''"):      # 답변 하나 지우기(2026-12-03)
+                if col.split()[0] not in have:
+                    con.execute(f"ALTER TABLE replies ADD COLUMN {col}")
+            con.commit()
             self._ready = True
         return con
 
@@ -147,9 +153,11 @@ class Board:
             where.append("(r.title LIKE ? ESCAPE '\\' OR r.content LIKE ? ESCAPE '\\')")
             args += [like, like]
         sql = ("SELECT r.id, r.created_at, r.author_id, r.author_name, r.author_department, r.target, r.title, r.status, "
-               "(SELECT COUNT(*) FROM replies p WHERE p.request_id = r.id AND p.kind = 'reply') + (r.answer != '') AS reply_count, "
-               "COALESCE((SELECT MAX(p.created_at) FROM replies p WHERE p.request_id = r.id AND p.kind = 'reply'), r.answered_at) AS last_reply_at, "
-               "COALESCE((SELECT p.is_dev FROM replies p WHERE p.request_id = r.id AND p.kind = 'reply' ORDER BY p.id DESC LIMIT 1), r.answer != '') AS last_dev "
+               "(SELECT COUNT(*) FROM replies p WHERE p.request_id = r.id AND p.kind = 'reply' AND p.deleted_at IS NULL) + (r.answer != '') AS reply_count, "
+               "COALESCE((SELECT MAX(p.created_at) FROM replies p WHERE p.request_id = r.id AND p.kind = 'reply' AND p.deleted_at IS NULL), "
+               "r.answered_at) AS last_reply_at, "
+               "COALESCE((SELECT p.is_dev FROM replies p WHERE p.request_id = r.id AND p.kind = 'reply' AND p.deleted_at IS NULL "
+               "ORDER BY p.id DESC LIMIT 1), r.answer != '') AS last_dev "
                f"FROM requests r WHERE {' AND '.join(where)} ORDER BY r.id DESC LIMIT ?")
         with self._lock, self._open() as con:
             rows = con.execute(sql, (*args, limit)).fetchall()
@@ -174,7 +182,7 @@ class Board:
         with self._lock, self._open() as con:
             head = con.execute("SELECT answer, answered_at, answered_by FROM requests WHERE id = ?", (request_id,)).fetchone()
             rows = [dict(r) for r in con.execute("SELECT id, created_at, author_id, author_name, is_dev, kind, content FROM replies "
-                                                 "WHERE request_id = ? ORDER BY id", (request_id,)).fetchall()]
+                                                 "WHERE request_id = ? AND deleted_at IS NULL ORDER BY id", (request_id,)).fetchall()]
         if head and head["answer"]:
             rows.insert(0, {"id": 0, "created_at": head["answered_at"] or "", "author_id": head["answered_by"], "author_name": "",
                             "is_dev": 1, "kind": "reply", "content": head["answer"]})
@@ -235,14 +243,15 @@ class Board:
     def files(self, request_id: int) -> list[dict]:
         """글 하나의 그림 목록(오래된 것이 위). reply_id 가 None 이면 글 본문의 그림."""
         with self._lock, self._open() as con:
-            rows = con.execute("SELECT id, reply_id, name, mime, size FROM files WHERE request_id = ? ORDER BY id", (request_id,)).fetchall()
+            rows = con.execute("SELECT f.id, f.reply_id, f.name, f.mime, f.size FROM files f LEFT JOIN replies p ON p.id = f.reply_id "
+                               "WHERE f.request_id = ? AND p.deleted_at IS NULL ORDER BY f.id", (request_id,)).fetchall()
         return [dict(r) for r in rows]
 
     def file(self, file_id: int) -> dict | None:
         """그림 하나(지운 글의 것은 None). path = 디스크 위치."""
         with self._lock, self._open() as con:
-            row = con.execute("SELECT f.* FROM files f JOIN requests r ON r.id = f.request_id "
-                              "WHERE f.id = ? AND r.deleted_at IS NULL AND f.stored != ''", (file_id,)).fetchone()
+            row = con.execute("SELECT f.* FROM files f JOIN requests r ON r.id = f.request_id LEFT JOIN replies p ON p.id = f.reply_id "
+                              "WHERE f.id = ? AND r.deleted_at IS NULL AND p.deleted_at IS NULL AND f.stored != ''", (file_id,)).fetchone()
         if row is None:
             return None
         out = dict(row)
@@ -284,6 +293,20 @@ class Board:
             new_id = int(cur.lastrowid or 0)
             self._save_images(con, new_id, None, author_id, now, pics)
             return new_id
+
+    def reply_row(self, request_id: int, reply_id: int) -> dict | None:
+        """답변 하나(지운 것과 상태 변경 기록은 None). 지우기 권한을 볼 때 쓴다."""
+        with self._lock, self._open() as con:
+            row = con.execute("SELECT id, request_id, author_id, is_dev, kind FROM replies "
+                              "WHERE id = ? AND request_id = ? AND kind = 'reply' AND deleted_at IS NULL", (reply_id, request_id)).fetchone()
+        return dict(row) if row else None
+
+    def delete_reply(self, request_id: int, reply_id: int, *, by: str) -> bool:
+        """답변 하나를 지운 것으로 표시한다(그림도 함께 숨겨진다). 상태 변경 기록은 지우지 않는다."""
+        with self._lock, self._open() as con:
+            cur = con.execute("UPDATE replies SET deleted_at = ?, deleted_by = ? WHERE id = ? AND request_id = ? AND kind = 'reply' "
+                              "AND deleted_at IS NULL", (_now(), by, reply_id, request_id))
+            return cur.rowcount == 1
 
     def delete(self, request_id: int, *, by: str) -> bool:
         with self._lock, self._open() as con:
