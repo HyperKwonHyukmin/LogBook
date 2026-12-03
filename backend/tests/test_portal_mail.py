@@ -29,7 +29,12 @@ def test_disabled_without_password_sends_nothing(tmp_path):
 def test_soap_escapes_user_text():
     xml = mailer.soap_message("a <b> & c", "x\x01y </t:Body><evil/>", ["k@hd.com"]).decode("utf-8")
     assert "a &lt;b&gt; &amp; c" in xml and "xy &lt;/t:Body&gt;&lt;evil/&gt;" in xml and "\x01" not in xml
-    assert 'MessageDisposition="SendAndSaveCopy"' in xml and 'BodyType="Text"' in xml and "<t:EmailAddress>k@hd.com</t:EmailAddress>" in xml
+    assert 'MessageDisposition="SendAndSaveCopy"' in xml and 'BodyType="HTML"' in xml and "<t:EmailAddress>k@hd.com</t:EmailAddress>" in xml
+    assert "<t:Attachments>" not in xml
+    xml = mailer.soap_message("s", "b", ["k@hd.com"], [("a.png", "image/png", b"abc", "c1@x")]).decode("utf-8")
+    # 스키마 순서: Subject, Body, Attachments, ToRecipients
+    assert xml.index("</t:Body>") < xml.index("<t:Attachments>") < xml.index("<t:ToRecipients>")
+    assert "<t:ContentId>c1@x</t:ContentId><t:IsInline>true</t:IsInline><t:Content>YWJj</t:Content>" in xml
 
 
 def test_check_response():
@@ -67,7 +72,7 @@ def test_other_failures_keep_sending(tmp_path):
     results = iter([mailer.MailError("net", "끊김"), None])
     sent = []
 
-    def flaky(settings, subject, body, to):
+    def flaky(settings, subject, body, to, attachments=()):
         err = next(results)
         if err:
             raise err
@@ -83,10 +88,38 @@ def test_other_failures_keep_sending(tmp_path):
 
 
 def test_mail_text_clips_long_content():
-    post = {"id": 3, "title": "t", "target": "WorkBench", "author_name": "김", "author_department": "", "created_at": "2026-12-03 10:00",
-            "content": "가" * 1500}
-    subject, body = mailer.new_post_mail(post, "http://hitess.hd.com/board/3")
-    assert subject == "[Hi-TESS 게시판] 새 글: t" and "가" * 1000 in body and "가" * 1001 not in body and "뒷부분 생략" in body
-    assert "작성자: 김\n" in body
-    subject, body = mailer.reply_mail(post, "", "덧붙임", "http://x/board/3", when="2026-12-03 11:00")
-    assert subject == "[Hi-TESS 게시판] 댓글: t" and "(이름 없음)" in body and "덧붙임" in body
+    post = {"id": 3, "title": "t", "target": "기타", "author_name": "김", "author_department": "", "created_at": "2026-12-03 10:00",
+            "content": "가" * 1500 + "\n둘째 줄"}
+    subject, body, att = mailer.new_post_mail(post, "http://hitess.hd.com/board/3")
+    assert subject == "[Hi-TESS 게시판] 김님의 새 요청: t" and att == []
+    assert "가" * 1000 in body and "가" * 1001 not in body and "앞부분만 실었습니다" in body
+    assert "<b>김</b>님이 요청을 남겼습니다" in body and "12월 3일(목) 오전 10:00" in body
+    subject, body, _ = mailer.reply_mail(post, "", "덧붙임\n줄", "http://x/board/3", when="2026-12-03 13:05")
+    assert subject == "[Hi-TESS 게시판] 이름 없는 사용자님의 덧붙임: t" and "덧붙임<br>줄" in body and "오후 1:05" in body
+
+
+def test_image_size_and_budget():
+    png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (1920).to_bytes(4, "big") + (1080).to_bytes(4, "big")
+    gif = b"GIF89a" + (300).to_bytes(2, "little") + (200).to_bytes(2, "little")
+    jpg = b"\xff\xd8\xff\xe0\x00\x04ab\xff\xc0\x00\x11\x08" + (480).to_bytes(2, "big") + (640).to_bytes(2, "big") + b"\x03" + b"\x00" * 20
+    assert mailer.image_size(png) == (1920, 1080) and mailer.image_size(gif) == (300, 200) and mailer.image_size(jpg) == (640, 480)
+    assert mailer.image_size(b"nope") is None
+    picked, left = mailer.pick_images([("a", "image/png", b"x" * 6), ("b", "image/png", b"x" * 6), ("c", "image/png", b"x" * 2)], budget=10)
+    assert [p[0] for p in picked] == ["a", "c"] and left == 1 and len({p[3] for p in picked}) == 2
+    _, body, _ = mailer.new_post_mail({"title": "t", "content": "c"}, "http://x", [("a.png", "image/png", png), ("g.gif", "image/gif", gif)])
+    assert 'width="640"' in body and 'width="300"' in body                                        # 큰 그림만 줄인다
+
+
+def test_retry_without_images_when_rejected(tmp_path):
+    calls = []
+
+    def send(settings, subject, body, to, attachments=()):
+        calls.append((len(attachments), "싣지 못했습니다" in body))
+        if attachments:
+            raise mailer.MailError("ews", "EWS 거절 ErrorMessageSizeExceeded")
+
+    m = _mailer(tmp_path, send)
+    m.notify("s", "<html><body>x</body></html>", [("a.png", "image/png", b"x", "c@x")])
+    m.drain()
+    assert calls == [(1, False), (0, True)]
+    assert "그림 없이 다시 보냅니다" in (tmp_path / "mail.log").read_text(encoding="utf-8")

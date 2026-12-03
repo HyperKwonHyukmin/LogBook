@@ -5,9 +5,13 @@ WorkBench 의 User Requests 를 없앨 예정이라(사용자 결정) 요청은 
 - 지우기는 표시만 한다(deleted_at). 되돌릴 일이 생기면 그 칸을 비우면 된다.
 - 쓰기는 한 번에 하나(잠금). 안내 프로그램은 한 프로세스다.
 - 답변은 대화(replies)로 쌓는다: 개발자 답변, 작성자 덧붙임, 상태 변경 기록(kind='status'). 예전 한 칸 답변(requests.answer)은 읽을 때 첫 답변으로 보인다.
+- 그림(2026-12-03): 글과 답변에 화면 캡처를 붙인다. 파일은 board.sqlite3 옆 board-files/<글 번호>/ 에, 목록은 files 표.
+  PNG, JPEG, GIF, WEBP 만 받고 종류는 파일 앞 바이트로 정한다(브라우저가 보낸 이름과 종류는 믿지 않는다, SVG 는 스크립트가 들어갈 수 있어 받지 않음).
+  ⚠ 이 폴더도 MySQL 백업에 들어가지 않는다 — board.sqlite3 와 같이 복사해 둔다.
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 import time
@@ -20,6 +24,8 @@ BOARD_FILE = HERE.parents[2] / "backend" / "logs" / "portal" / "board.sqlite3"
 TARGETS = ("WorkBench", "LogBook", "Hi-TESS 전체", "기타")
 STATUSES = ("접수", "검토 중", "진행 중", "완료", "보류")
 TITLE_MAX, CONTENT_MAX, ANSWER_MAX = 120, 5000, 5000
+IMAGE_MAX = 10 * 1024 * 1024        # 그림 한 장
+IMAGES_PER_POST = 6                 # 한 번에 붙이는 그림 수
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS requests (
@@ -50,7 +56,48 @@ CREATE TABLE IF NOT EXISTS replies (
     content TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS replies_request ON replies(request_id, id);
+CREATE TABLE IF NOT EXISTS files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL REFERENCES requests(id),
+    reply_id INTEGER,
+    created_at TEXT NOT NULL,
+    author_id TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    stored TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS files_request ON files(request_id, id);
 """
+
+SIGNATURES = ((b"\x89PNG\r\n\x1a\n", "image/png", "png"), (b"\xff\xd8\xff", "image/jpeg", "jpg"),
+              (b"GIF87a", "image/gif", "gif"), (b"GIF89a", "image/gif", "gif"))
+
+
+def sniff(data: bytes) -> tuple[str, str] | None:
+    """파일 앞 바이트로 그림 종류(mime, 확장자)를 정한다. 그림이 아니면 None."""
+    for head, mime, ext in SIGNATURES:
+        if data.startswith(head):
+            return mime, ext
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp", "webp"
+    return None
+
+
+def check_images(images) -> list[tuple[str, bytes, str, str]]:
+    """[(이름, 바이트)] → [(이름, 바이트, mime, 확장자)]. 틀리면 ValueError(image_count, image_too_big, image_type)."""
+    images = [(n, d) for n, d in (images or []) if d]
+    if len(images) > IMAGES_PER_POST:
+        raise ValueError("image_count")
+    out = []
+    for name, data in images:
+        if len(data) > IMAGE_MAX:
+            raise ValueError("image_too_big")
+        kind = sniff(data)
+        if kind is None:
+            raise ValueError("image_type")
+        out.append((os.path.basename(str(name or "")).strip()[:120] or f"그림.{kind[1]}", data, *kind))
+    return out
 
 
 def _now() -> str:
@@ -60,6 +107,7 @@ def _now() -> str:
 class Board:
     def __init__(self, path: Path = BOARD_FILE):
         self.path = path
+        self.files_dir = path.parent / "board-files"
         self._lock = threading.Lock()
         self._ready = False
 
@@ -132,43 +180,110 @@ class Board:
                             "is_dev": 1, "kind": "reply", "content": head["answer"]})
         return rows
 
-    def reply(self, request_id: int, *, author_id: str, author_name: str, is_dev: bool, content: str, status: str = "") -> bool:
-        """답변이나 덧붙임을 남긴다. 개발자는 상태도 함께 바꿀 수 있다(바뀌면 대화에 기록). 지워진 글이면 False."""
+    def reply(self, request_id: int, *, author_id: str, author_name: str, is_dev: bool, content: str, status: str = "",
+              images=()) -> int | None:
+        """답변이나 덧붙임을 남긴다(그림만 있어도 된다). 개발자는 상태도 함께 바꿀 수 있다(바뀌면 대화에 기록).
+        돌려주는 값: 지워진 글이면 None, 남긴 답변 번호, 상태만 바꿨으면 0."""
         content = (content or "").strip().replace("\r\n", "\n")
         if len(content) > ANSWER_MAX:
             raise ValueError("content_too_long")
         if status and (not is_dev or status not in STATUSES):
             raise ValueError("status")
+        pics = check_images(images)
         with self._lock, self._open() as con:
             row = con.execute("SELECT status FROM requests WHERE id = ? AND deleted_at IS NULL", (request_id,)).fetchone()
             if row is None:
-                return False
+                return None
             change = bool(status) and status != row["status"]
-            if not content and not change:
+            if not content and not pics and not change:
                 raise ValueError("content_empty")
             now = _now()
-            if content:
-                con.execute("INSERT INTO replies (request_id, created_at, author_id, author_name, is_dev, kind, content) "
-                            "VALUES (?, ?, ?, ?, ?, 'reply', ?)", (request_id, now, author_id, author_name[:50], int(is_dev), content))
+            reply_id = 0
+            if content or pics:
+                cur = con.execute("INSERT INTO replies (request_id, created_at, author_id, author_name, is_dev, kind, content) "
+                                  "VALUES (?, ?, ?, ?, ?, 'reply', ?)", (request_id, now, author_id, author_name[:50], int(is_dev), content))
+                reply_id = int(cur.lastrowid or 0)
+                self._save_images(con, request_id, reply_id, author_id, now, pics)
             if change:
                 con.execute("UPDATE requests SET status = ? WHERE id = ?", (status, request_id))
                 con.execute("INSERT INTO replies (request_id, created_at, author_id, author_name, is_dev, kind, content) "
                             "VALUES (?, ?, ?, ?, 1, 'status', ?)", (request_id, now, author_id, author_name[:50], status))
-            return True
+            return reply_id
+
+    def _save_images(self, con, request_id: int, reply_id: int | None, author_id: str, now: str, pics) -> None:
+        """그림 파일을 쓰고 files 표에 적는다. 쓰다 실패하면 이미 쓴 파일을 지우고 예외를 올린다(바깥이 DB 를 되돌림)."""
+        written: list[Path] = []
+        try:
+            for name, data, mime, ext in pics:
+                cur = con.execute("INSERT INTO files (request_id, reply_id, created_at, author_id, name, mime, size, stored) "
+                                  "VALUES (?, ?, ?, ?, ?, ?, ?, '')", (request_id, reply_id, now, author_id, name, mime, len(data)))
+                file_id = int(cur.lastrowid or 0)
+                stored = f"{request_id}/{file_id}.{ext}"
+                target = self.files_dir / stored
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+                written.append(target)
+                con.execute("UPDATE files SET stored = ? WHERE id = ?", (stored, file_id))
+        except Exception:
+            for p in written:
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+            raise
+
+    def files(self, request_id: int) -> list[dict]:
+        """글 하나의 그림 목록(오래된 것이 위). reply_id 가 None 이면 글 본문의 그림."""
+        with self._lock, self._open() as con:
+            rows = con.execute("SELECT id, reply_id, name, mime, size FROM files WHERE request_id = ? ORDER BY id", (request_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def file(self, file_id: int) -> dict | None:
+        """그림 하나(지운 글의 것은 None). path = 디스크 위치."""
+        with self._lock, self._open() as con:
+            row = con.execute("SELECT f.* FROM files f JOIN requests r ON r.id = f.request_id "
+                              "WHERE f.id = ? AND r.deleted_at IS NULL AND f.stored != ''", (file_id,)).fetchone()
+        if row is None:
+            return None
+        out = dict(row)
+        out["path"] = self.files_dir / out["stored"]
+        return out
+
+    def read_images(self, request_id: int, reply_id: int | None) -> list[tuple[str, str, bytes]]:
+        """알림 메일에 넣을 그림 [(이름, mime, 바이트)]. 디스크에서 못 읽은 것은 건너뛴다."""
+        with self._lock, self._open() as con:
+            if reply_id is None:
+                rows = con.execute("SELECT name, mime, stored FROM files WHERE request_id = ? AND reply_id IS NULL AND stored != '' "
+                                   "ORDER BY id", (request_id,)).fetchall()
+            else:
+                rows = con.execute("SELECT name, mime, stored FROM files WHERE reply_id = ? AND stored != '' ORDER BY id",
+                                   (reply_id,)).fetchall()
+        out = []
+        for r in rows:
+            try:
+                out.append((r["name"], r["mime"], (self.files_dir / r["stored"]).read_bytes()))
+            except OSError:
+                pass
+        return out
 
     def get(self, request_id: int) -> dict | None:
         with self._lock, self._open() as con:
             row = con.execute("SELECT * FROM requests WHERE id = ? AND deleted_at IS NULL", (request_id,)).fetchone()
         return dict(row) if row else None
 
-    def add(self, *, author_id: str, author_name: str, author_department: str, target: str, title: str, content: str) -> int:
+    def add(self, *, author_id: str, author_name: str, author_department: str, target: str, title: str, content: str,
+            images=()) -> int:
         clean = validate(target=target, title=title, content=content)
+        pics = check_images(images)
         with self._lock, self._open() as con:
+            now = _now()
             cur = con.execute("INSERT INTO requests (created_at, author_id, author_name, author_department, target, title, content) "
                               "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                              (_now(), author_id, author_name[:50], author_department[:100], clean["target"], clean["title"],
+                              (now, author_id, author_name[:50], author_department[:100], clean["target"], clean["title"],
                                clean["content"]))
-            return int(cur.lastrowid or 0)
+            new_id = int(cur.lastrowid or 0)
+            self._save_images(con, new_id, None, author_id, now, pics)
+            return new_id
 
     def delete(self, request_id: int, *, by: str) -> bool:
         with self._lock, self._open() as con:

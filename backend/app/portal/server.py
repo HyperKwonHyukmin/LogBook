@@ -262,6 +262,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._doc(path[len("/docs/"):], send_body)
         if path in ("/lab", "/lab/", "/lab/council", "/lab/logout", "/council"):
             return self._lab(path.rstrip("/") or "/lab", query, send_body)
+        if re.fullmatch(r"/board/files/\d+", path):
+            return self._board_file(int(path.rsplit("/", 1)[1]), query, send_body)
         if path in ("/board", "/board/", "/board/new") or re.fullmatch(r"/board/\d+", path):
             return self._board_get(path.rstrip("/") or "/board", query, send_body)
         if path == "/join":
@@ -427,7 +429,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "없거나 지워진 요청입니다.", user, font), send_body)
         note = {"saved": "답변을 등록했습니다.", "new": "요청을 등록했습니다. 개발자가 확인하면 이 글에 답변과 처리 상태가 적힙니다."}.get(
             (params.get("done") or [""])[0], "")
-        return self._page(HTTPStatus.OK, views.board_post(post, user, font, note, self.board.replies(post["id"])), send_body)
+        return self._page(HTTPStatus.OK, views.board_post(post, user, font, note, self.board.replies(post["id"]),
+                                                          files=self.board.files(post["id"])), send_body)
 
     def _post_of(self, path: str):
         parts = path.strip("/").split("/")
@@ -443,11 +446,12 @@ class Handler(BaseHTTPRequestHandler):
         by = str(user.get("employee_id") or "")
         if path == "/board/new":
             values = {k: form.get(k, "") for k in ("target", "title", "content")}
+            images = form.get("_images") or []
             try:
                 new_id = self.board.add(author_id=by, author_name=str(user.get("name") or ""),
-                                        author_department=str(user.get("department") or ""), **values)
+                                        author_department=str(user.get("department") or ""), images=images, **values)
             except ValueError as exc:
-                text = BOARD_ERRORS.get(str(exc), "입력을 다시 확인해 주세요.")
+                text = BOARD_ERRORS.get(str(exc), "입력을 다시 확인해 주세요.") + (" 그림은 다시 붙여 주세요." if images else "")
                 return self._page(HTTPStatus.BAD_REQUEST, views.board_new(user, font, text, values), True)
             self._notify_new(new_id)
             return self._redirect(f"/board/{new_id}?done=new")
@@ -460,17 +464,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "답변은 개발자와 이 요청을 쓴 사람만 남길 수 있습니다.", user, font), True)
             content = form.get("content", form.get("answer", ""))
             try:
+                images = form.get("_images") or []
                 saved = self.board.reply(post["id"], author_id=by, author_name=str(user.get("name") or ""), is_dev=is_admin,
-                                         content=content, status=form.get("status", "") if is_admin else "")
+                                         content=content, status=form.get("status", "") if is_admin else "", images=images)
             except ValueError as exc:
-                text = {"content_empty": "내용을 적어 주세요." + (" 상태만 바꾸려면 다른 상태를 고르세요." if is_admin else ""),
-                        "content_too_long": "내용이 너무 깁니다(5,000자까지).", "status": "상태를 다시 골라 주세요."}.get(str(exc), "입력을 다시 확인해 주세요.")
-                return self._page(HTTPStatus.BAD_REQUEST, views.board_post(post, user, font, replies=self.board.replies(post["id"]),
+                text = {**BOARD_ERRORS, "content_empty": "내용을 적거나 그림을 붙여 주세요." + (" 상태만 바꾸려면 다른 상태를 고르세요." if is_admin else ""),
+                        "status": "상태를 다시 골라 주세요."}.get(str(exc), "입력을 다시 확인해 주세요.") + (" 그림은 다시 붙여 주세요." if form.get("_images") else "")
+                return self._page(HTTPStatus.BAD_REQUEST, views.board_post(post, user, font, replies=self.board.replies(post["id"]), files=self.board.files(post["id"]),
                                                                           error=text, draft=content), True)
-            if not saved:                        # 그 사이 지워졌다
+            if saved is None:                    # 그 사이 지워졌다
                 return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "그 사이 지워진 요청이라 저장하지 못했습니다.", user, font), True)
-            if not is_admin and content.strip():     # 관리자 답변과 상태 변경은 알리지 않는다(관리자끼리 소음)
-                self._notify_reply(post, str(user.get("name") or ""), content)
+            if not is_admin and saved:           # 관리자 답변과 상태 변경은 알리지 않는다(관리자끼리 소음)
+                self._notify_reply(post, str(user.get("name") or ""), content, saved)
             return self._redirect(f"/board/{post['id']}?done=saved#composer-title")
         if path.endswith("/delete"):
             if not (is_admin or post["author_id"] == by):
@@ -478,6 +483,29 @@ class Handler(BaseHTTPRequestHandler):
             self.board.delete(post["id"], by=by)
             return self._redirect("/board")
         return self._not_found(True)
+
+    def _board_file(self, file_id: int, query: str, send_body: bool):
+        """게시판 그림. 회원만(글과 같은 조건), 지운 글의 그림은 404. 종류는 저장할 때 바이트로 정한 값만 쓴다."""
+        user = self._identify("/board", query, send_body)
+        if user is None:
+            return None
+        item = self.board.file(file_id)
+        try:
+            data = item["path"].read_bytes() if item else None
+        except OSError:
+            data = None
+        if item is None or data is None:
+            return self._not_found(send_body)
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", item["mime"])
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "private, max-age=86400")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+        self.end_headers()
+        if send_body:
+            self.wfile.write(data)
+        return None
 
     # ── 게시판 메일 알림(mailer.py) — 큐에 넣기만 하고 돌아온다. 실패해도 글 저장은 끝난 뒤다 ──
     def _board_link(self, post_id: int) -> str:
@@ -489,15 +517,17 @@ class Handler(BaseHTTPRequestHandler):
         try:
             post = self.board.get(post_id)
             if post:
-                self.mailer.notify(*mailer_mod.new_post_mail(post, self._board_link(post_id)))
+                images = self.board.read_images(post_id, None)
+                self.mailer.notify(*mailer_mod.new_post_mail(post, self._board_link(post_id), images))
         except Exception as exc:      # noqa: BLE001 — 알림 때문에 등록 응답이 실패하면 안 된다
             self.mailer.log("WARNING", f"새 글 알림 준비 실패({type(exc).__name__})")
 
-    def _notify_reply(self, post: dict, author_name: str, content: str) -> None:
+    def _notify_reply(self, post: dict, author_name: str, content: str, reply_id: int) -> None:
         if self.mailer is None or not self.mailer.enabled:
             return
         try:
-            self.mailer.notify(*mailer_mod.reply_mail(post, author_name, content, self._board_link(post["id"])))
+            images = self.board.read_images(post["id"], reply_id)
+            self.mailer.notify(*mailer_mod.reply_mail(post, author_name, content, self._board_link(post["id"]), images))
         except Exception as exc:      # noqa: BLE001
             self.mailer.log("WARNING", f"댓글 알림 준비 실패({type(exc).__name__})")
 
@@ -572,18 +602,29 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
-        if not self._same_origin():
-            return self._send(HTTPStatus.FORBIDDEN, b"forbidden", "text/plain; charset=utf-8", True, "no-store")
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = -1
-        if length < 0 or length > 64 * 1024:
-            return self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, b"too large", "text/plain; charset=utf-8", True, "no-store")
+        if not self._same_origin():
+            if 0 < length <= 64 * 1024:   # 작은 본문은 읽고 버린 뒤 답한다(안 읽고 닫으면 Windows 가 연결을 끊어 응답을 못 받음)
+                self.rfile.read(length)
+            return self._send(HTTPStatus.FORBIDDEN, b"forbidden", "text/plain; charset=utf-8", True, "no-store")
+        board_form = path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply)", path) is not None
+        if length < 0 or length > (BOARD_BODY_MAX if board_form else 64 * 1024):
+            return self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "그림이 너무 큽니다. 한 장 10MB, 6장까지 붙일 수 있습니다.".encode("utf-8"),
+                              "text/plain; charset=utf-8", True, "no-store")
         from urllib.parse import parse_qs
 
-        raw = self.rfile.read(length).decode("utf-8", errors="replace") if length else ""
-        form = {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
+        ctype = self.headers.get("Content-Type") or ""
+        body = self.rfile.read(length) if length else b""
+        images: list[tuple[str, bytes]] = []
+        if board_form and ctype.lower().startswith("multipart/form-data"):
+            form, images = parse_multipart(ctype, body)
+        else:
+            raw = body.decode("utf-8", errors="replace")
+            form = {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
+        form["_images"] = images
         if path == "/join":
             return self._join("", True, form)
         if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply|delete)", path):
@@ -1019,7 +1060,37 @@ def parse_lab(raw) -> dict:
 
 
 BOARD_ERRORS = {"target": "대상을 골라 주세요.", "title_empty": "제목을 적어 주세요.", "title_too_long": "제목이 너무 깁니다.",
-                "content_empty": "내용을 적어 주세요.", "content_too_long": "내용이 너무 깁니다(5,000자까지)."}
+                "content_empty": "내용을 적어 주세요.", "content_too_long": "내용이 너무 깁니다(5,000자까지).",
+                "image_count": f"그림은 한 번에 {board_mod.IMAGES_PER_POST}장까지 붙일 수 있습니다.",
+                "image_too_big": f"그림 한 장은 {board_mod.IMAGE_MAX // (1024 * 1024)}MB 까지입니다.",
+                "image_type": "그림은 PNG, JPG, GIF, WEBP 파일만 붙일 수 있습니다."}
+BOARD_BODY_MAX = board_mod.IMAGES_PER_POST * board_mod.IMAGE_MAX + 1024 * 1024    # 그림을 붙인 게시판 양식(나머지는 64KB)
+
+
+def parse_multipart(content_type: str, raw: bytes) -> tuple[dict, list[tuple[str, bytes]]]:
+    """multipart/form-data → (글자 칸, [(파일 이름, 바이트)]). 파일은 이름이 images 인 칸만 받는다."""
+    from email.parser import BytesParser
+    from email.policy import HTTP
+
+    msg = BytesParser(policy=HTTP).parsebytes(b"Content-Type: " + content_type.encode("latin-1") + b"\r\n\r\n" + raw)
+    form: dict = {}
+    files: list[tuple[str, bytes]] = []
+    if not msg.is_multipart():
+        return form, files
+    for part in msg.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        if not name:
+            continue
+        data = part.get_payload(decode=True)
+        if not isinstance(data, bytes):
+            data = b""
+        filename = part.get_filename()
+        if filename is not None:
+            if name == "images" and data:
+                files.append((filename, data))
+        elif name not in form:
+            form[name] = data.decode("utf-8", errors="replace")
+    return form, files
 
 
 def register_member(url: str, employee_id: str, values: dict, timeout: float = 5.0) -> str:

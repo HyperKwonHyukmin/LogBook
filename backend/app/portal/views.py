@@ -148,6 +148,26 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .composer .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .composer .row .hint{margin-right:auto}
 .composer select{height:38px;padding:0 10px}
+/* 그림 붙이기(2026-12-03) */
+.pics{display:grid;gap:8px}
+.pics .pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.pics .pick .btn{height:34px;padding:0 12px;font-size:13.5px;cursor:pointer}
+.pics .pick input:focus-visible + .btn{outline:2px solid var(--brand-ring);outline-offset:2px}
+.thumbs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:10px}
+.thumbs:empty{display:none}
+.thumbs li{position:relative}
+.thumbs img{display:block;width:112px;height:80px;object-fit:cover;border:1px solid var(--n-250);border-radius:6px;background:var(--n-50)}
+.thumbs button{position:absolute;top:-7px;right:-7px;width:22px;height:22px;border:0;border-radius:50%;background:var(--n-800);color:#fff;
+  font-size:13px;line-height:22px;cursor:pointer}
+.thumbs button:hover{background:var(--danger)}
+form.dropping textarea{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-muted)}
+.pics-err{color:var(--danger);font-size:13px}
+.pics-err:empty{display:none}
+.post .shots{display:flex;flex-wrap:wrap;gap:10px;padding:0 18px 18px}
+.post .body + .shots{margin-top:-4px}
+.post > header + .shots{padding-top:16px}
+.post .shots a{display:block;max-width:100%}
+.post .shots img{display:block;max-width:100%;max-height:420px;border:1px solid var(--n-200);border-radius:6px;background:var(--n-50)}
 .readonly{padding:14px 18px;border:1px dashed var(--n-250);border-radius:10px;font-size:13.5px;color:var(--n-600)}
 aside.facts{position:sticky;top:20px;display:grid;gap:16px}
 .facts dl{margin:0;padding:16px 18px;border:1px solid var(--n-200);border-radius:10px;background:var(--n-0);display:grid;grid-template-columns:76px 1fr;gap:10px 12px;font-size:13.5px}
@@ -288,11 +308,31 @@ def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None
     return shell("사용자 게시판", body, font, "/board", user)
 
 
-def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: bool) -> str:
+def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: bool, pics: list[dict] | None = None) -> str:
     who = f'<b>{esc(name)}</b>' + (f'<span>{esc(dept)}</span>' if dept else "")
     tag = f'<span class="role{" dev" if dev else ""}">{esc(role)}</span>' if role else ""
+    text = f'<div class="body">{esc(content)}</div>' if content else ""
+    shots = ""
+    if pics:
+        shots = '<div class="shots">' + "".join(
+            f'<a href="/board/files/{int(p["id"])}" target="_blank" rel="noopener" title="원래 크기로 보기">'
+            f'<img src="/board/files/{int(p["id"])}" alt="{esc(p.get("name") or "붙인 그림")}" loading="lazy"></a>' for p in pics) + "</div>"
     return (f'<article class="post{" dev" if dev else ""}"><header>{who}{tag}<time>{esc(stamp)}</time></header>'
-            f'<div class="body">{esc(content)}</div></article>')
+            f'{text}{shots}</article>')
+
+
+IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp"
+
+
+def _picker(uid: str) -> str:
+    """그림 붙이기 칸. 파일 고르기는 스크립트 없이도 되고, 붙여넣기(Ctrl+V)와 끌어다 놓기는 PICKER_SCRIPT 가 맡는다."""
+    mb = board_mod.IMAGE_MAX // (1024 * 1024)
+    return (f'<div class="pics" data-pics><div class="pick">'
+            f'<input class="sr" type="file" id="{uid}" name="images" accept="{IMAGE_ACCEPT}" multiple>'
+            f'<label class="btn sub" for="{uid}">그림 붙이기</label>'
+            f'<span class="hint">화면 캡처는 Ctrl+V 로 바로 붙일 수 있고, 파일을 끌어다 놓아도 됩니다. 한 장 {mb}MB, '
+            f'{board_mod.IMAGES_PER_POST}장까지.</span></div>'
+            f'<p class="pics-err" role="alert"></p><ul class="thumbs" aria-label="붙인 그림"></ul></div>')
 
 
 COMPOSER_SCRIPT = """<script>
@@ -304,15 +344,59 @@ document.querySelectorAll('textarea[data-submit]').forEach(function (ta) {
 document.querySelectorAll('form[data-once]').forEach(function (f) {
   f.addEventListener('submit', function () { var b = f.querySelector('button[type=submit]'); if (b) { b.disabled = true; b.textContent = '보내는 중'; } });
 });
-</script>"""
+// 그림 붙이기: 고르기, Ctrl+V, 끌어다 놓기를 한 목록(DataTransfer)으로 모아 file 칸에 넣는다
+document.querySelectorAll('[data-pics]').forEach(function (box) {
+  var form = box.closest('form'), input = box.querySelector('input[type=file]'), list = box.querySelector('.thumbs'),
+      err = box.querySelector('.pics-err'), MAX = __IMAGE_MAX__, COUNT = __IMAGES_PER_POST__,
+      OK = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+  if (!window.DataTransfer) return;
+  var dt = new DataTransfer();
+  function stamp() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ('0' + d.getMinutes()).slice(-2) + ('0' + d.getSeconds()).slice(-2); }
+  function add(files) {
+    var msg = '';
+    Array.prototype.forEach.call(files, function (f) {
+      if (OK.indexOf(f.type) < 0) { msg = 'PNG, JPG, GIF, WEBP 그림만 붙일 수 있습니다.'; return; }
+      if (f.size > MAX) { msg = '그림 한 장은 ' + Math.round(MAX / 1048576) + 'MB 까지입니다.'; return; }
+      if (dt.files.length >= COUNT) { msg = '그림은 ' + COUNT + '장까지 붙일 수 있습니다.'; return; }
+      if (!f.name || f.name === 'image.png') { f = new File([f], '캡처-' + stamp() + '.' + (f.type.split('/')[1] || 'png'), { type: f.type }); }
+      dt.items.add(f);
+    });
+    err.textContent = msg;
+    sync();
+  }
+  function sync() {
+    input.files = dt.files;
+    list.innerHTML = '';
+    Array.prototype.forEach.call(dt.files, function (f, i) {
+      var li = document.createElement('li'), img = document.createElement('img'), x = document.createElement('button');
+      img.src = URL.createObjectURL(f); img.alt = f.name; img.onload = function () { URL.revokeObjectURL(img.src); };
+      x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', f.name + ' 빼기');
+      x.addEventListener('click', function () { dt.items.remove(i); err.textContent = ''; sync(); });
+      li.appendChild(img); li.appendChild(x); list.appendChild(li);
+    });
+  }
+  input.addEventListener('change', function () { var picked = Array.prototype.slice.call(input.files); input.files = dt.files; add(picked); });
+  form.addEventListener('paste', function (e) {
+    var files = Array.prototype.filter.call((e.clipboardData && e.clipboardData.files) || [], function (f) { return f.type.indexOf('image/') === 0; });
+    if (files.length) { e.preventDefault(); add(files); }
+  });
+  form.addEventListener('dragover', function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0) { e.preventDefault(); form.classList.add('dropping'); } });
+  form.addEventListener('dragleave', function (e) { if (!form.contains(e.relatedTarget)) form.classList.remove('dropping'); });
+  form.addEventListener('drop', function (e) { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); form.classList.remove('dropping'); add(e.dataTransfer.files); } });
+});
+</script>""".replace("__IMAGE_MAX__", str(board_mod.IMAGE_MAX)).replace("__IMAGES_PER_POST__", str(board_mod.IMAGES_PER_POST))
 
 
 def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: list[dict] | None = None, error: str = "",
-               draft: str = "") -> bytes:
+               draft: str = "", files: list[dict] | None = None) -> bytes:
     replies = replies or []
+    by_reply: dict = {}
+    for f in files or []:
+        by_reply.setdefault(f["reply_id"], []).append(f)
     is_dev = bool(user.get("is_admin"))
     mine = post["author_id"] == user.get("employee_id")
-    blocks = [_post_block(post["author_name"], post["author_department"], post["created_at"], post["content"], "작성자", False)]
+    blocks = [_post_block(post["author_name"], post["author_department"], post["created_at"], post["content"], "작성자", False,
+                          by_reply.get(None))]
     answers = 0
     for r in replies:
         if r["kind"] == "status":
@@ -323,7 +407,7 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
         same = r["author_id"] == post["author_id"] and not r["is_dev"]
         role = "개발자" if r["is_dev"] else ("작성자" if same else "")
         blocks.append(_post_block(r["author_name"] or ("개발자" if r["is_dev"] else ""), "", r["created_at"], r["content"], role,
-                                  bool(r["is_dev"])))
+                                  bool(r["is_dev"]), by_reply.get(r["id"]) if r["id"] else None))
     flash = f'<p class="done" role="status">{esc(note)}</p>' if note else ""
     err = f'<p class="err" role="alert">{esc(error)}</p>' if error else ""
     if is_dev or mine:
@@ -334,10 +418,11 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
             heading, button, ph = "개발자 답변", "답변 등록", "확인한 내용, 처리 계획, 고친 판 번호를 적어 주세요."
         else:
             extra, heading, button, ph = "", "덧붙이기", "덧붙이기", "더 알게 된 점이나 아직 안 되는 점을 적어 주세요."
-        composer = (f'<form class="composer" method="post" action="/board/{post["id"]}/reply" data-once>{err}'
+        composer = (f'<form class="composer" method="post" action="/board/{post["id"]}/reply" enctype="multipart/form-data" data-once>{err}'
                     f'<h2 id="composer-title">{heading}</h2>'
                     f'<label class="sr" for="reply-body">{heading} 내용</label>'
                     f'<textarea id="reply-body" name="content" maxlength="{board_mod.ANSWER_MAX}" placeholder="{esc(ph)}" data-submit>{esc(draft)}</textarea>'
+                    f'{_picker("reply-images")}'
                     f'<div class="row"><span class="hint">Ctrl+Enter 로 바로 등록{"합니다. 상태만 바꿀 때는 내용을 비워 두세요" if is_dev else "합니다"}</span>'
                     f'{extra}<button class="btn" type="submit">{button}</button></div></form>')
     else:
@@ -369,12 +454,12 @@ def board_new(user: dict, font: str = "", error: str = "", values: dict | None =
     ph = "어느 화면에서:\n무엇을 했을 때:\n어떻게 되었는지(오류 문구가 있으면 그대로):\n어떻게 되기를 바라는지:"
     body = (f'<nav class="crumb" aria-label="위치"><a href="/board">사용자 게시판</a><span aria-hidden="true">/</span><span>요청 등록</span></nav>'
             f'<h1>요청 등록</h1><p class="lead">등록하면 개발자가 확인하고 이 글에 답변과 처리 상태를 적습니다.</p>'
-            f'<form class="card" method="post" action="/board/new" data-once>{err}'
+            f'<form class="card" method="post" action="/board/new" enctype="multipart/form-data" data-once>{err}'
             f'<fieldset><legend>대상</legend><div class="chips">{chips}</div></fieldset>'
             f'<label class="field">제목<input name="title" required maxlength="{board_mod.TITLE_MAX}" value="{esc(values.get("title", ""))}" '
             f'placeholder="한 줄로, 예: Model Builder 에서 CSV 오류 줄 번호가 안 나옵니다"></label>'
             f'<label class="field">내용<textarea name="content" required maxlength="{board_mod.CONTENT_MAX}" placeholder="{esc(ph)}" data-submit>'
-            f'{esc(values.get("content", ""))}</textarea><span class="hint">그림은 아직 붙일 수 없습니다. 파일 위치를 적어 주세요.</span></label>'
+            f'{esc(values.get("content", ""))}</textarea></label>{_picker("new-images")}'
             f'<div class="actions"><button class="btn" type="submit">등록</button><a class="btn sub" href="/board">취소</a></div></form>')
     return shell("요청 등록", body, font, "/board", user, narrow=True, script=COMPOSER_SCRIPT)
 

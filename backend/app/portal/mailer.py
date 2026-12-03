@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import html
 import http.client
 import os
 import queue
@@ -106,9 +107,15 @@ def _xml(text: str) -> str:
     return escape(_CTRL_RE.sub("", text or ""))
 
 
-def soap_message(subject: str, body: str, to: list[str]) -> bytes:
-    """CreateItem(보내고 보낸 편지함에 사본). 본문은 일반 텍스트 — 사용자가 쓴 내용이 HTML 로 해석되지 않게."""
+def soap_message(subject: str, body: str, to: list[str], attachments=(), html_body: bool = True) -> bytes:
+    """CreateItem(보내고 보낸 편지함에 사본). 본문은 HTML(사용자가 쓴 값은 html_page 가 이스케이프한다).
+    attachments = [(이름, mime, 바이트, content_id)] — 본문의 <img src="cid:..."> 가 가리키는 그림(IsInline)."""
     rcpt = "".join(f"<t:Mailbox><t:EmailAddress>{_xml(a)}</t:EmailAddress></t:Mailbox>" for a in to)
+    files = "".join(f"<t:FileAttachment><t:Name>{_xml(name)}</t:Name><t:ContentType>{_xml(mime)}</t:ContentType>"
+                    f"<t:ContentId>{_xml(cid)}</t:ContentId><t:IsInline>true</t:IsInline>"
+                    f"<t:Content>{base64.b64encode(data).decode('ascii')}</t:Content></t:FileAttachment>"
+                    for name, mime, data, cid in attachments)
+    files = f"<t:Attachments>{files}</t:Attachments>" if files else ""
     xml = ('<?xml version="1.0" encoding="utf-8"?>'
            '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" '
            'xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types" '
@@ -116,7 +123,8 @@ def soap_message(subject: str, body: str, to: list[str]) -> bytes:
            '<soap:Header><t:RequestServerVersion Version="Exchange2016"/></soap:Header>'
            '<soap:Body><m:CreateItem MessageDisposition="SendAndSaveCopy">'
            '<m:SavedItemFolderId><t:DistinguishedFolderId Id="sentitems"/></m:SavedItemFolderId>'
-           f'<m:Items><t:Message><t:Subject>{_xml(subject)}</t:Subject><t:Body BodyType="Text">{_xml(body)}</t:Body>'
+           f'<m:Items><t:Message><t:Subject>{_xml(subject)}</t:Subject>'
+           f'<t:Body BodyType="{"HTML" if html_body else "Text"}">{_xml(body)}</t:Body>{files}'
            f'<t:ToRecipients>{rcpt}</t:ToRecipients></t:Message></m:Items>'
            '</m:CreateItem></soap:Body></soap:Envelope>')
     return xml.encode("utf-8")
@@ -157,14 +165,14 @@ def _client(settings: Settings, host: str):
     return sspi.ClientAuth(settings.auth, auth_info=(user, domain, settings.password), targetspn=f"HTTP/{host}")
 
 
-def send_ews(settings: Settings, subject: str, body: str, to: list[str]) -> None:
+def send_ews(settings: Settings, subject: str, body: str, to: list[str], attachments=()) -> None:
     """한 통 보낸다. 실패하면 MailError. 인증은 한 연결 안에서 주고받는다(NTLM 은 연결에 묶인다)."""
     if not settings.ready:
         raise MailError("setup", "HITESS_MAIL_USER 나 HITESS_MAIL_PASSWORD 가 없습니다")
     url = urlsplit(settings.ews)
     if url.scheme != "https" or not url.hostname:
         raise MailError("setup", "HITESS_MAIL_EWS 는 https 주소여야 합니다")
-    data = soap_message(subject, body, to)
+    data = soap_message(subject, body, to, attachments)
     conn = http.client.HTTPSConnection(url.hostname, url.port or 443, timeout=TIMEOUT, context=ssl.create_default_context())
     try:
         client = _client(settings, url.hostname)
@@ -197,36 +205,137 @@ def send_ews(settings: Settings, subject: str, body: str, to: list[str]) -> None
 
 
 # ── 알림 내용 ───────────────────────────────────────────────────────────
-def _clip(text: str, n: int = BODY_MAX) -> str:
+# Outlook(데스크톱)은 Word 로 HTML 을 그려서 표와 인라인 스타일만 믿을 만하다. 그림은 width 속성으로 줄인다(max-width 무시).
+MAIL_IMAGES_MAX = 8 * 1024 * 1024      # 한 통에 넣는 그림 합계. 넘는 그림은 '게시판에서 보세요'로 남긴다(사내 메일 크기 제한 대비)
+IMG_WIDTH = 640
+WEEKDAYS = "월화수목금토일"
+FONT = "'Malgun Gothic','맑은 고딕',sans-serif"
+
+
+def image_size(data: bytes) -> tuple[int, int] | None:
+    """PNG, GIF, JPEG, WEBP 의 가로세로(못 읽으면 None)."""
+    try:
+        if data.startswith(b"\x89PNG"):
+            return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        if data[:6] in (b"GIF87a", b"GIF89a"):
+            return int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
+        if data.startswith(b"\xff\xd8"):
+            i = 2
+            while i + 9 < len(data):
+                if data[i] != 0xFF:
+                    i += 1
+                    continue
+                marker = data[i + 1]
+                if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                    return int.from_bytes(data[i + 7:i + 9], "big"), int.from_bytes(data[i + 5:i + 7], "big")
+                if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+                    i += 2
+                    continue
+                i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+            return None
+        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            kind = data[12:16]
+            if kind == b"VP8X":
+                return 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
+            if kind == b"VP8 ":
+                return int.from_bytes(data[26:28], "little") & 0x3FFF, int.from_bytes(data[28:30], "little") & 0x3FFF
+            if kind == b"VP8L":
+                b = int.from_bytes(data[21:25], "little")
+                return (b & 0x3FFF) + 1, ((b >> 14) & 0x3FFF) + 1
+    except (IndexError, ValueError):
+        return None
+    return None
+
+
+def when_text(stamp: str) -> str:
+    """'2026-12-03 12:46' → '12월 3일(수) 오후 12:46'."""
+    try:
+        t = time.strptime(stamp.strip()[:16], "%Y-%m-%d %H:%M")
+    except (ValueError, AttributeError):
+        return stamp or ""
+    hour = t.tm_hour % 12 or 12
+    return f"{t.tm_mon}월 {t.tm_mday}일({WEEKDAYS[t.tm_wday]}) {'오전' if t.tm_hour < 12 else '오후'} {hour}:{t.tm_min:02d}"
+
+
+def _esc(text: str) -> str:
+    return html.escape(text or "", quote=True)
+
+
+def _clip(text: str, n: int = BODY_MAX) -> tuple[str, bool]:
     text = (text or "").strip()
-    return text if len(text) <= n else text[:n].rstrip() + "\n...(뒷부분 생략, 게시판에서 전체를 보세요)"
+    return (text, False) if len(text) <= n else (text[:n].rstrip(), True)
 
 
-def _who(name: str, department: str = "") -> str:
-    name = (name or "").strip() or "(이름 없음)"
-    return f"{name} ({department.strip()})" if (department or "").strip() else name
+def _subject_about(target: str) -> str:
+    return {"WorkBench": "WorkBench 관련 ", "LogBook": "LogBook 관련 ", "Hi-TESS 전체": "Hi-TESS 전체에 대한 "}.get(target or "", "")
 
 
-FOOTER = ("\n\n이 메일은 Hi-TESS 안내 페이지가 자동으로 보냈습니다. 이 메일에 회신하지 말고 게시판에서 답해 주세요."
-          "\n받는 사람은 Hi-TESS 메일함의 받은 편지함 규칙에서 정합니다.")
+def pick_images(images, budget: int = MAIL_IMAGES_MAX) -> tuple[list[tuple[str, str, bytes, str]], int]:
+    """[(이름, mime, 바이트)] → 메일에 넣을 [(이름, mime, 바이트, cid)]와 크기 때문에 뺀 장수."""
+    picked, left, used = [], 0, 0
+    for i, (name, mime, data) in enumerate(images or []):
+        if used + len(data) > budget:
+            left += 1
+            continue
+        used += len(data)
+        picked.append((name, mime, data, f"board-{i + 1}-{int(time.time() * 1000) % 10_000_000}@hitess"))
+    return picked, left
 
 
-def new_post_mail(post: dict, link: str) -> tuple[str, str]:
-    subject = f"{SUBJECT_TAG} 새 글: {post.get('title', '')}"
-    body = ("Hi-TESS 사용자 게시판에 새 글이 올라왔습니다.\n\n"
-            f"제목: {post.get('title', '')}\n대상: {post.get('target', '')}\n"
-            f"작성자: {_who(post.get('author_name', ''), post.get('author_department', ''))}\n"
-            f"시각: {post.get('created_at', '')}\n\n내용:\n{_clip(post.get('content', ''))}\n\n글 보기: {link}" + FOOTER)
-    return subject, body
+def html_page(lead: str, when: str, title: str, content: str, link: str, images, left: int = 0, clipped: bool = False,
+              button: str = "게시판에서 보고 답하기") -> str:
+    """메일 본문 HTML. lead 는 이미 이스케이프한 HTML, 나머지는 여기서 이스케이프한다."""
+    body = _esc(content).replace("\r\n", "\n").replace("\n", "<br>")
+    more = (f'<p style="margin:10px 0 0;color:#686D74;font-size:13px">내용이 길어 앞부분만 실었습니다. 전체는 게시판에서 보세요.</p>'
+            if clipped else "")
+    pics = ""
+    for name, mime, data, cid in images or []:
+        size = image_size(data)
+        width = f' width="{min(size[0], IMG_WIDTH)}"' if size else ""
+        pics += (f'<p style="margin:14px 0 0"><a href="{_esc(link)}"><img src="cid:{_esc(cid)}" alt="{_esc(name)}"{width} '
+                 f'style="border:1px solid #D3D9E0;max-width:100%;height:auto"></a></p>')
+    if left:
+        pics += f'<p style="margin:12px 0 0;color:#686D74;font-size:13px">그림 {left}장은 크기 때문에 메일에 싣지 못했습니다. 게시판에서 보세요.</p>'
+    return f"""<html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#ffffff">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr><td align="left" style="padding:8px 0">
+<table role="presentation" width="680" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-family:{FONT};color:#13171C">
+<tr><td style="background:#002554;padding:13px 22px;font-family:{FONT};font-size:14px;font-weight:bold;color:#ffffff">Hi-TESS 사용자 게시판</td></tr>
+<tr><td style="padding:22px 22px 6px;font-family:{FONT};font-size:15px;line-height:1.6;color:#13171C">{lead}
+<div style="margin-top:2px;font-size:13px;color:#686D74">{_esc(when)}</div></td></tr>
+<tr><td style="padding:14px 22px 4px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">
+<tr><td style="border-left:4px solid #002554;background:#F5F8FD;padding:16px 20px;font-family:{FONT};font-size:14px;line-height:1.75;color:#24282E">
+<div style="font-size:16px;font-weight:bold;color:#13171C;margin-bottom:8px">{_esc(title)}</div>
+{body or '<span style="color:#686D74">(그림만 붙였습니다)</span>'}{more}</td></tr></table>{pics}</td></tr>
+<tr><td style="padding:20px 22px 8px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td style="background:#002554;border-radius:6px;padding:10px 20px"><a href="{_esc(link)}" style="font-family:{FONT};font-size:14px;font-weight:bold;color:#ffffff;text-decoration:none">{_esc(button)}</a></td>
+</tr></table></td></tr>
+<tr><td style="padding:18px 22px 22px;font-family:{FONT};font-size:12px;line-height:1.6;color:#90959C">
+게시판에 글이 올라오면 자동으로 보내는 알림입니다. 이 메일에 회신하면 전달되지 않으니, 답은 게시판에 남겨 주세요.</td></tr>
+</table></td></tr></table></body></html>"""
 
 
-def reply_mail(post: dict, author_name: str, content: str, link: str, when: str = "") -> tuple[str, str]:
-    subject = f"{SUBJECT_TAG} 댓글: {post.get('title', '')}"
-    body = ("Hi-TESS 사용자 게시판의 글에 댓글이 달렸습니다.\n\n"
-            f"글 제목: {post.get('title', '')}\n대상: {post.get('target', '')}\n"
-            f"댓글 작성자: {_who(author_name)}\n시각: {when or time.strftime('%Y-%m-%d %H:%M')}\n\n"
-            f"댓글:\n{_clip(content)}\n\n글 보기: {link}" + FOOTER)
-    return subject, body
+def new_post_mail(post: dict, link: str, images=()) -> tuple[str, str, list]:
+    """새 요청 알림 → (제목, HTML, 첨부)."""
+    name = (post.get("author_name") or "").strip() or "이름 없는 사용자"
+    dept = (post.get("author_department") or "").strip()
+    about = _subject_about(post.get("target", ""))
+    subject = f"{SUBJECT_TAG} {name}님의 새 요청: {post.get('title', '')}"
+    lead = (f'<b>{_esc(name)}</b>님{f"({_esc(dept)})" if dept else ""}이 {_esc(about)}요청을 남겼습니다.')
+    text, clipped = _clip(post.get("content", ""))
+    picked, left = pick_images(images)
+    return subject, html_page(lead, when_text(post.get("created_at", "")), post.get("title", ""), text, link, picked, left, clipped), picked
+
+
+def reply_mail(post: dict, author_name: str, content: str, link: str, images=(), when: str = "") -> tuple[str, str, list]:
+    """작성자 덧붙임 알림 → (제목, HTML, 첨부)."""
+    name = (author_name or "").strip() or "이름 없는 사용자"
+    subject = f"{SUBJECT_TAG} {name}님의 덧붙임: {post.get('title', '')}"
+    lead = f'<b>{_esc(name)}</b>님이 요청 <b>{_esc(post.get("title", ""))}</b>에 내용을 덧붙였습니다.'
+    text, clipped = _clip(content)
+    picked, left = pick_images(images)
+    page = html_page(lead, when_text(when or time.strftime("%Y-%m-%d %H:%M")), "덧붙인 내용", text, link, picked, left, clipped)
+    return subject, page, picked
 
 
 # ── 뒤에서 보내기 ─────────────────────────────────────────────────────────
@@ -266,14 +375,14 @@ class Mailer:
             except OSError:
                 pass
 
-    def notify(self, subject: str, body: str) -> bool:
+    def notify(self, subject: str, body: str, attachments=()) -> bool:
         try:
             if not self.enabled:
                 return False
             if self.blocked:
                 self.log("WARNING", f"보내지 않음(로그인 거부 뒤 멈춤): {subject}")
                 return False
-            self._queue.put_nowait((subject, body))
+            self._queue.put_nowait((subject, body, list(attachments or [])))
             with self._lock:
                 if self._thread is None or not self._thread.is_alive():
                     self._thread = threading.Thread(target=self._run, name="portal-mailer", daemon=True)
@@ -287,14 +396,24 @@ class Mailer:
 
     def _run(self) -> None:
         while True:
-            subject, body = self._queue.get()
+            subject, body, attachments = self._queue.get()
             try:
                 if self.blocked:
                     self.log("WARNING", f"보내지 않음(로그인 거부 뒤 멈춤): {subject}")
                     continue
                 started = time.monotonic()
-                self._send(self.settings, subject, body, [self.settings.sender])
-                self.log("INFO", f"보냄({time.monotonic() - started:.1f}초): {subject}")
+                try:
+                    self._send(self.settings, subject, body, [self.settings.sender], attachments)
+                except MailError as exc:
+                    if not attachments or exc.kind not in ("ews", "http"):
+                        raise
+                    # 그림 때문에 거절됐을 수 있다(크기 제한 등) → 그림 없이 한 번 더
+                    self.log("WARNING", f"그림을 넣어 못 보냄({exc}), 그림 없이 다시 보냅니다: {subject}")
+                    note = ('<p style="font-family:Malgun Gothic,sans-serif;font-size:13px;color:#A34A07">'
+                            '붙인 그림을 메일에 싣지 못했습니다. 게시판에서 보세요.</p>')
+                    body = body.replace("</body>", note + "</body>", 1)
+                    self._send(self.settings, subject, body, [self.settings.sender], [])
+                self.log("INFO", f"보냄({time.monotonic() - started:.1f}초, 그림 {len(attachments)}장): {subject}")
             except MailError as exc:
                 if exc.kind == "auth":
                     self.blocked = str(exc)
@@ -331,14 +450,16 @@ def main(argv: list[str] | None = None) -> int:
         user = settings.user or input("로그인 ID(예: VA00866@bp.hd.com): ").strip()
         password = settings.password or getpass.getpass("암호(화면에 보이지 않음): ")
         settings = Settings(user=user, password=password, sender=settings.sender, ews=settings.ews, auth=settings.auth)
-    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-    subject = f"{SUBJECT_TAG} 시험 메일 {stamp}"
-    body = (f"Hi-TESS 게시판 알림의 시험 메일입니다.\n\n보낸 곳: {os.environ.get('COMPUTERNAME', '?')}\n"
-            f"받는 주소: {args.to}\n시각: {stamp}\n인증 방식: {settings.auth}" + FOOTER)
-    print(f"보내는 중: {settings.ews} ({settings.auth}) → {args.to}", flush=True)
+    stamp = time.strftime("%Y-%m-%d %H:%M")
+    mark = BACKEND_DIR.parent / "frontend" / "src" / "assets" / "hitess-mark.png"
+    images = [("hitess-mark.png", "image/png", mark.read_bytes())] if mark.exists() else []
+    post = {"title": "알림 메일 시험", "target": "기타", "author_name": "Hi-TESS", "author_department": os.environ.get("COMPUTERNAME", ""),
+            "created_at": stamp, "content": f"게시판 알림 메일이 이렇게 보입니다.\n받는 주소: {args.to}\n인증 방식: {settings.auth}"}
+    subject, body, attachments = new_post_mail(post, "http://hitess.hd.com/board", images)
+    print(f"보내는 중: {settings.ews} ({settings.auth}) → {args.to}, 그림 {len(attachments)}장", flush=True)
     started = time.monotonic()
     try:
-        send_ews(settings, subject, body, [args.to])
+        send_ews(settings, subject, body, [args.to], attachments)
     except MailError as exc:
         print(f"실패({exc.kind}): {exc}", flush=True)
         return 1

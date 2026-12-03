@@ -500,7 +500,8 @@ def mail_outbox(tmp_path):
 
     from app.portal import mailer as mailer_mod
     box = []
-    m = mailer_mod.Mailer(mailer_mod.Settings(user="u@test", password="p"), send=lambda s, subj, body, to: box.append((subj, body, to)),
+    m = mailer_mod.Mailer(mailer_mod.Settings(user="u@test", password="p"),
+                          send=lambda s, subj, body, to, att=(): box.append((subj, body, to, att)),
                           log_file=tmp_path / "mail.log", out=io.StringIO())
     m.box = box
     return m
@@ -616,15 +617,88 @@ def test_board_mail_new_post_and_user_reply_only(member_server, mail_outbox):
     assert _post(port, "/board/new", {"target": "엉뚱", "title": "t", "content": "c"}, "kim")[0] == 400   # 저장 실패면 알림 없음
     mail_outbox.drain()
     assert len(mail_outbox.box) == 1
-    subject, body, to = mail_outbox.box[0]
-    assert subject == "[Hi-TESS 게시판] 새 글: 검색 <느림>" and to == ["hitess@hd.com"]                 # 받는 사람은 메일함 규칙
-    assert "느려요 & 답답" in body and "<김> (선체설계부)" in body and "http://hitess.hd.com/board/1" in body
+    subject, body, to, att = mail_outbox.box[0]
+    assert subject == "[Hi-TESS 게시판] <김>님의 새 요청: 검색 <느림>" and to == ["hitess@hd.com"] and att == []   # 받는 사람은 메일함 규칙
+    assert "느려요 &amp; 답답" in body and "&lt;김&gt;</b>님(선체설계부)이 LogBook 관련 요청을" in body
+    assert 'href="http://hitess.hd.com/board/1"' in body and "<느림>" not in body
     assert _post(port, "/board/1/reply", {"content": "화면 번호는 3"}, "kim")[0] == 302                   # 쓴 사람의 덧붙임 → 알림
     assert _post(port, "/board/1/reply", {"status": "완료", "content": "고쳤습니다"}, "admin")[0] == 302   # 관리자 답변 → 알림 없음
     assert _post(port, "/board/1/reply", {"status": "보류", "content": ""}, "admin")[0] == 302             # 상태만 → 알림 없음
     mail_outbox.drain()
-    assert [s for s, _, _ in mail_outbox.box] == ["[Hi-TESS 게시판] 새 글: 검색 <느림>", "[Hi-TESS 게시판] 댓글: 검색 <느림>"]
+    assert [m[0] for m in mail_outbox.box] == ["[Hi-TESS 게시판] <김>님의 새 요청: 검색 <느림>", "[Hi-TESS 게시판] <김>님의 덧붙임: 검색 <느림>"]
     assert "화면 번호는 3" in mail_outbox.box[1][1]
+
+
+PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x03\x20\x00\x00\x01\x2c\x08\x02\x00\x00\x00" + b"\x00" * 64)   # 800x300
+
+
+def _post_files(port, path, data, files, cookie):
+    """multipart/form-data 로 보낸다(그림 붙이기). files = [(이름, 바이트, 종류)]."""
+    boundary = "----hitess-test-boundary"
+    parts = []
+    for k, v in data.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8"))
+    for name, blob, kind in files:
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="images"; filename="{name}"\r\n'
+                     f'Content-Type: {kind}\r\n\r\n'.encode("utf-8") + blob + b"\r\n")
+    payload = b"".join(parts) + f"--{boundary}--\r\n".encode()
+    headers = {"Host": "hitess.hd.com", "Content-Type": f"multipart/form-data; boundary={boundary}", "Cookie": f"hitess_portal={cookie}"}
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=payload, headers=headers, method="POST")
+    try:
+        resp = _opener.open(req, timeout=5)
+    except urllib.error.HTTPError as err:
+        return err.code, dict(err.headers), err.read().decode("utf-8")
+    return resp.status, dict(resp.headers), resp.read().decode("utf-8")
+
+
+def _get_raw(port, path, cookie=None):
+    headers = {"Host": "hitess.hd.com"}
+    if cookie:
+        headers["Cookie"] = f"hitess_portal={cookie}"
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers=headers)
+    try:
+        resp = _opener.open(req, timeout=5)
+    except urllib.error.HTTPError as err:
+        return err.code, dict(err.headers), err.read()
+    return resp.status, dict(resp.headers), resp.read()
+
+
+def test_board_images_upload_show_and_mail(member_server, mail_outbox):
+    port, store, _ = member_server
+    status, headers, _ = _post_files(port, "/board/new", {"target": "WorkBench", "title": "캡처 첨부", "content": "그림 봐 주세요"},
+                                     [("image.png", PNG, "image/png")], "kim")
+    assert status == 302 and headers["Location"].startswith("/board/1")
+    files = store.files(1)
+    assert len(files) == 1 and files[0]["reply_id"] is None and files[0]["mime"] == "image/png"
+    fid = files[0]["id"]
+    _, _, page = _lab(port, "/board/1", "lee")
+    assert f'src="/board/files/{fid}"' in page and 'enctype="multipart/form-data"' not in page          # lee 는 답변 칸 없음
+    assert 'enctype="multipart/form-data"' in _lab(port, "/board/1", "kim")[2]
+    status, headers, blob = _get_raw(port, f"/board/files/{fid}", "lee")                                # 회원이면 본다
+    assert status == 200 and blob == PNG and headers["Content-Type"] == "image/png" and headers["X-Content-Type-Options"] == "nosniff"
+    assert _get_raw(port, f"/board/files/{fid}")[0] == 302                                               # 확인 전 → 로그인
+    assert _get_raw(port, "/board/files/999", "lee")[0] == 404
+    # 그림만 붙인 덧붙임
+    assert _post_files(port, "/board/1/reply", {"content": ""}, [("a.png", PNG, "image/png"), ("b.png", PNG, "image/png")], "kim")[0] == 302
+    replies = store.replies(1)
+    assert replies[-1]["content"] == "" and [f["reply_id"] for f in store.files(1)][1:] == [replies[-1]["id"]] * 2
+    mail_outbox.drain()
+    (s1, b1, _, a1), (s2, b2, _, a2) = mail_outbox.box
+    assert "새 요청: 캡처 첨부" in s1 and len(a1) == 1 and a1[0][2] == PNG and f'src="cid:{a1[0][3]}"' in b1 and 'width="640"' in b1
+    assert "덧붙임" in s2 and len(a2) == 2 and "(그림만 붙였습니다)" in b2
+    # 지운 글의 그림은 안 보인다
+    assert _post(port, "/board/1/delete", {}, "kim")[0] == 302
+    assert _get_raw(port, f"/board/files/{fid}", "kim")[0] == 404
+
+
+def test_board_rejects_non_images(member_server, mail_outbox):
+    port, store, _ = member_server
+    status, _, text = _post_files(port, "/board/new", {"target": "기타", "title": "t", "content": "c"},
+                                  [("x.png", b"<svg onload=alert(1)>", "image/png")], "kim")              # 이름과 종류를 속여도 바이트로 막는다
+    assert status == 400 and "PNG, JPG, GIF, WEBP" in text and "그림은 다시 붙여 주세요" in text and store.list() == []
+    status, _, text = _post_files(port, "/board/new", {"target": "기타", "title": "t", "content": "c"},
+                                  [(f"{i}.png", PNG, "image/png") for i in range(7)], "kim")
+    assert status == 400 and "6장까지" in text and store.list() == []
 
 
 def test_board_saves_even_when_mail_fails(member_server, mail_outbox):
