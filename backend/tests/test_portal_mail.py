@@ -91,7 +91,7 @@ def test_mail_text_clips_long_content():
     post = {"id": 3, "title": "t", "target": "기타", "author_name": "김", "author_department": "", "created_at": "2026-12-03 10:00",
             "content": "가" * 1500 + "\n둘째 줄"}
     subject, body, att = mailer.new_post_mail(post, "http://hitess.hd.com/board/3")
-    assert subject == "[Hi-TESS 게시판] 김님의 새 요청: t" and att == []
+    assert subject == "[Hi-TESS 게시판] 김님의 새 요청: t" and [a[3] for a in att] == [mailer.LOGO_CID]
     assert "가" * 1000 in body and "가" * 1001 not in body and "앞부분만 실었습니다" in body
     assert "<b>김</b>님이 요청을 남겼습니다" in body and "12월 3일(목) 오전 10:00" in body
     subject, body, _ = mailer.reply_mail(post, "", "덧붙임\n줄", "http://x/board/3", when="2026-12-03 13:05")
@@ -123,3 +123,28 @@ def test_retry_without_images_when_rejected(tmp_path):
     m.drain()
     assert calls == [(1, False), (0, True)]
     assert "그림 없이 다시 보냅니다" in (tmp_path / "mail.log").read_text(encoding="utf-8")
+
+
+def test_signature(tmp_path):
+    cfg = tmp_path / "portal.json"
+    cfg.write_text('{"contact": {"team": "구조시스템연구실", "name": "<담당>", "email": "a@hd.com", "phone": "3-1234"}}', encoding="utf-8")
+    sig = mailer.signature_html("logo@x", mailer.contact_info(cfg))
+    assert 'src="cid:logo@x"' in sig and "HD현대중공업 구조시스템연구실" in sig and "문의 &lt;담당&gt;" in sig
+    assert 'href="mailto:a@hd.com"' in sig and "3-1234" in sig and 'href="http://hitess.hd.com/wbdownload"' in sig
+    assert "\u00b7" not in sig                                                     # 가운뎃점 쓰지 않음
+    sig = mailer.signature_html("", mailer.contact_info(tmp_path / "none.json"))  # 설정과 로고가 없어도 깨지지 않음
+    assert "cid:" not in sig and "Hi-TESS" in sig and "문의" not in sig
+
+
+def test_retry_keeps_logo(tmp_path):
+    calls = []
+
+    def send(settings, subject, body, to, attachments=()):
+        calls.append([a[3] for a in attachments])
+        if len(attachments) > 1:
+            raise mailer.MailError("ews", "too big")
+
+    m = _mailer(tmp_path, send)
+    m.notify("s", "<html><body>x</body></html>", [("a.png", "image/png", b"x", "c@x"), ("l.png", "image/png", b"y", mailer.LOGO_CID)])
+    m.drain()
+    assert calls == [["c@x", mailer.LOGO_CID], [mailer.LOGO_CID]]

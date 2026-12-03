@@ -618,7 +618,8 @@ def test_board_mail_new_post_and_user_reply_only(member_server, mail_outbox):
     mail_outbox.drain()
     assert len(mail_outbox.box) == 1
     subject, body, to, att = mail_outbox.box[0]
-    assert subject == "[Hi-TESS 게시판] <김>님의 새 요청: 검색 <느림>" and to == ["hitess@hd.com"] and att == []   # 받는 사람은 메일함 규칙
+    assert subject == "[Hi-TESS 게시판] <김>님의 새 요청: 검색 <느림>" and to == ["hitess@hd.com"]          # 받는 사람은 메일함 규칙
+    assert [a[3] for a in att] == ["hitess-mark@hitess"] and 'src="cid:hitess-mark@hitess"' in body       # 서명 로고만
     assert "느려요 &amp; 답답" in body and "&lt;김&gt;</b>님(선체설계부)이 LogBook 관련 요청을" in body
     assert 'href="http://hitess.hd.com/board/1"' in body and "<느림>" not in body
     assert _post(port, "/board/1/reply", {"content": "화면 번호는 3"}, "kim")[0] == 302                   # 쓴 사람의 덧붙임 → 알림
@@ -684,6 +685,8 @@ def test_board_images_upload_show_and_mail(member_server, mail_outbox):
     assert replies[-1]["content"] == "" and [f["reply_id"] for f in store.files(1)][1:] == [replies[-1]["id"]] * 2
     mail_outbox.drain()
     (s1, b1, _, a1), (s2, b2, _, a2) = mail_outbox.box
+    a1 = [a for a in a1 if a[3] != "hitess-mark@hitess"]
+    a2 = [a for a in a2 if a[3] != "hitess-mark@hitess"]
     assert "새 요청: 캡처 첨부" in s1 and len(a1) == 1 and a1[0][2] == PNG and f'src="cid:{a1[0][3]}"' in b1 and 'width="640"' in b1
     assert "덧붙임" in s2 and len(a2) == 2 and "(그림만 붙였습니다)" in b2
     # 지운 글의 그림은 안 보인다

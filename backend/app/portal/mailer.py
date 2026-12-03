@@ -24,6 +24,7 @@ import argparse
 import base64
 import html
 import http.client
+import json
 import os
 import queue
 import re
@@ -282,8 +283,60 @@ def pick_images(images, budget: int = MAIL_IMAGES_MAX) -> tuple[list[tuple[str, 
     return picked, left
 
 
+LOGO_FILE = BACKEND_DIR.parent / "frontend" / "src" / "assets" / "hitess-mark.png"
+CONFIG_FILE = HERE / "portal.json"
+LOGO_CID = "hitess-mark@hitess"            # 그림 없이 다시 보낼 때도 이 첨부는 남긴다(서명 로고가 깨지지 않게)
+SITE = "http://hitess.hd.com"
+TAGLINE = "구조 전문가의 해석을 현업이 직접 쓰는 플랫폼"     # 메인 페이지 첫 화면 문구와 같다(page.html)
+
+
+def logo_attachment() -> tuple[str, str, bytes, str] | None:
+    try:
+        return ("hitess-mark.png", "image/png", LOGO_FILE.read_bytes(), LOGO_CID)
+    except OSError:
+        return None
+
+
+def contact_info(path: Path = CONFIG_FILE) -> dict:
+    """서명의 문의처 = 메인 페이지와 같은 portal.json contact(team, name, email, phone). 못 읽으면 빈 값."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")).get("contact") or {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {k: str(data.get(k) or "").strip() for k in ("team", "name", "email", "phone")}
+
+
+def signature_html(logo_cid: str = "", contact: dict | None = None) -> str:
+    """메일 아래 서명: 로고 | Hi-TESS, 한 줄 소개, 소속과 문의처, 바로 가기. 그 아래 자동 알림 안내."""
+    c = contact if contact is not None else contact_info()
+    sep = '<span style="color:#BDC3CA">&nbsp;&nbsp;|&nbsp;&nbsp;</span>'
+    link = 'style="color:#1B3E6E;text-decoration:none"'
+    org = " ".join(x for x in ("HD현대중공업", c.get("team", "")) if x)
+    who = [org]
+    if c.get("name"):
+        who.append(f"문의 {_esc(c['name'])}")
+    if c.get("email"):
+        who.append(f'<a href="mailto:{_esc(c["email"])}" {link}>{_esc(c["email"])}</a>')
+    if c.get("phone"):
+        who.append(_esc(c["phone"]))
+    goes = sep.join(f'<a href="{SITE}{p}" {link}>{t}</a>' for p, t in (("", "hitess.hd.com"), ("/wbdownload", "WorkBench 내려받기"),
+                                                                    ("/logbook", "LogBook 열기")))
+    logo = (f'<td valign="middle" style="padding:0 16px 0 0"><img src="cid:{_esc(logo_cid)}" width="46" height="45" alt="Hi-TESS" '
+            f'style="display:block;border:0"></td>') if logo_cid else ""
+    return f"""<tr><td style="padding:28px 22px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">
+<tr><td style="border-top:1px solid #E0E5EC;font-size:1px;line-height:1px;height:1px">&nbsp;</td></tr></table></td></tr>
+<tr><td style="padding:18px 22px 4px"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr>
+{logo}<td valign="middle" style="border-left:3px solid #6BE8C1;padding:2px 0 2px 16px;font-family:{FONT}">
+<div style="font-size:17px;font-weight:bold;color:#002554;line-height:1.3">Hi-TESS</div>
+<div style="font-size:12.5px;color:#4E5359;line-height:1.5">{TAGLINE}</div>
+<div style="font-size:12px;color:#686D74;line-height:1.6;margin-top:6px">{sep.join(who)}</div>
+<div style="font-size:12px;line-height:1.6">{goes}</div></td></tr></table></td></tr>
+<tr><td style="padding:14px 22px 24px;font-family:{FONT};font-size:11.5px;line-height:1.6;color:#90959C">
+게시판에 글이 올라오면 자동으로 보내는 알림입니다. 이 메일에 회신하면 전달되지 않으니, 답은 게시판에 남겨 주세요.</td></tr>"""
+
+
 def html_page(lead: str, when: str, title: str, content: str, link: str, images, left: int = 0, clipped: bool = False,
-              button: str = "게시판에서 보고 답하기") -> str:
+              button: str = "게시판에서 보고 답하기", logo_cid: str = "") -> str:
     """메일 본문 HTML. lead 는 이미 이스케이프한 HTML, 나머지는 여기서 이스케이프한다."""
     body = _esc(content).replace("\r\n", "\n").replace("\n", "<br>")
     more = (f'<p style="margin:10px 0 0;color:#686D74;font-size:13px">내용이 길어 앞부분만 실었습니다. 전체는 게시판에서 보세요.</p>'
@@ -310,8 +363,7 @@ def html_page(lead: str, when: str, title: str, content: str, link: str, images,
 <tr><td style="padding:20px 22px 8px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
 <td style="background:#002554;border-radius:6px;padding:10px 20px"><a href="{_esc(link)}" style="font-family:{FONT};font-size:14px;font-weight:bold;color:#ffffff;text-decoration:none">{_esc(button)}</a></td>
 </tr></table></td></tr>
-<tr><td style="padding:18px 22px 22px;font-family:{FONT};font-size:12px;line-height:1.6;color:#90959C">
-게시판에 글이 올라오면 자동으로 보내는 알림입니다. 이 메일에 회신하면 전달되지 않으니, 답은 게시판에 남겨 주세요.</td></tr>
+{signature_html(logo_cid)}
 </table></td></tr></table></body></html>"""
 
 
@@ -324,7 +376,10 @@ def new_post_mail(post: dict, link: str, images=()) -> tuple[str, str, list]:
     lead = (f'<b>{_esc(name)}</b>님{f"({_esc(dept)})" if dept else ""}이 {_esc(about)}요청을 남겼습니다.')
     text, clipped = _clip(post.get("content", ""))
     picked, left = pick_images(images)
-    return subject, html_page(lead, when_text(post.get("created_at", "")), post.get("title", ""), text, link, picked, left, clipped), picked
+    logo = logo_attachment()
+    page = html_page(lead, when_text(post.get("created_at", "")), post.get("title", ""), text, link, picked, left, clipped,
+                     logo_cid=logo[3] if logo else "")
+    return subject, page, picked + ([logo] if logo else [])
 
 
 def reply_mail(post: dict, author_name: str, content: str, link: str, images=(), when: str = "") -> tuple[str, str, list]:
@@ -334,8 +389,10 @@ def reply_mail(post: dict, author_name: str, content: str, link: str, images=(),
     lead = f'<b>{_esc(name)}</b>님이 요청 <b>{_esc(post.get("title", ""))}</b>에 내용을 덧붙였습니다.'
     text, clipped = _clip(content)
     picked, left = pick_images(images)
-    page = html_page(lead, when_text(when or time.strftime("%Y-%m-%d %H:%M")), "덧붙인 내용", text, link, picked, left, clipped)
-    return subject, page, picked
+    logo = logo_attachment()
+    page = html_page(lead, when_text(when or time.strftime("%Y-%m-%d %H:%M")), "덧붙인 내용", text, link, picked, left, clipped,
+                     logo_cid=logo[3] if logo else "")
+    return subject, page, picked + ([logo] if logo else [])
 
 
 # ── 뒤에서 보내기 ─────────────────────────────────────────────────────────
@@ -405,14 +462,15 @@ class Mailer:
                 try:
                     self._send(self.settings, subject, body, [self.settings.sender], attachments)
                 except MailError as exc:
-                    if not attachments or exc.kind not in ("ews", "http"):
+                    keep = [a for a in attachments if a[3] == LOGO_CID]
+                    if len(keep) == len(attachments) or exc.kind not in ("ews", "http"):
                         raise
                     # 그림 때문에 거절됐을 수 있다(크기 제한 등) → 그림 없이 한 번 더
                     self.log("WARNING", f"그림을 넣어 못 보냄({exc}), 그림 없이 다시 보냅니다: {subject}")
                     note = ('<p style="font-family:Malgun Gothic,sans-serif;font-size:13px;color:#A34A07">'
                             '붙인 그림을 메일에 싣지 못했습니다. 게시판에서 보세요.</p>')
                     body = body.replace("</body>", note + "</body>", 1)
-                    self._send(self.settings, subject, body, [self.settings.sender], [])
+                    self._send(self.settings, subject, body, [self.settings.sender], keep)
                 self.log("INFO", f"보냄({time.monotonic() - started:.1f}초, 그림 {len(attachments)}장): {subject}")
             except MailError as exc:
                 if exc.kind == "auth":
@@ -451,8 +509,7 @@ def main(argv: list[str] | None = None) -> int:
         password = settings.password or getpass.getpass("암호(화면에 보이지 않음): ")
         settings = Settings(user=user, password=password, sender=settings.sender, ews=settings.ews, auth=settings.auth)
     stamp = time.strftime("%Y-%m-%d %H:%M")
-    mark = BACKEND_DIR.parent / "frontend" / "src" / "assets" / "hitess-mark.png"
-    images = [("hitess-mark.png", "image/png", mark.read_bytes())] if mark.exists() else []
+    images = []
     post = {"title": "알림 메일 시험", "target": "기타", "author_name": "Hi-TESS", "author_department": os.environ.get("COMPUTERNAME", ""),
             "created_at": stamp, "content": f"게시판 알림 메일이 이렇게 보입니다.\n받는 주소: {args.to}\n인증 방식: {settings.auth}"}
     subject, body, attachments = new_post_mail(post, "http://hitess.hd.com/board", images)
