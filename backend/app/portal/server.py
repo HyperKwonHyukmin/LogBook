@@ -10,6 +10,7 @@
   Windows 자동 로그인(NTLM, 연결 하나에 묶인 인증)이 그대로 유지된다. 중계로 바꾸지 말 것 — netsh 포트 전달 때
   모든 사용자가 127.0.0.1 로 보여 로그인 제한기와 감사 IP 가 망가졌다(README 맨 위).
 - 표준 라이브러리만 쓰고 DB 와 .env 를 읽지 않는다. LogBook API 가 멈춰도 이 페이지는 열린다.
+  예외: 게시판 메일 알림(mailer.py, 2026-12-03)은 .env 의 HITESS_MAIL_* 만 읽고 pywin32 sspi 를 쓴다. 없으면 알림만 꺼진다.
 - ⚠ Windows 에서 SO_REUSEADDR 를 켜지 않는다(serve.py 와 같은 이유: 남이 듣는 포트에 겹쳐 열린다).
   http.server 는 기본으로 켜므로 끈다. 80번을 이미 누가 쓰면 RETRY_SEC 마다 다시 열어 본다.
 
@@ -29,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import board as board_mod
+from . import mailer as mailer_mod
 from . import views
 
 HERE = Path(__file__).resolve().parent
@@ -230,6 +232,7 @@ class Handler(BaseHTTPRequestHandler):
     config: Config
     page: Page
     board: "board_mod.Board"
+    mailer: "mailer_mod.Mailer | None" = None      # 게시판 알림(없으면 보내지 않음)
     stats: Stats | None = None
     assets: Path = DIST_ASSETS
     static_dir: Path = STATIC_DIR
@@ -446,6 +449,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 text = BOARD_ERRORS.get(str(exc), "입력을 다시 확인해 주세요.")
                 return self._page(HTTPStatus.BAD_REQUEST, views.board_new(user, font, text, values), True)
+            self._notify_new(new_id)
             return self._redirect(f"/board/{new_id}?done=new")
         post = self._post_of(path)
         if post is None:
@@ -465,6 +469,8 @@ class Handler(BaseHTTPRequestHandler):
                                                                           error=text, draft=content), True)
             if not saved:                        # 그 사이 지워졌다
                 return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "그 사이 지워진 요청이라 저장하지 못했습니다.", user, font), True)
+            if not is_admin and content.strip():     # 관리자 답변과 상태 변경은 알리지 않는다(관리자끼리 소음)
+                self._notify_reply(post, str(user.get("name") or ""), content)
             return self._redirect(f"/board/{post['id']}?done=saved#composer-title")
         if path.endswith("/delete"):
             if not (is_admin or post["author_id"] == by):
@@ -472,6 +478,28 @@ class Handler(BaseHTTPRequestHandler):
             self.board.delete(post["id"], by=by)
             return self._redirect("/board")
         return self._not_found(True)
+
+    # ── 게시판 메일 알림(mailer.py) — 큐에 넣기만 하고 돌아온다. 실패해도 글 저장은 끝난 뒤다 ──
+    def _board_link(self, post_id: int) -> str:
+        return f"http://{self.config.hosts[0]}/board/{post_id}"
+
+    def _notify_new(self, post_id: int) -> None:
+        if self.mailer is None or not self.mailer.enabled:
+            return
+        try:
+            post = self.board.get(post_id)
+            if post:
+                self.mailer.notify(*mailer_mod.new_post_mail(post, self._board_link(post_id)))
+        except Exception as exc:      # noqa: BLE001 — 알림 때문에 등록 응답이 실패하면 안 된다
+            self.mailer.log("WARNING", f"새 글 알림 준비 실패({type(exc).__name__})")
+
+    def _notify_reply(self, post: dict, author_name: str, content: str) -> None:
+        if self.mailer is None or not self.mailer.enabled:
+            return
+        try:
+            self.mailer.notify(*mailer_mod.reply_mail(post, author_name, content, self._board_link(post["id"])))
+        except Exception as exc:      # noqa: BLE001
+            self.mailer.log("WARNING", f"댓글 알림 준비 실패({type(exc).__name__})")
 
     # ── 회원 가입(WorkBench 가입 신청을 대신 보낸다) ─────────────────────────
     def _join(self, query: str, send_body: bool, form: dict | None = None):
@@ -1228,7 +1256,8 @@ class PortalServer(ThreadingHTTPServer):
 
 def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
                 page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS, static_dir: Path = STATIC_DIR,
-                stats: Stats | None = None, docs_dir: Path = DOCS_DIR, board_store=None) -> PortalServer:
+                stats: Stats | None = None, docs_dir: Path = DOCS_DIR, board_store=None,
+                mailer: "mailer_mod.Mailer | None" = None) -> PortalServer:
     config = (config or Config()).get()
     page = Page(page_file, assets, static_dir, docs_dir)
     page.versions.warm(config.version_url, wait=1.5)   # 첫 화면에도 버전과 목록이 보이게 잠깐 기다려 읽는다
@@ -1239,7 +1268,8 @@ def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
         warm.start()
         warm.join(4.0)
     handler = type("PortalHandler", (Handler,), {"config": config, "page": page, "assets": assets, "static_dir": static_dir,
-                                                 "stats": stats, "board": board_store or board_mod.Board()})
+                                                 "stats": stats, "board": board_store or board_mod.Board(),
+                                                 "mailer": mailer})
     server = PortalServer((host, port), handler)
     server.config = config
     threading.Thread(target=keep_fresh, args=(page, config, server.stop), daemon=True).start()
@@ -1257,7 +1287,8 @@ def main(argv: list[str] | None = None) -> int:
     while True:
         try:
             stats = Stats()
-            server = make_server(args.port, args.host, stats=stats)
+            mailer = mailer_mod.Mailer()
+            server = make_server(args.port, args.host, stats=stats, mailer=mailer)
             break
         except OSError as exc:
             if not warned:
@@ -1268,6 +1299,7 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(RETRY_SEC)
     names = ", ".join(f"/{n}" for n in server.config.redirects) or "없음"
     print(f"INFO: Hi-TESS 안내 페이지 포트 {args.port} 에서 받습니다(넘기기 {names})", flush=True)
+    print(f"INFO: {mailer.describe()}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

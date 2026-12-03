@@ -494,7 +494,20 @@ def test_materials_only_listed_files(tmp_path):
 
 
 @pytest.fixture
-def member_server(tmp_path, monkeypatch):
+def mail_outbox(tmp_path):
+    """게시판 알림을 실제로 보내지 않고 모은다(mailer.Mailer 에 가짜 send)."""
+    import io
+
+    from app.portal import mailer as mailer_mod
+    box = []
+    m = mailer_mod.Mailer(mailer_mod.Settings(user="u@test", password="p"), send=lambda s, subj, body, to: box.append((subj, body, to)),
+                          log_file=tmp_path / "mail.log", out=io.StringIO())
+    m.box = box
+    return m
+
+
+@pytest.fixture
+def member_server(tmp_path, monkeypatch, mail_outbox):
     """회원 관문(게시판, 가입, Download)을 시험하는 서버. 쿠키 값 → 사용자 상태(member, pending, new)."""
     beam = tmp_path / "HiTESSBEAM.zip"
     beam.write_bytes(b"PK" + b"x" * (3 << 20))                      # 3MB(1MB씩 나눠 보내는지)
@@ -529,7 +542,8 @@ def member_server(tmp_path, monkeypatch):
     from app.portal import board as board_mod
     store = board_mod.Board(tmp_path / "board.sqlite3")
     srv = portal.make_server(0, "127.0.0.1", portal.Config(cfg), page, tmp_path, tmp_path,
-                             stats=portal.Stats(tmp_path / "s.json", today=lambda: "2026-11-30"), board_store=store)
+                             stats=portal.Stats(tmp_path / "s.json", today=lambda: "2026-11-30"), board_store=store,
+                             mailer=mail_outbox)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         yield srv.server_address[1], store, sent
@@ -594,6 +608,36 @@ def test_board_write_answer_delete(member_server):
     assert "검색 느림" in _lab(port, "/board?q=%EB%8A%90%EB%A6%BC", "lee")[2]
     assert _post(port, "/board/1/delete", {}, "kim")[0] == 302 and store.get(1) is None
     assert _lab(port, "/board/1", "kim")[0] == 404
+
+
+def test_board_mail_new_post_and_user_reply_only(member_server, mail_outbox):
+    port, store, _ = member_server
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "검색 <느림>", "content": "느려요 & 답답"}, "kim")[0] == 302
+    assert _post(port, "/board/new", {"target": "엉뚱", "title": "t", "content": "c"}, "kim")[0] == 400   # 저장 실패면 알림 없음
+    mail_outbox.drain()
+    assert len(mail_outbox.box) == 1
+    subject, body, to = mail_outbox.box[0]
+    assert subject == "[Hi-TESS 게시판] 새 글: 검색 <느림>" and to == ["hitess@hd.com"]                 # 받는 사람은 메일함 규칙
+    assert "느려요 & 답답" in body and "<김> (선체설계부)" in body and "http://hitess.hd.com/board/1" in body
+    assert _post(port, "/board/1/reply", {"content": "화면 번호는 3"}, "kim")[0] == 302                   # 쓴 사람의 덧붙임 → 알림
+    assert _post(port, "/board/1/reply", {"status": "완료", "content": "고쳤습니다"}, "admin")[0] == 302   # 관리자 답변 → 알림 없음
+    assert _post(port, "/board/1/reply", {"status": "보류", "content": ""}, "admin")[0] == 302             # 상태만 → 알림 없음
+    mail_outbox.drain()
+    assert [s for s, _, _ in mail_outbox.box] == ["[Hi-TESS 게시판] 새 글: 검색 <느림>", "[Hi-TESS 게시판] 댓글: 검색 <느림>"]
+    assert "화면 번호는 3" in mail_outbox.box[1][1]
+
+
+def test_board_saves_even_when_mail_fails(member_server, mail_outbox):
+    from app.portal import mailer as mailer_mod
+    port, store, _ = member_server
+
+    def broken(*_args):
+        raise mailer_mod.MailError("net", "끊김")
+
+    mail_outbox._send = broken
+    assert _post(port, "/board/new", {"target": "기타", "title": "t", "content": "c"}, "kim")[0] == 302
+    mail_outbox.drain()
+    assert store.get(1)["title"] == "t" and "못 보냄(net)" in (mail_outbox._log_file.read_text(encoding="utf-8"))
 
 
 def test_board_rejects_bad_input_and_cross_site(member_server):
