@@ -7,7 +7,7 @@
  * - 출처가 없는 머리말·맺음말('다음과 같습니다', '이 요약은 … 발췌문 …')은 버린다. 출처가 붙은 줄은 버리지 않는다.
  */
 const BRACKET = /\[([^[\]]{1,80})\]/g;
-const SOURCE_ID = /S(\d{1,2})(?!\d)/g;
+const SOURCE_ID = /(?<![A-Za-z0-9])S(\d{1,2})(?!\d)/g;
 const BULLET = /^(?:[-*•·]|\d{1,2}[.)])\s+/;
 const FILLER = [/다음과 같습니다[.:：]?$/, /^(?:이|위|본)\s*(?:요약|답변)은/, /발췌문을?\s*(?:기반|근거|바탕)/];
 
@@ -39,9 +39,10 @@ function headingOf(line) {
   return null;
 }
 
-/** → [{ title: string|null, items: [{ text, refs, bullet }] }] */
+/** → [{ title: string|null, line, items: [{ text, refs, bullet, line }] }] — line = 답의 줄 번호(0부터, 서버 숫자 대조 checks 와 같은 기준) */
 export function parseAnswer(answer) {
-  const sections = [{ title: null, items: [] }];
+  const sections = [{ title: null, line: -1, items: [] }];
+  let lineNo = -1;
   const add = (raw, bullet) => {
     const { text, refs } = splitRefs(raw);
     if (!text && !refs.length) return;
@@ -51,15 +52,16 @@ export function parseAnswer(answer) {
       if (last) last.refs = [...new Set([...last.refs, ...refs])];
       return;
     }
-    sections.at(-1).items.push({ text, refs, bullet });
+    sections.at(-1).items.push({ text, refs, bullet, line: lineNo });
   };
-  for (const rawLine of String(answer || '').split(/\r?\n/)) {
+  for (const [i, rawLine] of String(answer || '').split(/\r?\n/).entries()) {
+    lineNo = i;
     const line = rawLine.trim();
     if (!line) continue;
     const isBullet = /^[-*•·]\s+/.test(line);
     const head = isBullet ? null : headingOf(line);
     if (head && head.title) {
-      sections.push({ title: head.title, items: [] });
+      sections.push({ title: head.title, line: i, items: [] });
       if (head.rest) add(head.rest, false);
       continue;
     }

@@ -671,6 +671,38 @@ def test_answer_reads_grouped_citations(client, store, world):
     assert r.status_code == 200 and [c["id"] for c in r.json()["citations"]] == ["S1"]   # 강재 기호는 출처가 아니다
 
 
+def test_answer_number_check(client, store, world):
+    """36 D(2026-12-03) — 줄마다 그 줄이 인용한 발췌에서만 숫자와 재질 기호를 찾고, 못 찾은 값을 checks 로 준다."""
+    w = world
+    put_doc(store, *w.crane, [("page:1", "크레인 응력 351.5 MPa 재질 SM490A"), ("page:2", "허용응력 235 MPa, 325,000 DWT")])
+    answer = ("## 주요 결과\n- 응력 351.5 MPa, 재질 AH36 [S1]\n- 허용 235 MPa 는 S1 에 없다 [S1]\n\n"
+              "## 선박\n- 325000 DWT\n- Load case 1 기준 [S2]")
+    with patch("httpx.post", return_value=_chat(answer)):
+        r = client.post("/api/reports/answer", headers=w.h, json={"question": "요약", "file_ids": [w.crane[0].id]})
+    assert r.status_code == 200
+    # 1줄: AH36 없음(351.5 는 있음) · 2줄: 235 는 S2 에만 있어 못 찾음 · 5줄: 출처 없는 줄은 뒤따르는 [S2] 로 보고 쉼표 숫자를 같은 값으로
+    assert r.json()["checks"] == [{"line": 1, "missing": ["AH36"]}, {"line": 2, "missing": ["235"]}]
+
+
+def test_factcheck_values():
+    from app.report_index import factcheck
+    cits = [{"id": "S1", "text": "SM490A 항복 315.0 MPa, 0.85"}]
+    assert factcheck.check("항복 315 MPa, 계수 0.850, 재질 SM490A [S1]", cits) == []   # 315.0 = 315, 0.850 = 0.85
+    assert factcheck.check("Load case 3, 1. 목적 [S1]", cits) == []   # 한 자리 정수는 보지 않는다
+    # [S355] 는 출처가 아니라 강재 기호로 남고, 발췌에 없으니 못 찾은 값이다
+    assert factcheck.check("강재 [S355] 응력 12.5 [S1]", cits) == [{"line": 0, "missing": ["S355", "12.5"]}]
+    assert factcheck.check("응력 99 MPa", cits) == []   # 출처를 정할 수 없는 줄은 대조하지 않는다
+    # Codex 검토(2026-12-03): 부호, 지수, 단위 붙은 한 자리, 띄어 쓴 재질, 하중 케이스, 다른 문단의 출처
+    src = [{"id": "S1", "text": "변위 -12.5 mm, 하중 1.2E+05 N, 두께 t=8, 여유 5 %, SM490 A, A5083, LC10"},
+           {"id": "S2", "text": "두께 20"}]
+    assert factcheck.check("변위 -12.5, 하중 120000 N, t=8, 5%, SM490A, A5083, LC10 [S1]", src) == []
+    assert factcheck.check("변위 12.5 mm [S1]", src) == []   # 부호 없는 값은 크기만 본다
+    assert factcheck.check("변위 -1.2E+05 [S1]", src) == [{"line": 0, "missing": ["-1.2E+05"]}]   # '-' 가 붙으면 부호까지
+    assert factcheck.check("두께 t=9, 여유 6% [S1]", src) == [{"line": 0, "missing": ["9", "6"]}]
+    assert factcheck.check("응력 100 [S1]\n변위 20\n\n두께 20 [S2]", src) == [{"line": 0, "missing": ["100"]}]   # '변위 20' 은 S2 로 통과시키지 않는다
+    assert factcheck.check("## 결과\n- 변위 33\n## 다음\n- 두께 20 [S2]", src) == []   # 제목을 넘어 출처를 빌리지 않는다
+
+
 def _http_status(code, body=None):
     response = httpx.Response(code, json=body, request=httpx.Request("POST", "http://127.0.0.1:11434/api/chat"))
     return SimpleNamespace(raise_for_status=response.raise_for_status, json=response.json)

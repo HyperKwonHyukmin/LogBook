@@ -8,7 +8,6 @@
 """
 import logging
 import os
-import re
 import threading
 import time
 from collections import Counter
@@ -21,7 +20,7 @@ from sqlalchemy.orm import Session
 from .. import access, models, report_catalog
 from ..database import get_db
 from ..dependencies import client_ip, get_storage, require_auth
-from ..report_index import search as report_search
+from ..report_index import factcheck, search as report_search
 from ..search.base import filter_values
 from ..storage.paths import StoragePaths
 
@@ -175,16 +174,8 @@ class RagGate:
 
 rag_gate = RagGate()
 
-# 답변 속 출처 표기. [S1] 뿐 아니라 qwen2.5 가 자주 쓰는 묶음 [S6, S9, S11] 도 읽는다(2026-12-03 145 실측 —
-# 예전 정규식은 묶음을 못 읽어 그 번호들이 검증과 출처 목록에서 빠지고, 묶음만 쓴 답은 통째로 실패했다).
-# 구분자 모양([S1, S99,], [S1–S3], [S1 및 S2])과 상관없이 대괄호 안의 S번호를 모두 읽어야 없는 번호가 검증을 빠져나가지 않는다.
-# 발췌는 최대 16개라 번호는 한두 자리 — '[S355]' 같은 강재 기호는 출처로 읽지 않는다.
-_BRACKET = re.compile(r"\[([^\[\]]*)\]")
-_SOURCE_ID = re.compile(r"(?<![A-Za-z0-9])S\d{1,2}(?!\d)")
-
-
-def cited_ids(answer):
-    return {sid for inner in _BRACKET.findall(answer) for sid in _SOURCE_ID.findall(inner)}
+# 답변 속 출처 표기([S1], 묶음 [S6, S9, S11])를 읽는 규칙은 숫자 대조와 같이 쓰려고 report_index/factcheck.py 로 옮겼다(2026-12-03)
+cited_ids = factcheck.cited_ids
 
 
 def _rag_failure_reason(exc):
@@ -296,6 +287,9 @@ def _answer(body, db, user, store):
         log.warning("근거 요약 실패 reason=%s model=%s seconds=%.1f sources=%d error=%s",
                     _rag_failure_reason(exc), model, time.monotonic() - started, len(citations), type(exc).__name__)
         raise HTTPException(status_code=503, detail="rag_unavailable") from exc
-    return {"answer": answer, "citations": [c for c in citations if c["id"] in used],
+    cited = [c for c in citations if c["id"] in used]
+    return {"answer": answer, "citations": cited,
+            # 36 D — 줄마다 인용한 발췌에서 못 찾은 숫자와 재질 기호(인증이 아니라 '근거에서 못 찾음' 표시)
+            "checks": factcheck.check(answer, cited),
             "truncated": omitted or len(candidates) > len(citations),
             "scope_note": "색인된 보고서의 선택된 발췌문을 근거로 생성한 답변입니다."}

@@ -10,8 +10,11 @@ const shortLabel = (c) => reportLocatorLabel(c.locator).split(' · ')[0];
  * 근거 요약 답변(2026-12-03). 구역 제목 + 항목 목록으로 보이고, 출처는 항목 끝의 쪽 칩이다.
  * 칩을 누르면 아래 '근거 발췌'가 열리고 그 발췌가 펼쳐진다. 발췌는 OCR 원문이라 처음엔 접어 둔다.
  */
-export default function SummaryAnswer({ answer, citations = [] }) {
+export default function SummaryAnswer({ answer, citations = [], checks = [] }) {
   const sections = useMemo(() => parseAnswer(answer), [answer]);
+  // 36 D — 서버가 줄마다 '인용한 발췌에서 못 찾은 숫자와 재질 기호'를 준다(정확성 인증이 아니다)
+  const missingByLine = useMemo(() => new Map((checks || []).map((c) => [c.line, c.missing])), [checks]);
+  const anyMissing = (checks || []).some((c) => c.missing?.length);
   const byId = useMemo(() => new Map(citations.map((c) => [c.id, c])), [citations]);
   const multiFile = new Set(citations.map((c) => c.file_id)).size > 1;
   const [open, setOpen] = useState(false);
@@ -38,17 +41,24 @@ export default function SummaryAnswer({ answer, citations = [] }) {
       <div className="space-y-3 rounded-md bg-n-50 px-3.5 py-3">
         {sections.map((s, i) => (
           <section key={i} aria-label={s.title || '요약'}>
-            {s.title && <h4 className="mb-1 text-ui font-semibold text-n-900">{s.title}</h4>}
+            {s.title && <h4 className="mb-1 text-ui font-semibold text-n-900">{s.title}<Missing values={missingByLine.get(s.line)} /></h4>}
             <ul className="space-y-1">
               {s.items.map((it, j) => (
                 <li key={j} className={`text-ui leading-relaxed text-n-800 ${s.title || it.bullet ? 'relative pl-3.5 before:absolute before:left-0.5 before:top-[0.6em] before:h-1 before:w-1 before:rounded-full before:bg-n-400' : ''}`}>
                   {it.text}
                   <Refs ids={it.refs} byId={byId} onShow={show} />
+                  <Missing values={missingByLine.get(it.line)} />
                 </li>
               ))}
             </ul>
           </section>
         ))}
+        {anyMissing && (
+          <p className="border-t border-n-200 pt-2 text-meta text-n-600">
+            <span className="mr-1 rounded-sm bg-wait-bg px-1 text-wait">근거에서 못 찾음</span>
+            표시는 그 문장이 인용한 발췌에 같은 숫자나 재질 기호가 없다는 뜻입니다. 원문에서 확인하세요.
+          </p>
+        )}
       </div>
       {citations.length > 0 && (
         <div>
@@ -78,6 +88,17 @@ export default function SummaryAnswer({ answer, citations = [] }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** 인용한 발췌에서 못 찾은 값 — 틀렸다는 판정이 아니라 원문을 확인하라는 표시. */
+function Missing({ values }) {
+  if (!values?.length) return null;
+  return (
+    <span className="ml-1.5 inline-block rounded-sm bg-wait-bg px-1.5 align-[1px] text-[11px] leading-[18px] text-wait"
+          title="이 문장이 인용한 발췌에 이 값이 없습니다. 원문에서 확인하세요.">
+      근거에서 못 찾음: {values.join(', ')}
+    </span>
   );
 }
 

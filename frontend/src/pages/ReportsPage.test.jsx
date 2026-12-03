@@ -210,6 +210,19 @@ test('근거 요약은 단추를 눌렀을 때만 선택 파일로 요청하고 
   expect(screen.queryByRole('list', { name: '요약 근거' })).toBeNull();
   await user.click(screen.getByRole('button', { name: '근거 2쪽 보기' }));
   expect(screen.getByRole('list', { name: '요약 근거' })).toHaveTextContent('허용 응력 이내');
+  expect(screen.queryByText(/근거에서 못 찾음:/)).toBeNull();
+});
+
+test('근거 요약의 숫자 대조 결과(checks)를 그 항목에 표시한다', async () => {
+  const user = userEvent.setup();
+  setup({ 'POST /api/reports/answer': { answer: '## 주요 결과\n- 응력 351.5 MPa [S1]\n- 허용 235 MPa [S1]', truncated: false,
+    citations: [{ id: 'S1', file_id: 11, name: report.name, locator: 'page:2', text: '허용 235 MPa' }],
+    checks: [{ line: 1, missing: ['351.5'] }] } });
+  await user.click(await screen.findByRole('button', { name: /독립연구.pdf/ }));
+  await user.click(await screen.findByRole('button', { name: '이 문서 근거로 요약' }));
+  const item = (await screen.findByText(/응력 351.5 MPa/)).closest('li');
+  expect(item).toHaveTextContent('근거에서 못 찾음: 351.5');
+  expect(screen.getByText(/허용 235 MPa/).closest('li')).not.toHaveTextContent('근거에서 못 찾음');
   expect(JSON.parse(fetch.mock.calls.find(([url]) => url === '/api/reports/answer')[1].body).file_ids).toEqual([11]);
 });
 

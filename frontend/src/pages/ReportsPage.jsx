@@ -132,7 +132,7 @@ function ReportSummary({ fileId }) {
       <p className="text-meta text-n-500">색인된 본문 일부를 근거로 만듭니다. 인용 위치의 원문을 함께 확인하세요.</p>
       {error && <p role="status" className="text-meta text-n-600">{error}</p>}
       {summary && <>
-        <SummaryAnswer answer={summary.answer} citations={summary.citations} />
+        <SummaryAnswer answer={summary.answer} citations={summary.citations} checks={summary.checks} />
         {summary.truncated && <p className="text-meta text-n-500">본문 일부만 사용한 요약입니다.</p>}
       </>}
     </section>
