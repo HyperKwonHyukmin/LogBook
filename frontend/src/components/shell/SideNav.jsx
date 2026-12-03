@@ -3,6 +3,7 @@ import { Anchor, Grid2x2Check, Inbox, Library, NotebookPen, Search, Settings, Tr
 import Spinner from '../ui/Spinner.jsx';
 import { useInboxSummary } from './InboxSummary.jsx';
 import { countText, useNews } from '../../lib/news.js';
+import { useUnreadComments } from '../../lib/useUnreadComments.js';
 
 // 48 — 문서 본문 검색(/reports)·분류(/browse, 태그 동의어 /tags)는 검색 화면 안에서 들어가므로 '검색' 아래에서 강조한다
 // 2026-11-30 — 비슷한 모델 찾기(/similar)도 검색 화면의 셋째 탭으로 옮겼다(사용자 결정, 메뉴 8 → 7)
@@ -20,7 +21,7 @@ const GROUPS = [
     { to: '/targets', label: '업무별 모음', icon: Library, also: ['/t/'] },
     { to: '/graph', label: '자료 현황', icon: Grid2x2Check, also: ['/coverage'] }, // 25 관계 지도 · 26 갖춤 현황(첫 탭이 관계 지도, 2026-11-06)
     // 64 — 나의 메모(개인 지식 노트). 2026-11-19 사용자 결정으로 메뉴 7 → 8(날마다 따로 찾아 들어가는 화면이라)
-    { to: '/notes', label: '나의 메모', icon: NotebookPen },
+    { to: '/notes', label: '나의 메모', icon: NotebookPen, badge: 'comments' },   // 75 — 새로 받은 의견 수
   ] },
   { label: '등록·정리', items: [
     { to: '/inbox', label: '올리기와 확정', icon: Inbox, badge: 'inbox' }, // 48 — 손볼 자료 탭 포함 · 62 배지
@@ -37,15 +38,19 @@ const linkClass = ({ isActive }) =>
 
 /**
  * 62 — '정리 대기' 배지: 확정하지 않은 내 초안 수, 올리는 중·정리 중이면 작은 스피너.
+ * 75 — 파일을 기다리는 내 과제(내가 담당자인 파일 0개 초안)도 숫자에 더한다(과제 엑셀로 맡은 일을 다른 화면에서도 알게).
  * 다른 화면에 있어도 '아직 확정할 것이 남았다'·'아직 처리 중이다'가 보이게(확정을 잊고 쌓이거나 다시 올리는 일).
  */
 function InboxBadge() {
   const { summary } = useInboxSummary();
   if (!summary) return null;
   const working = (summary.staged || 0) + (summary.uploading || 0);
-  const n = summary.drafts || 0;
+  const drafts = summary.drafts || 0;
+  const tasks = summary.waiting_tasks || 0;
+  const n = drafts + tasks;
   if (!n && !working) return null;
-  const tip = [working ? `처리 중 ${working}묶음` : '', n ? `확정할 초안 ${n}건` : ''].filter(Boolean).join(' · ');
+  const tip = [working ? `처리 중 ${working}묶음` : '', drafts ? `확정할 초안 ${drafts}건` : '',
+    tasks ? `파일을 기다리는 내 과제 ${tasks}건` : ''].filter(Boolean).join(', ');
   return (
     <span title={tip} className="ml-auto inline-flex items-center gap-1.5">
       {working > 0 && <Spinner size={12} className="text-on-navy-muted" />}
@@ -71,6 +76,17 @@ function NewsBadge() {
   );
 }
 
+/** 75 — '나의 메모' 옆 새로 받은 의견 수(내 자료, 담당 자료, 내 글의 답글). '받은 의견' 탭을 열면 0 이 된다. */
+function CommentsBadge() {
+  const n = useUnreadComments();
+  if (!n) return null;
+  return (
+    <span title={`새로 받은 의견 ${n}건`} className="ml-auto min-w-5 rounded-full bg-brand px-1.5 text-center font-mono text-micro leading-5 text-n-0">
+      {countText(n)}<span className="sr-only">(새로 받은 의견 {n}건)</span>
+    </span>
+  );
+}
+
 function Item({ to, label, icon: Icon, end, also, match, pathname, search, badge }) {
   const body = (active) => (
     <>
@@ -79,6 +95,7 @@ function Item({ to, label, icon: Icon, end, also, match, pathname, search, badge
       {label}
       {badge === 'inbox' && <InboxBadge />}
       {badge === 'news' && <NewsBadge />}
+      {badge === 'comments' && <CommentsBadge />}
     </>
   );
   // 주소 질의까지 봐야 하는 메뉴(검색·즐겨찾기)는 NavLink 대신 직접 판정한다(NavLink 는 질의를 보지 않는다).

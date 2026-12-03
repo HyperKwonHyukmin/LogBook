@@ -592,12 +592,12 @@ export default function EntryPage() {
     );
   }
 
-  // 13 — 확정 자료는 올린 사람 또는 관리자 이상이 고친다(서버 can_edit). Guest 는 보기만.
+  // 13 — 확정 자료는 올린 사람 또는 관리자 이상이 고친다(서버 can_edit). Guest 는 보기만. 75 — 사번이 연결된 담당자도.
   // 미확정은 정리 대기에서, 휴지통은 복원 뒤에 고친다.
   const canWrite = canWriteLevel(user);
   const editable = entry.status === 'confirmed' && canWrite && entry.can_edit !== false;
   const readOnlyNote = entry.status === 'confirmed' && !editable
-    ? '작성자·관리자(LV3)만 고칠 수 있습니다.' : '';
+    ? '작성자, 담당자, 관리자(LV3)만 고칠 수 있습니다.' : '';
   const trashed = entry.status === 'trashed';
   const offline = storage?.reachable === false;
   // 처음 보는 파일 — 고른 파일(주소 ?file=)이 없으면 대표 BDF(3D), BDF 가 없으면 변환된 INP/FEM(3D), 그것도 없으면 첫 문서
@@ -755,7 +755,8 @@ export default function EntryPage() {
     { label: '번호 복사', icon: Copy, onSelect: () => copyId(entry.entry_id) },
     { label: '링크 복사', icon: Link2, onSelect: () => copy(window.location.href, '링크') },
     ...(entry.vault_unc ? [{ label: '폴더 경로 복사', icon: Copy, onSelect: () => copy(entry.vault_unc, '폴더 경로') }] : []),
-    ...(editable && !editing ? [{ divider: true }, { label: '휴지통으로 보내기', icon: Trash2, tone: 'danger', onSelect: onTrash }] : []),
+    // 75 — 담당자는 고칠 수는 있어도 휴지통으로는 못 보낸다(서버 can_trash, 올린 사람과 팀원과 LV3)
+    ...(editable && !editing && entry.can_trash !== false ? [{ divider: true }, { label: '휴지통으로 보내기', icon: Trash2, tone: 'danger', onSelect: onTrash }] : []),
   ];
   const changedLabels = [...FIELD_ORDER.filter((k) => changed.includes(k)).map((k) => FIELD_LABELS[k]),
     ...(removeIds.length ? [`파일 삭제 ${removeIds.length}개`] : [])];

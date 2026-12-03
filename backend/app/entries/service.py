@@ -196,6 +196,8 @@ def entry_to_dict(db: Session, entry: models.Entry, viewer=None) -> dict:
         d["can_edit"] = access.can_edit_entry(viewer, entry)
         # 68 — 초안 버리기는 올린 사람과 LV3 만(담당자는 고치고 확정만)
         d["can_discard"] = entry.status == "draft" and access.can_own_entry(viewer, entry)
+        # 75 — 확정 자료 휴지통은 올린 사람, 팀원, LV3 만(담당자는 고치기만)
+        d["can_trash"] = entry.status == "confirmed" and access.can_own_entry(viewer, entry)
         d["can_review"] = access.can_review(viewer, entry) and not entry.reviewed_by   # 53
         d["can_unreview"] = access.can_unreview(viewer, entry)
         # 49 — Module Unit 권상 자료면 Wire 모델이 있는지(없으면 화면이 올려 달라고 요청한다)
@@ -699,6 +701,11 @@ def confirm(db: Session, storage: StoragePaths, entry: models.Entry, user: model
         # 74 — 팀 자료로 합치면 파일이 팀 안으로 숨는다. 원본 초안의 주인(올린 사람, 같은 팀 팀원, LV3)만
         if access.access_of(target) == "team" and not access.can_own_entry(user, entry):
             raise HTTPException(status_code=403, detail="not_uploader")
+        # 75 — 공개 범위가 다른 자료로 합치면 초안 파일의 공개 범위가 바뀐다. 담당자가 확정 자료도 고치게 되면서 합칠 곳이 넓어졌으므로
+        # 초안 담당자(주인 아님)는 못 한다. 초안 주인은 된다 — [파일 추가] 초안은 합칠 때까지 일부러 블록이다(ingest/process.py)
+        if (access.access_of(target) != access.access_of(entry) and not access.is_admin(user)
+                and not access.can_own_entry(user, entry)):
+            raise HTTPException(status_code=403, detail="merge_access_differs")
         target = _lock(db, target)
         if target.status != "confirmed":
             raise HTTPException(status_code=409, detail="target_not_confirmed")
@@ -850,7 +857,8 @@ def trash(db: Session, storage: StoragePaths, entry: models.Entry, user: models.
         from .draft_attachments import ensure_no_pending
         ensure_no_pending(db, entry)
     if entry.status == "confirmed":
-        if not access.can_edit_entry(user, entry):   # 13 — 올린 사람 또는 관리자 이상
+        # 13 — 올린 사람 또는 관리자 이상. 75 — 확정 자료 담당자는 고칠 수는 있어도 휴지통으로는 못 보낸다(can_own_entry)
+        if not access.can_own_entry(user, entry):
             raise HTTPException(status_code=403, detail="not_uploader")
         rel = f"{entry.entry_id}_{_stamp()}"
         if not os.path.exists(to_long(entry_dir(storage, entry))):

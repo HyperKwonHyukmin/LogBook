@@ -15,7 +15,6 @@ import TeamSpacePage from './pages/TeamSpacePage.jsx';
 import HullsPage from './pages/HullsPage.jsx';
 import InboxPage from './pages/InboxPage.jsx';
 import RecentComparesPage from './pages/RecentComparesPage.jsx';
-import CommentsPage from './pages/CommentsPage.jsx';
 import NotesPage from './pages/NotesPage.jsx';
 import SearchPage from './pages/SearchPage.jsx';
 import ReportsPage, { ReportSearchRedirect } from './pages/ReportsPage.jsx';
@@ -76,8 +75,8 @@ export default function App() {
             <Route path="compare" element={<Suspense fallback={null}><ComparePage /></Suspense>} />
             {/* 11 — 최근 비교(사용자별) */}
             <Route path="compares" element={<RecentComparesPage />} />
-            {/* 63 — 새 의견(계정 메뉴) */}
-            <Route path="comments" element={<CommentsPage />} />
+            {/* 63 — 새 의견. 75 — 나의 메모 › 받은 의견 탭으로 옮겼다(옛 주소는 넘긴다) */}
+            <Route path="comments" element={<Navigate to="/notes?tab=received" replace />} />
             {/* 64 — 나의 메모(왼쪽 메뉴) */}
             <Route path="notes" element={<NotesPage />} />
             {/* 70 — 업데이트 안내(누구나 읽음, 주소가 공유 링크) */}

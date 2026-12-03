@@ -156,6 +156,9 @@ Start-ScheduledTask -TaskName 'Logbook Report Index'
 
 - **`backend\server_manager.py`·`backend\serverguard\` 가 바뀐 업데이트는 Update 뒤 창을 닫고 `Logbook_Server.bat` 로 다시 연다.**
   Update 는 창이 이미 메모리에 올린 옛 코드로 프로세스를 다시 띄우기 때문이다.
+- **`git pull 실패 … cannot lock ref 'ORIG_HEAD': … reference broken`**(2026-12-03): `C:\KHM\Logbook\.git\ORIG_HEAD` 가 0바이트 41개로 비어 있었다
+  (15:23 쓰던 중 끊긴 것으로 추정, 원인 미확인). 저장소 맨 위에서 `Remove-Item .git\ORIG_HEAD -Force` 뒤 Update 를 다시 누르면 된다(pull 직전 위치 메모라 지워도 안전).
+  다른 `fatal` 이 이어 나오면 같은 때 쓴 다른 git 파일도 비었을 수 있으니 `git fsck` 부터 본다.
 - 창은 **창의 닫기(X)로** 닫는다. `.bat` 콘솔 창을 닫거나 작업 관리자로 끝내면 Worker·Index 가 고아로 남는다.
   다음에 창을 열 때 같은 명령의 남은 프로세스를 찾아 끝내지만(41, 로그 '남아 있던 … 프로세스 종료'), 그 사이에는 옛 Worker 가 작업을 계속 처리한다.
 

@@ -264,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._lab(path.rstrip("/") or "/lab", query, send_body)
         if re.fullmatch(r"/board/files/\d+", path):
             return self._board_file(int(path.rsplit("/", 1)[1]), query, send_body)
-        if path in ("/board", "/board/", "/board/new") or re.fullmatch(r"/board/\d+", path):
+        if path in ("/board", "/board/", "/board/new") or re.fullmatch(r"/board/\d+(/edit|/reply/\d+/edit)?", path):
             return self._board_get(path.rstrip("/") or "/board", query, send_body)
         if path == "/join":
             return self._join(query, send_body)
@@ -419,19 +419,37 @@ class Handler(BaseHTTPRequestHandler):
             status = status if status in board_mod.STATUSES else ""
             mine = (params.get("mine") or [""])[0] == "1"
             q = (params.get("q") or [""])[0].strip()[:60]
+            wait = bool(user.get("is_admin")) and (params.get("wait") or [""])[0] == "1"   # 답변 기다림은 관리자만
+            if wait:
+                status = ""
             me = str(user.get("employee_id") or "") if mine else ""
-            rows = self.board.list(status=status, author_id=me, q=q)
-            return self._page(HTTPStatus.OK, views.board_list(rows, user, font, self.board.counts(author_id=me), status, mine, q,
-                                                              mail=self._mail_state(user)), send_body)
+            rows = self.board.list(status=status, author_id=me, q=q, waiting=wait)
+            note = {"deleted": "요청을 지웠습니다."}.get((params.get("done") or [""])[0], "")
+            return self._page(HTTPStatus.OK, views.board_list(rows, user, font, self.board.counts(author_id=me, q=q), status, mine, q,
+                                                              mail=self._mail_state(user), wait=wait, note=note), send_body)
         if path == "/board/new":
             return self._page(HTTPStatus.OK, views.board_new(user, font), send_body)
         post = self._post_of(path)
         if post is None:
             return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "없거나 지워진 요청입니다.", user, font), send_body)
-        note = {"saved": "답변을 등록했습니다.", "removed": "답변을 지웠습니다.", "new": "요청을 등록했습니다. 개발자가 확인하면 이 글에 답변과 처리 상태가 적힙니다."}.get(
-            (params.get("done") or [""])[0], "")
+        by = str(user.get("employee_id") or "")
+        if path.endswith("/edit"):                   # 고치기 화면(2026-12-03): 글은 쓴 사람, 답변은 남긴 사람만
+            one = re.fullmatch(r"/board/\d+/reply/(\d+)/edit", path)
+            if one:
+                row = self.board.reply_row(post["id"], int(one.group(1)))
+                if row is None or row["author_id"] != by:
+                    return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "자기가 남긴 답변만 고칠 수 있습니다.", user, font), send_body)
+                return self._page(HTTPStatus.OK, views.board_edit(post, user, font, reply=row), send_body)
+            if post["author_id"] != by:
+                return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "자기가 쓴 요청만 고칠 수 있습니다.", user, font), send_body)
+            return self._page(HTTPStatus.OK, views.board_edit(post, user, font), send_body)
+        done = (params.get("done") or [""])[0]
+        note = {"saved": "답변을 등록했습니다.", "saved_status": f"답변을 등록하고 처리 상태를 {views.with_ro(post['status'])} 바꿨습니다.",
+                "status": f"처리 상태를 {views.with_ro(post['status'])} 바꿨습니다.", "removed": "답변을 지웠습니다.", "edited": "고친 내용을 저장했습니다.",
+                "new": "요청을 등록했습니다. Hi-TESS가 답변하면 이 화면에 적히고 메일로도 알려 드립니다."}.get(done, "")
         return self._page(HTTPStatus.OK, views.board_post(post, user, font, note, self.board.replies(post["id"]),
-                                                          files=self.board.files(post["id"]), mail=self._mail_state(user)), send_body)
+                                                          files=self.board.files(post["id"]), mail=self._mail_state(user),
+                                                          votes=self.board.votes(post["id"], by)), send_body)
 
     def _mail_state(self, user: dict):
         """관리자에게만 메일 알림 상태를 보인다(끊겨도 아무도 모르는 일을 막으려고, 2026-12-03)."""
@@ -469,6 +487,30 @@ class Handler(BaseHTTPRequestHandler):
         if post is None:
             return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "없거나 지워진 요청입니다.", user, font), True)
         is_admin = bool(user.get("is_admin"))
+        if path.endswith("/vote"):                   # 같은 문제(2026-12-03): 다시 누르면 취소
+            self.board.toggle_vote(post["id"], by)
+            return self._redirect(f"/board/{post['id']}#votes")
+        edit_one = re.fullmatch(r"/board/\d+/reply/(\d+)/edit", path)
+        if edit_one:
+            row = self.board.reply_row(post["id"], int(edit_one.group(1)))
+            if row is None or row["author_id"] != by:
+                return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "자기가 남긴 답변만 고칠 수 있습니다.", user, font), True)
+            content = form.get("content", "")
+            try:
+                self.board.edit_reply(post["id"], row["id"], by=by, content=content)
+            except ValueError as exc:
+                text = {**BOARD_ERRORS, "content_empty": "내용을 적어 주세요. 그림만 남기려면 그림이 붙은 답변이어야 합니다."}.get(str(exc), "입력을 다시 확인해 주세요.")
+                return self._page(HTTPStatus.BAD_REQUEST, views.board_edit(post, user, font, text, {"content": content}, reply=row), True)
+            return self._redirect(f"/board/{post['id']}?done=edited")
+        if path.endswith("/edit"):
+            if post["author_id"] != by:
+                return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "자기가 쓴 요청만 고칠 수 있습니다.", user, font), True)
+            values = {k: form.get(k, "") for k in ("target", "title", "content")}
+            try:
+                self.board.edit(post["id"], by=by, **values)
+            except ValueError as exc:
+                return self._page(HTTPStatus.BAD_REQUEST, views.board_edit(post, user, font, BOARD_ERRORS.get(str(exc), "입력을 다시 확인해 주세요."), values), True)
+            return self._redirect(f"/board/{post['id']}?done=edited")
         one = re.fullmatch(r"/board/\d+/reply/(\d+)/delete", path)
         if one:                                  # 답변 하나 지우기(2026-12-03): 개발자는 모든 답변, 작성자는 자기 덧붙임만
             row = self.board.reply_row(post["id"], int(one.group(1)))
@@ -480,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect(f"/board/{post['id']}?done=removed")
         if path.endswith("/reply") or path.endswith("/answer"):
             if not (is_admin or post["author_id"] == by):
-                return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "답변은 개발자와 이 요청을 쓴 사람만 남길 수 있습니다.", user, font), True)
+                return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "답변은 Hi-TESS와 이 요청을 쓴 사람만 남길 수 있습니다.", user, font), True)
             content = form.get("content", form.get("answer", ""))
             try:
                 images = form.get("_images") or []
@@ -490,7 +532,7 @@ class Handler(BaseHTTPRequestHandler):
                 text = {**BOARD_ERRORS, "content_empty": "내용을 적거나 그림을 붙여 주세요." + (" 상태만 바꾸려면 다른 상태를 고르세요." if is_admin else ""),
                         "status": "상태를 다시 골라 주세요."}.get(str(exc), "입력을 다시 확인해 주세요.") + (" 그림은 다시 붙여 주세요." if form.get("_images") else "")
                 return self._page(HTTPStatus.BAD_REQUEST, views.board_post(post, user, font, replies=self.board.replies(post["id"]), files=self.board.files(post["id"]),
-                                                                          error=text, draft=content), True)
+                                                                          error=text, draft=content, votes=self.board.votes(post["id"], by)), True)
             if saved is None:                    # 그 사이 지워졌다
                 return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "그 사이 지워진 요청이라 저장하지 못했습니다.", user, font), True)
             if not is_admin and saved:           # 작성자 덧붙임 → 관리자(Hi-TESS 메일함 규칙)
@@ -499,12 +541,16 @@ class Handler(BaseHTTPRequestHandler):
                 new_status = form.get("status", "")
                 self._notify_author(post, str(user.get("name") or ""), content, saved,
                                     new_status if new_status in board_mod.STATUSES and new_status != post["status"] else "")
-            return self._redirect(f"/board/{post['id']}?done=saved#composer-title")
+            new_status = form.get("status", "") if is_admin else ""
+            changed = new_status in board_mod.STATUSES and new_status != post["status"]
+            if not saved:                        # 상태만 바꿨다
+                return self._redirect(f"/board/{post['id']}?done=status")
+            return self._redirect(f"/board/{post['id']}?done={'saved_status' if changed else 'saved'}#composer-title")
         if path.endswith("/delete"):
             if not (is_admin or post["author_id"] == by):
                 return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "자기가 쓴 요청만 지울 수 있습니다.", user, font), True)
             self.board.delete(post["id"], by=by)
-            return self._redirect("/board")
+            return self._redirect("/board?done=deleted")
         return self._not_found(True)
 
     def _notify_author(self, post: dict, dev_name: str, content: str, reply_id: int, new_status: str) -> None:
@@ -661,7 +707,7 @@ class Handler(BaseHTTPRequestHandler):
         form["_images"] = images
         if path == "/join":
             return self._join("", True, form)
-        if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply|delete|reply/\d+/delete)", path):
+        if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply|delete|edit|vote|reply/\d+/(delete|edit))", path):
             return self._board_post(path, form)
         return self._not_found(True)
 

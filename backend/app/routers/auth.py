@@ -85,7 +85,7 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db),
         # 55 — 사번은 비밀이 아니다. 145 는 Windows 계정 확인(/auth/windows)이나 WorkBench(/sso)로만 들어온다
         raise HTTPException(status_code=403, detail="employee_id_login_disabled")
     user = admit(db, storage, _normalize(body.employee_id), client_ip(request))
-    token = sessions.create(db, user.employee_id, hours=settings.session_hours)
+    token = sessions.create(db, user.employee_id, hours=settings.session_hours, method=sessions.LOGIN_EMPLOYEE_ID)
     return {"token": token, "user": _user_out(db, user)}
 
 
@@ -154,7 +154,7 @@ def login_windows(request: Request, employee_id: str | None = Query(default=None
         user, out_token = _windows_admit(request, db, storage, employee_id)
     except WindowsAuthFailed as exc:
         raise HTTPException(status_code=exc.status, detail=exc.reason, headers=exc.headers)
-    token = sessions.create(db, user.employee_id, hours=settings.session_hours)
+    token = sessions.create(db, user.employee_id, hours=settings.session_hours, method=sessions.LOGIN_WINDOWS)
     headers = {"WWW-Authenticate": f"Negotiate {out_token}"} if out_token else {}
     return JSONResponse({"token": token, "user": _user_out(db, user)}, headers=login_page.HEADERS | headers)
 
@@ -175,7 +175,7 @@ def login_windows_page(request: Request, next: str | None = Query(default=None),
         reason = "unavailable" if exc.reason == "negotiate" else exc.reason
         path = f"/login?windows={quote(reason)}" + (f"&next={quote(target)}" if target != "/" else "")
         return login_page.redirect_page(path, exc.status, exc.headers)
-    token = sessions.create(db, user.employee_id, hours=settings.session_hours)
+    token = sessions.create(db, user.employee_id, hours=settings.session_hours, method=sessions.LOGIN_WINDOWS)
     headers = {"WWW-Authenticate": f"Negotiate {out_token}"} if out_token else None
     return login_page.success_page(token, user.employee_id, None, target, headers)
 

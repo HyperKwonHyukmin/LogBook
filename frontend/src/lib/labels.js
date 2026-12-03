@@ -105,6 +105,7 @@ export const ERROR_LABELS = {
   title_required: '제목을 입력해 주세요.',
   duplicate_model: '같은 BDF 가 이미 있어 확정하지 않았습니다.',
   target_not_confirmed: '합칠 대상 Entry 가 확정 상태가 아닙니다.',
+  merge_access_differs: '공개 범위가 다른 자료에는 합칠 수 없습니다. 올린 사람이나 관리자에게 부탁해 주세요.',   // 75
   draft_attachments_pending: '추가 파일을 첨부 중입니다. 첨부가 끝난 뒤 다시 진행해 주세요.',
   attachment_target_changed: '자료 상태가 변경되었습니다. 올리기와 확정 목록을 다시 확인해 주세요.',
   attachment_target_not_draft: '이 자료는 이미 확정되었거나 올리기와 확정에서 제외되었습니다.',

@@ -10,18 +10,29 @@ from sqlalchemy.orm import Session
 
 from . import models
 
+# 76 — 세션이 어느 길로 들어왔는지. 사번만 로그인은 비밀번호가 없어 남의 사번으로도 들어오므로,
+# 평문 개인 기록(LeaderBoard)은 본인 확인을 거친 길(Windows 계정, WorkBench 자동 로그인)만 연다.
+# 예전 세션은 빈 값(NULL) — 확인된 길로 치지 않는다(다시 로그인하면 채워진다).
+LOGIN_EMPLOYEE_ID = "employee_id"     # POST /api/auth/login
+LOGIN_WINDOWS = "windows"             # /auth/windows, POST /api/auth/windows
+LOGIN_WORKBENCH_SSO = "workbench_sso"  # /sso
+LOGIN_METHODS = (LOGIN_EMPLOYEE_ID, LOGIN_WINDOWS, LOGIN_WORKBENCH_SSO)
 
-def create(db: Session, employee_id: str, *, hours: int, wb_ref: str | None = None,
+
+def create(db: Session, employee_id: str, *, hours: int, method: str, wb_ref: str | None = None,
            expires_at: datetime | None = None) -> str:
-    """세션 하나를 만든다. 18 — WorkBench 자동 로그인은 wb_ref(WorkBench 세션 연결 고리)를 남기고,
+    """세션 하나를 만든다. method = 들어온 길(LOGIN_METHODS, 76).
+    18 — WorkBench 자동 로그인은 wb_ref(WorkBench 세션 연결 고리)를 남기고,
     만료를 WorkBench 세션 만료(expires_at)보다 늦지 않게 자른다(지금+hours 와 expires_at 중 이른 쪽)."""
+    if method not in LOGIN_METHODS:
+        raise ValueError(f"unknown login method: {method}")
     token = str(uuid.uuid4())
     now = datetime.now()
     expires = now + timedelta(hours=hours)
     if expires_at is not None and expires_at < expires:
         expires = expires_at
     db.add(models.UserSession(token=token, employee_id=employee_id, created_at=now, expires_at=expires,
-                              wb_ref=wb_ref))
+                              wb_ref=wb_ref, login_method=method))
     db.commit()
     return token
 
@@ -36,6 +47,12 @@ def resolve(db: Session, token: str) -> str | None:
         db.commit()
         return None
     return s.employee_id
+
+
+def login_method(db: Session, token: str) -> str | None:
+    """76 — 그 세션이 들어온 길. 없는 토큰이나 예전 세션은 None. 유효성은 resolve(require_auth)가 먼저 본다."""
+    s = db.get(models.UserSession, token)
+    return s.login_method if s is not None else None
 
 
 def revoke(db: Session, token: str) -> None:

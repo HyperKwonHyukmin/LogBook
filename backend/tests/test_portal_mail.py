@@ -129,8 +129,8 @@ def test_signature(tmp_path):
     cfg = tmp_path / "portal.json"
     cfg.write_text('{"contact": {"team": "구조시스템연구실", "name": "<담당>", "email": "a@hd.com", "phone": "3-1234"}}', encoding="utf-8")
     sig = mailer.signature_html("logo@x", mailer.contact_info(cfg))
-    assert 'src="cid:logo@x"' in sig and "HD현대중공업 구조시스템연구실" in sig and "문의 &lt;담당&gt;" in sig
-    assert 'href="mailto:a@hd.com"' in sig and "3-1234" in sig and 'href="http://hitess.hd.com/wbdownload"' in sig
+    assert 'src="cid:logo@x"' in sig and "HD현대중공업 구조시스템연구실" in sig and 'href="http://hitess.hd.com/wbdownload"' in sig
+    assert "담당" not in sig and "a@hd.com" not in sig and "3-1234" not in sig and "문의" not in sig   # 개인 연락처는 싣지 않음(2026-12-03)
     assert "\u00b7" not in sig                                                     # 가운뎃점 쓰지 않음
     sig = mailer.signature_html("", mailer.contact_info(tmp_path / "none.json"))  # 설정과 로고가 없어도 깨지지 않음
     assert "cid:" not in sig and "Hi-TESS" in sig and "문의" not in sig
@@ -184,7 +184,7 @@ def test_author_mail_skipped_when_address_unknown(tmp_path):
 def test_answer_mail_texts():
     post = {"id": 1, "title": "검색 느림", "author_name": "김", "status": "접수"}
     s, b, _ = mailer.answer_mail(post, "권", "고쳤습니다", "http://x/board/1", old_status="접수", new_status="완료")
-    assert s == "[Hi-TESS 게시판] 요청하신 글에 답변이 달렸습니다: 검색 느림" and "<b>김</b>님, 요청하신 글에 <b>권</b>님이 답변을" in b
+    assert s == "[Hi-TESS 게시판] 요청하신 글에 답변이 달렸습니다: 검색 느림" and "<b>김</b>님, 요청하신 글에 <b>Hi-TESS</b>가 답변을" in b and "<b>권</b>" not in b
     assert "답변 보기" in b and ">완료</b>" in b
     s, b, _ = mailer.answer_mail(post, "권", "", "http://x/board/1", old_status="접수", new_status="검토 중")
     assert "처리 상태가 '검토 중'(으)로 바뀌었습니다" in s and "처리 상태를 &#x27;검토 중&#x27;(으)로 바꿨습니다." in b

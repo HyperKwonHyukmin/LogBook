@@ -190,7 +190,8 @@ SUMMARY_NAMES = 50   # 62 — 같은 이름 경고에 쓰는 내 진행 중 묶�
 @router.get("/summary")
 def batch_summary(db: Session = Depends(get_db), user: models.User = Depends(require_auth)):
     """62 — 내 정리 대기 요약(메뉴 배지·다른 창에서 올리는 중 안내·폴더 창의 같은 이름 경고).
-    drafts = 확정하지 않은 내 초안 수(68 — 내가 담당한 초안 포함, 파일 0개 초안과 임시 첨부 초안은 빼고), staged = 서버가 정리 중인 묶음 수, uploading = 브라우저가 아직 보내는 중인 묶음 수
+    drafts = 확정하지 않은 내 초안 수(68 — 내가 담당한 초안 포함, 파일 0개 초안과 임시 첨부 초안은 빼고),
+    waiting_tasks = 파일을 기다리는 내 과제(75 — 내가 담당자인 파일 0개 초안), staged = 서버가 정리 중인 묶음 수, uploading = 브라우저가 아직 보내는 중인 묶음 수
     (STALE_AFTER 가 지나면 cleanup_stale 이 지우므로 그 안의 것만), names = 진행 중 묶음 [{name, state, received_at}]."""
     from ..uploads.service import STALE_AFTER
     me = user.employee_id
@@ -212,7 +213,13 @@ def batch_summary(db: Session = Depends(get_db), user: models.User = Depends(req
              for n, s, r in rows if s != "processed" or n in open_names][:SUMMARY_NAMES]
     # 68 — 초안 만들기를 기다리는 과제 엑셀 묶음도 할 일로 센다
     review = db.query(models.Batch.id).filter(models.Batch.uploader == me, models.Batch.state == "review").count()
-    return {"drafts": drafts + review,
+    # 75 — 파일을 기다리는 내 과제: 내가 (사번 연결) 담당자인 파일 0개 초안(과제 엑셀 초안). 첨부가 오는 중인 것은 뺀다
+    from ..entries.draft_attachments import PENDING_STATES
+    coming = select(models.Batch.target_entry_id).where(models.Batch.target_entry_id.isnot(None),
+                                                         models.Batch.state.in_(PENDING_STATES))
+    waiting = (draft_query(db, user, "mine", "assigned")
+               .filter(~models.Entry.id.in_(live), ~models.Entry.id.in_(coming)).count())
+    return {"drafts": drafts + review, "waiting_tasks": waiting,
             "staged": sum(1 for _n, s, _r in rows if s == "staged"),
             "uploading": sum(1 for _n, s, _r in rows if s == "uploading"),
             "names": names}

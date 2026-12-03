@@ -1,5 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { vi } from 'vitest';
 import SideNav from './SideNav.jsx';
 
 const renderNav = (isAdmin, path = '/') => render(
@@ -93,6 +94,14 @@ test('48 — 문서 본문 검색(/reports)에서도 검색 메뉴가 활성, �
   expect(screen.getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page')).toHaveLength(0);
 });
 
+test('75 — 나의 메모 메뉴에 새로 받은 의견 수가 붙는다', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ unread: 4 }) })));
+  renderNav(false, '/');
+  const link = screen.getByRole('link', { name: /나의 메모/ });
+  await waitFor(() => expect(link).toHaveTextContent('새로 받은 의견 4건'));
+  vi.unstubAllGlobals();
+});
+
 test('62 — 올리기와 확정 메뉴에 확정할 초안 수와 처리 중 표시가 붙는다', async () => {
   const { InboxSummaryContextForTest: Ctx } = await import('./InboxSummary.jsx');
   const at = (summary) => render(
@@ -101,8 +110,14 @@ test('62 — 올리기와 확정 메뉴에 확정할 초안 수와 처리 중 �
   const { unmount } = at({ drafts: 3, staged: 1, uploading: 0, names: [] });
   const link = screen.getByRole('link', { name: /올리기와 확정/ });
   expect(link).toHaveTextContent('3');
-  expect(link).toHaveTextContent('처리 중 1묶음 · 확정할 초안 3건');
+  expect(link).toHaveTextContent('처리 중 1묶음, 확정할 초안 3건');
   unmount();
+  // 75 — 파일을 기다리는 내 과제도 숫자에 더한다
+  const second = at({ drafts: 1, waiting_tasks: 2, staged: 0, uploading: 0, names: [] });
+  const withTasks = screen.getByRole('link', { name: /올리기와 확정/ });
+  expect(withTasks).toHaveTextContent('3');
+  expect(withTasks).toHaveTextContent('확정할 초안 1건, 파일을 기다리는 내 과제 2건');
+  second.unmount();
   at({ drafts: 0, staged: 0, uploading: 0, names: [] });
   expect(screen.getByRole('link', { name: '올리기와 확정' })).toBeInTheDocument();
 });

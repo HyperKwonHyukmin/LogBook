@@ -99,8 +99,9 @@ def _clean_body(body: str | None) -> str:
 def _can_resolve(user, c: models.EntryComment, entry: models.Entry) -> bool:
     if c.kind != "issue" or c.deleted_at is not None or user is None:
         return False
+    # 75 — 확정 자료 담당자도(이슈를 받는 사람이 해결 표시도 한다)
     return (c.employee_id == user.employee_id or entry.uploaded_by == user.employee_id
-            or access.is_admin(user))
+            or access.is_admin(user) or access.is_entry_assignee(user, entry))
 
 
 # ---- 목록 ----

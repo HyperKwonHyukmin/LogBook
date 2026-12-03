@@ -38,6 +38,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 
+from .board import ANSWER_NAME
+
 HERE = Path(__file__).resolve().parent
 BACKEND_DIR = HERE.parents[1]
 ENV_FILE = BACKEND_DIR / ".env"
@@ -352,7 +354,7 @@ def logo_attachment() -> tuple[str, str, bytes, str] | None:
 
 
 def contact_info(path: Path = CONFIG_FILE) -> dict:
-    """서명의 문의처 = 메인 페이지와 같은 portal.json contact(team, name, email, phone). 못 읽으면 빈 값."""
+    """메인 페이지와 같은 portal.json contact(team, name, email, phone). 못 읽으면 빈 값. 서명은 이 중 team 만 쓴다."""
     try:
         data = json.loads(path.read_text(encoding="utf-8")).get("contact") or {}
     except (OSError, ValueError, AttributeError):
@@ -361,18 +363,14 @@ def contact_info(path: Path = CONFIG_FILE) -> dict:
 
 
 def signature_html(logo_cid: str = "", contact: dict | None = None) -> str:
-    """메일 아래 서명: 로고 | Hi-TESS, 한 줄 소개, 소속과 문의처, 바로 가기. 그 아래 자동 알림 안내."""
+    """메일 아래 서명: 로고 | Hi-TESS, 한 줄 소개, 소속, 바로 가기. 그 아래 자동 알림 안내.
+
+    개인 이름, 메일 주소, 내선은 싣지 않는다(2026-12-03 사용자 결정 — 답변자를 Hi-TESS 로 통일했고 회신도 Hi-TESS 메일함으로 간다).
+    """
     c = contact if contact is not None else contact_info()
     sep = '<span style="color:#BDC3CA">&nbsp;&nbsp;|&nbsp;&nbsp;</span>'
     link = 'style="color:#1B3E6E;text-decoration:none"'
-    org = " ".join(x for x in ("HD현대중공업", c.get("team", "")) if x)
-    who = [org]
-    if c.get("name"):
-        who.append(f"문의 {_esc(c['name'])}")
-    if c.get("email"):
-        who.append(f'<a href="mailto:{_esc(c["email"])}" {link}>{_esc(c["email"])}</a>')
-    if c.get("phone"):
-        who.append(_esc(c["phone"]))
+    org = _esc(" ".join(x for x in ("HD현대중공업", c.get("team", "")) if x))
     goes = sep.join(f'<a href="{SITE}{p}" {link}>{t}</a>' for p, t in (("", "hitess.hd.com"), ("/wbdownload", "WorkBench 내려받기"),
                                                                     ("/logbook", "LogBook 열기")))
     logo = (f'<td valign="middle" style="padding:0 16px 0 0"><img src="cid:{_esc(logo_cid)}" width="46" height="45" alt="Hi-TESS" '
@@ -383,7 +381,7 @@ def signature_html(logo_cid: str = "", contact: dict | None = None) -> str:
 {logo}<td valign="middle" style="border-left:3px solid #6BE8C1;padding:2px 0 2px 16px;font-family:{FONT}">
 <div style="font-size:17px;font-weight:bold;color:#002554;line-height:1.3">Hi-TESS</div>
 <div style="font-size:12.5px;color:#4E5359;line-height:1.5">{TAGLINE}</div>
-<div style="font-size:12px;color:#686D74;line-height:1.6;margin-top:6px">{sep.join(who)}</div>
+<div style="font-size:12px;color:#686D74;line-height:1.6;margin-top:6px">{org}</div>
 <div style="font-size:12px;line-height:1.6">{goes}</div></td></tr></table></td></tr>
 <tr><td style="padding:14px 22px 24px;font-family:{FONT};font-size:11.5px;line-height:1.6;color:#90959C">
 Hi-TESS 게시판에서 자동으로 보내는 알림입니다. 이 메일에 회신하면 Hi-TESS 메일함({DEFAULT_SENDER})으로 갑니다. 다른 분도 볼 수 있게 답은 게시판에 남겨 주시면 좋습니다.</td></tr>"""
@@ -454,11 +452,11 @@ def answer_mail(post: dict, dev_name: str, content: str, link: str, images=(), o
     """개발자 답변이나 상태 변경을 요청한 사람에게 알린다 → (제목, HTML, 첨부)."""
     title = post.get("title", "")
     author = (post.get("author_name") or "").strip()
-    dev = (dev_name or "").strip() or "개발자"
+    dev = ANSWER_NAME                    # 누가 답했든 Hi-TESS 로(2026-12-03). dev_name 은 부르는 쪽 호환용으로만 받는다
     changed = bool(new_status) and new_status != old_status
     if content.strip() or images:
         subject = f"{SUBJECT_TAG} 요청하신 글에 답변이 달렸습니다: {title}"
-        lead = f'{f"<b>{_esc(author)}</b>님, " if author else ""}요청하신 글에 <b>{_esc(dev)}</b>님이 답변을 남겼습니다.'
+        lead = f'{f"<b>{_esc(author)}</b>님, " if author else ""}요청하신 글에 <b>{_esc(dev)}</b>가 답변을 남겼습니다.'
     else:
         subject = f"{SUBJECT_TAG} 요청하신 글의 처리 상태가 '{new_status}'(으)로 바뀌었습니다: {title}"
         lead = f'{f"<b>{_esc(author)}</b>님, " if author else ""}요청하신 글의 처리 상태가 바뀌었습니다.'

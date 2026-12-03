@@ -585,7 +585,7 @@ def test_board_write_answer_delete(member_server):
     assert status == 302 and headers["Location"].startswith("/board/1")
     status, _, text = _lab(port, "/board/1?done=new", "kim")
     assert status == 200 and "&lt;b&gt;느려요&lt;/b&gt;" in text and "<b>느려요</b>" not in text and "요청을 등록했습니다" in text
-    assert "덧붙이기" in text and "개발자 답변" not in text and "이 요청 지우기" in text             # 쓴 사람: 덧붙이기와 지우기
+    assert "덧붙이기" in text and "이름으로 답변" not in text and "이 요청 지우기" in text             # 쓴 사람: 덧붙이기와 지우기
     _, _, other = _lab(port, "/board/1", "lee")
     assert "이 요청 지우기" not in other and 'name="content"' not in other and "남길 수 있습니다" in other
     assert _post(port, "/board/1/reply", {"content": "저도요"}, "lee")[0] == 403                        # 남의 글에는 답변 못 함
@@ -597,18 +597,86 @@ def test_board_write_answer_delete(member_server):
     kinds = [(r["kind"], r["is_dev"]) for r in store.replies(1)]
     assert kinds == [("reply", 0), ("reply", 1), ("status", 1)]
     _, _, page = _lab(port, "/board/1", "lee")
-    assert "&lt;i&gt;고쳤습니다&lt;/i&gt;" in page and "상태를" in page and "개발자" in page
+    assert "&lt;i&gt;고쳤습니다&lt;/i&gt;" in page and "Hi-TESS가 처리 상태를" in page and "<b>Hi-TESS</b>" in page and "<b>관리자</b>" not in page   # 답변자는 Hi-TESS 로만(2026-12-03)
     assert _post(port, "/board/1/reply", {"status": "완료", "content": ""}, "admin")[0] == 400       # 내용도 상태 변화도 없음
     assert _post(port, "/board/1/reply", {"status": "보류", "content": ""}, "admin")[0] == 302       # 상태만 바꾸기
     _, _, listing = _lab(port, "/board", "lee")
     assert "검색 느림" in listing and "보류" in listing and "&lt;김&gt;" in listing and "A2" not in listing   # 사번은 보이지 않는다
-    assert "개발자 답변" in listing
+    assert "Hi-TESS 답변" in listing
     assert "검색 느림" in _lab(port, "/board?status=%EB%B3%B4%EB%A5%98", "lee")[2]                   # 상태로 거르기(보류)
     assert "검색 느림" not in _lab(port, "/board?status=%EC%99%84%EB%A3%8C", "lee")[2]
     assert "검색 느림" not in _lab(port, "/board?mine=1", "lee")[2] and "검색 느림" in _lab(port, "/board?mine=1", "kim")[2]
     assert "검색 느림" in _lab(port, "/board?q=%EB%8A%90%EB%A6%BC", "lee")[2]
     assert _post(port, "/board/1/delete", {}, "kim")[0] == 302 and store.get(1) is None
     assert _lab(port, "/board/1", "kim")[0] == 404
+
+
+def test_board_wait_status_note_and_search_counts(member_server):
+    """답변 기다림(관리자만), 상태만 바꾼 알림 문구, 찾기 건수(2026-12-03)."""
+    port, store, _ = member_server
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "검색 느림", "content": "c"}, "kim")[0] == 302
+    assert _post(port, "/board/new", {"target": "WorkBench", "title": "저장 오류", "content": "c"}, "lee")[0] == 302
+    admin_list = _lab(port, "/board", "admin")[2]
+    assert "답변 기다림<span>2</span>" in admin_list
+    assert 'class="wait"' not in _lab(port, "/board", "kim")[2]                                       # 관리자만
+    assert _post(port, "/board/1/reply", {"content": "보겠습니다", "status": "검토 중"}, "admin")[1]["Location"].endswith("done=saved_status#composer-title")
+    waiting = _lab(port, "/board?wait=1", "admin")[2]
+    assert "저장 오류" in waiting and "검색 느림" not in waiting
+    assert "검색 느림" in _lab(port, "/board?wait=1", "kim")[2]                                      # 관리자가 아니면 거르기 무시
+    assert _post(port, "/board/1/reply", {"content": "아직 느려요"}, "kim")[0] == 302                 # 작성자가 덧붙이면 다시 기다림
+    assert "검색 느림" in _lab(port, "/board?wait=1", "admin")[2]
+    status, headers, _ = _post(port, "/board/1/reply", {"status": "보류", "content": ""}, "admin")
+    assert status == 302 and headers["Location"] == "/board/1?done=status"
+    assert "처리 상태를 보류로 바꿨습니다" in _lab(port, "/board/1?done=status", "admin")[2]
+    page = _lab(port, "/board/1", "admin")[2]
+    assert "보류</span>로 바꿨습니다" in page and "(으)로" not in page
+    found = _lab(port, "/board?q=%EB%8A%90%EB%A6%BC", "admin")[2]                                    # '느림'
+    assert "찾은 요청 <b>1</b>건" in found and "전체<span>1</span>" in found and "찾기 지우기" in found
+    status, _, body = _post(port, "/board/1/reply", {"status": "보류", "content": ""}, "admin")    # 내용도 상태 변화도 없음
+    assert status == 400 and "autofocus" in body and 'id="composer-error"' in body                  # 오류 칸으로 바로 내려간다(P0)
+    assert _post(port, "/board/2/delete", {}, "lee")[1]["Location"] == "/board?done=deleted"
+    assert "요청을 지웠습니다" in _lab(port, "/board?done=deleted", "lee")[2]
+
+
+def test_board_edit_vote_and_real_answerer(member_server):
+    """자기 글 고치기, 같은 문제, 관리자에게만 실제 답변자(2026-12-03)."""
+    port, store, _ = member_server
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "검색 느림", "content": "처음 내용"}, "kim")[0] == 302
+    assert _lab(port, "/board/1/edit", "kim")[0] == 200
+    assert _lab(port, "/board/1/edit", "lee")[0] == 403 and _lab(port, "/board/1/edit", "admin")[0] == 403   # 관리자도 남의 글은 못 고침
+    assert _post(port, "/board/1/edit", {"target": "WorkBench", "title": "고친 제목", "content": "고친 내용"}, "lee")[0] == 403
+    status, headers, _ = _post(port, "/board/1/edit", {"target": "WorkBench", "title": "고친 제목", "content": "고친 내용"}, "kim")
+    assert status == 302 and headers["Location"] == "/board/1?done=edited"
+    post = store.get(1)
+    assert post["title"] == "고친 제목" and post["target"] == "WorkBench" and post["edited_at"]
+    assert _post(port, "/board/1/edit", {"target": "WorkBench", "title": "", "content": "x"}, "kim")[0] == 400
+    page = _lab(port, "/board/1?done=edited", "kim")[2]
+    assert "고친 내용을 저장했습니다" in page and 'class="edited"' in page
+    assert _post(port, "/board/1/reply", {"content": "덧붙임"}, "kim")[0] == 302
+    assert _post(port, "/board/1/reply", {"content": "확인했습니다"}, "admin")[0] == 302
+    rows = {r["content"]: r["id"] for r in store.replies(1)}
+    mine, dev = rows["덧붙임"], rows["확인했습니다"]
+    assert _post(port, f"/board/1/reply/{mine}/edit", {"content": "덧붙임 고침"}, "admin")[0] == 403      # 남이 남긴 것은 못 고침
+    assert _post(port, f"/board/1/reply/{mine}/edit", {"content": "덧붙임 고침"}, "kim")[0] == 302
+    assert _post(port, f"/board/1/reply/{dev}/edit", {"content": "확인 고침"}, "admin")[0] == 302        # 자기 답변은 고침
+    assert _post(port, f"/board/1/reply/{dev}/edit", {"content": ""}, "admin")[0] == 400               # 그림 없는 답변을 비우지 못함
+    assert [r["content"] for r in store.replies(1)] == ["덧붙임 고침", "확인 고침"]
+    # 같은 문제: 쓴 사람은 못 누르고, 다시 누르면 취소
+    assert _post(port, "/board/1/vote", {}, "kim")[0] == 302 and store.votes(1) == (0, False)
+    assert _post(port, "/board/1/vote", {}, "lee")[1]["Location"] == "/board/1#votes"
+    assert store.votes(1, "A3") == (1, True)
+    lee_page = _lab(port, "/board/1", "lee")[2]
+    assert '<b>1</b>명' in lee_page and 'aria-pressed="true"' in lee_page
+    assert "같은 문제 1명" in _lab(port, "/board", "lee")[2]
+    assert _post(port, "/board/1/vote", {}, "lee")[0] == 302 and store.votes(1) == (0, False)
+    # 실제 답변자는 관리자 화면에만
+    assert 'class="real"' in _lab(port, "/board/1", "admin")[2]
+    assert 'class="real"' not in lee_page and 'class="real"' not in _lab(port, "/board/1", "kim")[2]
+
+
+def test_with_ro_particle():
+    from app.portal import views
+    assert [views.with_ro(s) for s in ("접수", "검토 중", "진행 중", "완료", "보류")] == ["접수로", "검토 중으로", "진행 중으로", "완료로", "보류로"]
 
 
 def test_board_mail_new_post_and_user_reply_only(member_server, mail_outbox):

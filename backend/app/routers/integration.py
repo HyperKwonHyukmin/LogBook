@@ -556,5 +556,6 @@ def sso(request: Request, code: str = Query(default=""), target: str | None = Qu
         user = auth_router.admit(db, storage, auth_router._normalize(data["employee_id"]), client_ip(request))
     except HTTPException as exc:
         return _failure_page(exc.detail if isinstance(exc.detail, str) else "redeem_failed")
-    token = sessions.create(db, user.employee_id, hours=settings.session_hours, wb_ref=wb_ref, expires_at=expires)
+    token = sessions.create(db, user.employee_id, hours=settings.session_hours, method=sessions.LOGIN_WORKBENCH_SSO,
+                            wb_ref=wb_ref, expires_at=expires)
     return _success_page(token, user.employee_id, _pick(target, slot), SSO_NEXT_PATHS.get(next or "", "/"))

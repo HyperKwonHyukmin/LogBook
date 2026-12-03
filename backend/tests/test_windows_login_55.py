@@ -172,12 +172,14 @@ def test_api_ntlm_two_legs_then_session(sspi_world, windows_mode, client, make_u
     assert me.status_code == 200 and me.json()["employee_id"] == "A300001"
 
 
-def test_api_kerberos_one_leg_returns_mutual_token(sspi_world, client, make_user):
+def test_api_kerberos_one_leg_returns_mutual_token(sspi_world, client, make_user, db):
     make_user("A300001")
     sspi_world.scenario([(0, b"mutual")])
     res = client.post("/api/auth/windows", headers=_neg(KERBEROS))
     assert res.status_code == 200
     assert res.headers["www-authenticate"] == "Negotiate " + base64.b64encode(b"mutual").decode()
+    from app import models
+    assert db.get(models.UserSession, res.json()["token"]).login_method == "windows"   # 76
 
 
 def test_api_other_domain_or_local_account_403(sspi_world, client, make_user):
@@ -260,6 +262,7 @@ def test_page_success_plants_token_and_goes_next(sspi_world, client, make_user, 
     assert res.status_code == 200
     token = re.search(r'var token = "([0-9a-f-]{36})"', res.text).group(1)
     assert db.get(models.UserSession, token).employee_id == "A300001"
+    assert db.get(models.UserSession, token).login_method == "windows"   # 76
     assert 'location.replace("/entries/E000001")' in res.text
 
 

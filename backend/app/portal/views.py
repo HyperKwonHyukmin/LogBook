@@ -21,18 +21,21 @@ STYLE = """
 :root{--navy-900:#002554;--navy-800:#0D315F;--navy-700:#1B3E6E;--on-navy:#fff;--on-navy-muted:#B9C9DE;--mint:#6BE8C1;
   --n-0:#fff;--n-25:#FAFCFF;--n-50:#F5F8FD;--n-100:#EEF2F8;--n-150:#E6EBF2;--n-200:#E0E5EC;--n-250:#D3D9E0;--n-300:#BDC3CA;--n-400:#90959C;
   --n-500:#686D74;--n-600:#4E5359;--n-700:#383C42;--n-800:#24282E;--n-900:#13171C;
-  --brand:#002554;--brand-hover:#0B2F5E;--brand-subtle:#EDF3FB;--brand-muted:#D9E4F4;--brand-ring:#7F97B8;
+  --brand:#002554;--brand-hover:#0B2F5E;--brand-subtle:#EDF3FB;--brand-muted:#D9E4F4;--brand-ring:#6683AD;
   --ok:#007A30;--ok-subtle:#EAF5EE;--warn:#A34A07;--warn-subtle:#FDF1E7;--danger:#B42318;--danger-subtle:#FDEEEC;
-  --mono:"JetBrains Mono",Consolas,ui-monospace,monospace}
+  --mono:"JetBrains Mono",Consolas,ui-monospace,monospace;--sans:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif}
 *{box-sizing:border-box}
 html{scrollbar-color:var(--n-300) var(--n-50)}
-body{margin:0;font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;font-size:15px;line-height:1.6;color:var(--n-900);background:var(--n-25);
+body{margin:0;font-family:var(--sans);font-size:15px;line-height:1.6;color:var(--n-900);background:var(--n-25);
   word-break:keep-all;overflow-wrap:break-word;-webkit-font-smoothing:antialiased}
 ::selection{background:var(--brand-muted);color:var(--brand)}
 a{color:var(--brand);text-underline-offset:.22em;text-decoration-thickness:1px}
 h1,h2,h3,p{margin:0}
 :focus-visible{outline:2px solid var(--brand-ring);outline-offset:2px;border-radius:4px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:12px;top:-60px;z-index:10;padding:8px 14px;border-radius:6px;background:var(--n-0);color:var(--brand);font-size:14px;font-weight:600}
+.skip:focus{top:12px}
+header.bar :focus-visible{outline-color:var(--mint)}
 
 /* 위쪽 바 */
 header.bar{background:var(--navy-900);color:var(--on-navy)}
@@ -45,7 +48,7 @@ header.bar nav a:hover{color:var(--on-navy)}
 header.bar nav a[aria-current]{color:var(--on-navy);box-shadow:inset 0 -2px 0 var(--mint)}
 .me{display:flex;align-items:center;gap:10px;white-space:nowrap;font-size:13.5px;color:var(--on-navy-muted)}
 .me b{color:var(--on-navy);font-weight:600}
-.me a{color:var(--on-navy-muted);font-size:12.5px}
+.me a{display:inline-flex;align-items:center;min-height:28px;color:var(--on-navy-muted);font-size:12.5px}
 .me a:hover{color:var(--on-navy)}
 .me .dev{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:4px;background:var(--mint);color:var(--navy-900);font-size:11.5px;font-weight:600}
 
@@ -55,7 +58,7 @@ h1{font-size:26px;line-height:1.3;font-weight:600;letter-spacing:-.022em}
 h2{font-size:17px;font-weight:600;letter-spacing:-.01em}
 .lead{margin-top:6px;font-size:14.5px;line-height:1.65;color:var(--n-600);max-width:46em}
 .crumb{display:flex;gap:8px;align-items:center;margin-bottom:14px;font-size:13.5px;color:var(--n-500)}
-.crumb a{color:var(--n-600);text-decoration:none}
+.crumb a{display:inline-flex;align-items:center;min-height:28px;color:var(--n-600);text-decoration:none}
 .crumb a:hover{color:var(--brand);text-decoration:underline}
 .page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 32px}
 .post-head{display:block}
@@ -79,7 +82,7 @@ label.field{display:grid;gap:6px;font-size:13px;font-weight:600;color:var(--n-70
 .hint{font-size:12.5px;font-weight:400;color:var(--n-500)}
 input,select,textarea{font:inherit;font-size:14.5px;font-weight:400;color:var(--n-900);padding:9px 12px;border:1px solid var(--n-250);border-radius:6px;background:var(--n-0)}
 input:hover,select:hover,textarea:hover{border-color:var(--n-300)}
-input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-muted)}
+input:not([type=checkbox]):not([type=radio]):focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-muted)}
 input[readonly]{background:var(--n-50);color:var(--n-600)}
 textarea{min-height:120px;line-height:1.7;resize:vertical}
 input::placeholder,textarea::placeholder{color:var(--n-500)}
@@ -96,7 +99,7 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .st.s1{background:var(--warn-subtle);color:var(--warn)}
 .st.s2{background:var(--brand-muted);color:var(--navy-900)}
 .st.s3{background:var(--ok-subtle);color:var(--ok)}
-.st.s4{background:var(--n-100);color:var(--n-600)}
+.st.s4{background:var(--n-0);color:var(--n-600);border:1px dashed var(--n-300)}   /* 보류: 접수(옅은 파랑)와 모양으로도 가른다 */
 
 /* 목록 */
 .tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;margin-top:28px;padding-bottom:14px;border-bottom:1px solid var(--n-200)}
@@ -106,7 +109,16 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .seg a[aria-current]{background:var(--navy-900);color:#fff}
 .seg a span{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums;color:var(--n-500)}
 .seg a[aria-current] span{color:var(--on-navy-muted)}
-.mine{display:inline-flex;align-items:center;gap:7px;font-size:13.5px;color:var(--n-700);cursor:pointer}
+/* 답변 기다림(관리자만): 상태 탭과 선으로 떼어 둔다 */
+.seg .wait{margin-right:6px;color:var(--warn)}
+.seg .wait::after{content:"";width:1px;height:18px;margin-left:12px;margin-right:-12px;background:var(--n-250)}
+.seg .wait[aria-current]{background:var(--warn);color:#fff}
+.seg .wait[aria-current]::after{display:none}
+.seg .wait[aria-current] span{color:#FCE3CF}
+.found{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 18px;background:var(--n-50);border:1px solid var(--n-200);border-top:0;font-size:13.5px;color:var(--n-700)}
+.found b{font-weight:600;color:var(--n-900)}
+.found + .reqs,.found + .empty{border-top:0}
+.mine{display:inline-flex;align-items:center;gap:7px;min-height:32px;font-size:13.5px;color:var(--n-700);cursor:pointer}
 .mine input{width:16px;height:16px;margin:0;accent-color:var(--brand)}
 .find{display:flex;gap:6px;margin-left:auto}
 .find{align-items:center}
@@ -124,7 +136,7 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .meta .no{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
 .side-info{display:flex;flex-direction:column;align-items:flex-end;gap:4px;}
 .side-info .last{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
-.side-info .last .devmark,.side-info .last .who{font-family:inherit}
+.side-info .last .devmark,.side-info .last .who{font-family:var(--sans)}
 .side-info{font-size:12.5px;color:var(--n-500);white-space:nowrap}
 .cnt{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--n-600)}
 .cnt svg{width:15px;height:15px;color:var(--n-400)}
@@ -163,6 +175,8 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .post > header b{font-size:14px;color:var(--n-900);font-weight:600}
 .post > header .dept{color:var(--n-500)}
 .post > header time{margin-left:auto;font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--n-500)}
+.post > header .real{font-size:12.5px;color:var(--n-500)}            /* 관리자에게만: Hi-TESS 답변의 실제 답변자 */
+.edited{font-size:12px;color:var(--n-500)}
 .role{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:4px;font-size:11.5px;font-weight:600;background:var(--n-100);color:var(--n-700)}
 .role.dev{background:var(--navy-900);color:#fff}
 .post .body{max-width:72ch;padding:16px 20px 18px;font-size:15px;line-height:1.8;white-space:pre-wrap;color:var(--n-800)}
@@ -212,8 +226,14 @@ form.dropping textarea{border-color:var(--brand)}
 /* 답변 하나 지우기(2026-12-03): 휴지통은 머리 오른쪽, 펼치면 머리 아래 확인 띠 */
 .post{position:relative}
 .post.can-rm > header time{margin-right:34px}
+.post.can-ed > header time{margin-right:34px}
+.post.can-rm.can-ed > header time{margin-right:66px}
+.ed{position:absolute;top:9px;right:10px;display:grid;place-items:center;width:28px;height:28px;border-radius:6px;color:var(--n-500)}
+.post.can-rm .ed{right:42px}
+.ed svg{width:16px;height:16px}
+.ed:hover{background:var(--brand-subtle);color:var(--brand)}
 .rm > summary{position:absolute;top:9px;right:10px;display:grid;place-items:center;width:28px;height:28px;border-radius:6px;
-  color:var(--n-400);cursor:pointer;list-style:none}
+  color:var(--n-500);cursor:pointer;list-style:none}
 .rm > summary::-webkit-details-marker{display:none}
 .rm > summary svg{width:16px;height:16px}
 .rm > summary:hover,.rm[open] > summary{background:var(--danger-subtle);color:var(--danger)}
@@ -232,13 +252,25 @@ aside.facts{position:sticky;top:20px}
 .facts dd.num{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums}
 .facts dd.num .hint{font-family:inherit}
 .remove{padding:10px 18px 12px;border-top:1px solid var(--n-200);font-size:13px}
-.remove summary{display:inline-flex;align-items:center;gap:6px;cursor:pointer;list-style:none;color:var(--n-600)}
-.remove summary svg{width:15px;height:15px;color:var(--n-400)}
+.remove summary{display:inline-flex;align-items:center;gap:6px;min-height:28px;cursor:pointer;list-style:none;color:var(--n-600)}
+.remove summary svg{width:15px;height:15px;color:var(--n-500)}
 .remove summary::-webkit-details-marker{display:none}
 .remove summary:hover,.remove[open] summary{color:var(--danger)}
 .remove summary:hover svg,.remove[open] summary svg{color:var(--danger)}
 .remove p{margin:8px 0 10px;color:var(--n-600);line-height:1.6}
 .remove .btn{height:34px}
+.facts .tool{padding:10px 18px;border-top:1px solid var(--n-200);font-size:13px}
+.facts .tool a{display:inline-flex;align-items:center;gap:6px;min-height:28px;color:var(--n-600);text-decoration:none}
+.facts .tool a:hover{color:var(--brand);text-decoration:underline}
+.facts .tool svg{width:15px;height:15px;color:var(--n-500)}
+/* 같은 문제(2026-12-03) */
+.votes{padding:14px 18px;border-top:1px solid var(--n-200)}
+.votes p{font-size:13px;color:var(--n-600)}
+.votes p b{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--n-900)}
+.votes form{margin-top:10px}
+.votes .btn{width:100%;height:36px;font-size:13.5px}
+.votes .btn[aria-pressed=true]{background:var(--brand-subtle);color:var(--brand);box-shadow:inset 0 0 0 1px #C9D6EA}
+.meta .same{color:var(--n-600)}
 
 /* 글쓰기 */
 form.card{display:grid;gap:20px;margin-top:22px;padding:24px;border:1px solid var(--n-200);border-radius:10px;background:var(--n-0)}
@@ -252,6 +284,8 @@ legend{padding:0;margin-bottom:8px;font-size:13px;font-weight:600;color:var(--n-
 .chips input:checked + span{border-color:var(--navy-900);background:var(--navy-900);color:#fff}
 .chips input:focus-visible + span{outline:2px solid var(--brand-ring);outline-offset:2px}
 form.card textarea{min-height:220px}
+.guide{margin:0;padding:10px 14px 10px 30px;border-radius:6px;background:var(--n-50);font-size:13px;line-height:1.75;color:var(--n-600)}
+.guide b{font-weight:600;color:var(--n-800)}
 .actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 .rooms{list-style:none;margin:28px 0 0;padding:0;border-top:1px solid var(--n-200)}
@@ -264,6 +298,7 @@ form.card textarea{min-height:220px}
 @media (max-width:880px){
   .detail{grid-template-columns:1fr} aside.facts{position:static}
   .find{margin-left:0;width:100%} .find input{flex:1;width:auto}
+  .me .dept{display:none}
 }
 @media (max-width:640px){
   main{padding:28px 18px 64px} header.bar .in{padding:0 16px;gap:14px} header.bar nav{gap:14px;overflow-x:auto} .me{display:none}
@@ -293,15 +328,16 @@ def shell(title: str, body: str, font: str = "", here: str = "", user: dict | No
     me = ""
     if user and user.get("name"):
         dept = f'<span class="dept">{esc(str(user.get("department") or ""))}</span>' if user.get("department") else ""
-        dev = '<span class="dev">개발자</span>' if user.get("is_admin") else ""
+        dev = '<span class="dev">관리자</span>' if user.get("is_admin") else ""   # LogBook 관리자 등급과 같은 말(2026-12-03)
         me = (f'<div class="me"><b>{esc(str(user["name"]))}</b>{dept}{dev}'
               f'<a href="/lab/logout" title="소속이나 등급이 바뀌었으면 Windows 계정으로 다시 확인합니다">다시 확인</a></div>')
     page = f"""<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)} - Hi-TESS</title><link rel="icon" href="/favicon.png" type="image/png"><meta name="robots" content="noindex">
 <style>{font}{STYLE}</style></head><body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
 <header class="bar"><div class="in"><a class="home" href="/"><img src="/mark.png" alt="" width="26" height="26">Hi-TESS</a>
 <nav aria-label="Hi-TESS">{nav("/board", "사용자 게시판")}{nav("/lab", "연구실 전용")}{nav("/#download", "다운로드")}</nav>{me}</div></header>
-<main{' class="narrow"' if narrow else ""}>{body}</main>{script}
+<main id="main" tabindex="-1"{' class="narrow"' if narrow else ""}>{body}</main>{script}
 </body></html>"""
     return page.encode("utf-8")
 
@@ -316,14 +352,23 @@ def status_badge(status: str) -> str:
     return f'<span class="st {STATUS_CLASS.get(status, "s4")}"><i aria-hidden="true"></i>{esc(status)}</span>'
 
 
+def with_ro(word: str) -> str:
+    """'완료' → '완료로', '검토 중' → '검토 중으로'. 받침(ㄹ 제외)이 있으면 '으로'. '(으)로' 를 화면에 쓰지 않으려고."""
+    last = (word or "").strip()[-1:]
+    if "가" <= last <= "힣":
+        jong = (ord(last) - 0xAC00) % 28
+        return f"{word}{'으로' if jong not in (0, 8) else '로'}"
+    return f"{word}(으)로"
+
+
 def _short(stamp: str | None) -> str:
     """'2026-11-30 15:10' → '11-30 15:10'(올해면), 아니면 날짜만."""
     stamp = stamp or ""
     return stamp[5:] if stamp[:4] == __import__("time").strftime("%Y") else stamp[:10]
 
 
-def _board_url(status: str = "", mine: bool = False, q: str = "") -> str:
-    query = urlencode([(k, v) for k, v in (("status", status), ("mine", "1" if mine else ""), ("q", q)) if v])
+def _board_url(status: str = "", mine: bool = False, q: str = "", wait: bool = False) -> str:
+    query = urlencode([(k, v) for k, v in (("status", status), ("wait", "1" if wait else ""), ("mine", "1" if mine else ""), ("q", q)) if v])
     return "/board" + (f"?{query}" if query else "")
 
 
@@ -372,14 +417,18 @@ def mail_state(mail: dict | None, quiet: bool = True) -> str:
 
 
 def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None = None, status: str = "", mine: bool = False,
-               q: str = "", mail: dict | None = None) -> bytes:
+               q: str = "", mail: dict | None = None, wait: bool = False, note: str = "") -> bytes:
     counts = counts or {}
     tabs = [("", "전체", counts.get("all", len(rows)))] + [(s, s, counts.get(s, 0)) for s in board_mod.STATUSES]
-    seg = "".join(f'<a href="{esc(_board_url(key, mine, q))}"{" aria-current=page" if key == status else ""}>{esc(label)}<span>{n}</span></a>'
+    seg = "".join(f'<a href="{esc(_board_url(key, mine, q))}"{" aria-current=page" if key == status and not wait else ""}>{esc(label)}<span>{n}</span></a>'
                   for key, label, n in tabs)
+    if user.get("is_admin"):               # 답변 기다림(관리자만, 2026-12-03): 마지막 대화가 Hi-TESS 것이 아닌 글
+        seg = (f'<a class="wait" href="{esc(_board_url("", mine, q, wait=True))}"{" aria-current=page" if wait else ""} '
+               f'title="마지막 대화가 Hi-TESS 답변이 아닌 요청">답변 기다림<span>{counts.get("waiting", 0)}</span></a>') + seg
+    hidden = (f"<input type=hidden name=status value={esc(status)!r}>" if status else "") + ("<input type=hidden name=wait value=1>" if wait else "")
     tools = (f'<div class="tools"><nav class="seg" aria-label="상태로 거르기">{seg}</nav>'
              f'<form class="find" method="get" action="/board" role="search">'
-             f'{f"<input type=hidden name=status value={esc(status)!r}>" if status else ""}'
+             f'{hidden}'
              f'<label class="mine"><input type="checkbox" name="mine" value="1"{" checked" if mine else ""} onchange="this.form.submit()">내 요청만</label>'
              f'<label class="sr" for="board-q">제목과 내용에서 찾기</label>'
              f'<input id="board-q" type="search" name="q" value="{esc(q)}" placeholder="제목과 내용에서 찾기">'
@@ -388,17 +437,23 @@ def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None
     for r in rows:
         last = ""
         if r.get("last_reply_at"):
-            mark = '<span class="devmark">개발자 답변</span>' if r.get("last_dev") else '<span class="who">덧붙임</span>'
+            mark = f'<span class="devmark">{esc(board_mod.ANSWER_NAME)} 답변</span>' if r.get("last_dev") else '<span class="who">덧붙임</span>'
             last = f'{mark}<span>{esc(_short(r["last_reply_at"]))}</span>'
         last = f'<span class="last">{last}</span>' if last else ""
+        same = f'<span class="same">같은 문제 {int(r["votes"])}명</span>' if r.get("votes") else ""
         items.append(
             f'<li><a class="req" href="/board/{r["id"]}">{status_badge(r["status"])}'
             f'<span><span class="req-title">{esc(r["title"])}</span><span class="meta"><span class="no">#{r["id"]}</span>'
             f'<span>{esc(r["target"])}</span><span>{esc(r["author_name"] or "")} {esc(r.get("author_department") or "")}</span>'
-            f'<span>{esc(_short(r["created_at"]))}</span></span></span>'
+            f'<span>{esc(_short(r["created_at"]))}</span>'
+            f'{same}</span></span>'
             f'<span class="side-info"><span class="cnt" title="답변 {r.get("reply_count", 0)}개">{ICON_REPLY}{r.get("reply_count", 0)}'
             f'<span class="sr">개 답변</span></span>{last}</span></a></li>')
-    filtered = bool(status or mine or q)
+    filtered = bool(status or mine or q or wait)
+    found = ""
+    if q:                                  # 찾는 중에는 몇 건인지와 풀기를 목록 바로 위에(탭 숫자도 찾은 것 기준)
+        found = (f'<p class="found" role="status"><span>\'<b>{esc(q)}</b>\' 찾은 요청 <b>{len(items)}</b>건</span>'
+                 f'<a href="{esc(_board_url(status, mine, "", wait))}">찾기 지우기</a></p>')
     if items:
         listing = f'<ol class="reqs">{"".join(items)}</ol>'
     elif filtered:
@@ -407,10 +462,11 @@ def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None
     else:
         listing = (f'<div class="empty"><b>아직 등록된 요청이 없습니다</b>WorkBench 나 LogBook 을 쓰다 막힌 곳, 바라는 기능을 처음으로 남겨 주세요.'
                    f'<br><a class="btn" href="/board/new">{ICON_PLUS}요청 등록</a></div>')
+    flash = f'<p class="done" role="status">{esc(note)}</p>' if note else ""
     body = (f'<div class="page-head"><div><h1>사용자 게시판</h1>'
-            f'<p class="lead">WorkBench 와 LogBook 을 쓰며 겪은 오류와 바라는 기능을 남기면 개발자가 답변하고 처리 상태를 적습니다.</p>'
+            f'<p class="lead">오류와 바라는 기능을 남기면 {esc(board_mod.ANSWER_NAME)}가 답변하고 처리 상태를 적습니다.</p>'
             f'{mail_state(mail) if (mail or {}).get("state") in ("ok", "off") else ""}</div>'
-            f'<a class="btn" href="/board/new">{ICON_PLUS}요청 등록</a></div>{mail_state(mail, quiet=False)}{tools}{listing}')
+            f'<a class="btn" href="/board/new">{ICON_PLUS}요청 등록</a></div>{flash}{mail_state(mail, quiet=False)}{tools}{found}{listing}')
     return shell("사용자 게시판", body, font, "/board", user)
 
 
@@ -427,11 +483,19 @@ def _initial(name: str) -> str:
     return name[:1] or "?"
 
 
+ICON_EDIT = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+             'aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>')
+
+
 def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: bool, pics: list[dict] | None = None,
-                remove: str = "") -> str:
-    """대화 한 칸: 왼쪽 동그라미(이름 첫 글자, 개발자는 네이비)와 글 상자. 동그라미들은 세로선(.turns::before)으로 이어진다."""
+                remove: str = "", edit: str = "", edited: str = "", real: str = "") -> str:
+    """대화 한 칸: 왼쪽 동그라미(이름 첫 글자, Hi-TESS 는 네이비)와 글 상자. 동그라미들은 세로선(.turns::before)으로 이어진다.
+    edit = 고치기 주소(남긴 사람에게만), edited = 고친 때, real = Hi-TESS 답변의 실제 답변자(관리자 화면에만)."""
     who = f'<b>{esc(name)}</b>' + (f'<span class="dept">{esc(dept)}</span>' if dept else "")
+    if real:
+        who += f'<span class="real" title="실제 답변자, 관리자에게만 보입니다">({esc(real)})</span>'
     tag = f'<span class="role{" dev" if dev else ""}">{esc(role)}</span>' if role else ""
+    mark = f'<span class="edited" title="고친 때 {esc(edited)}">고침</span>' if edited else ""
     text = f'<div class="body">{esc(content)}</div>' if content else ""
     shots = ""
     if pics:
@@ -443,9 +507,11 @@ def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: 
         rm = (f'<details class="rm"><summary title="이 답변 지우기" aria-label="이 답변 지우기">{ICON_TRASH}</summary>'
               f'<form class="rm-ask" method="post" action="{esc(remove)}"><span>이 답변을 지울까요? 붙인 그림도 함께 사라집니다.</span>'
               f'<button class="btn danger" type="submit">지우기</button></form></details>')
+    ed = f'<a class="ed" href="{esc(edit)}" title="고치기" aria-label="이 글 고치기">{ICON_EDIT}</a>' if edit else ""
+    cls = ("post" + (" dev" if dev else "") + (" can-rm" if rm else "") + (" can-ed" if ed else ""))
     return (f'<div class="turn{" dev" if dev else ""}"><span class="av" aria-hidden="true">{esc(_initial(name))}</span>'
-            f'<article class="post{" dev" if dev else ""}{" can-rm" if rm else ""}"><header>{who}{tag}<time>{esc(stamp)}</time></header>'
-            f'{rm}{text}{shots}</article></div>')
+            f'<article class="{cls}"><header>{who}{tag}{mark}<time>{esc(stamp)}</time></header>'
+            f'{ed}{rm}{text}{shots}</article></div>')
 
 
 IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp"
@@ -515,37 +581,43 @@ document.querySelectorAll('form[data-pics]').forEach(function (box) {
 
 
 def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: list[dict] | None = None, error: str = "",
-               draft: str = "", files: list[dict] | None = None, mail: dict | None = None) -> bytes:
+               draft: str = "", files: list[dict] | None = None, mail: dict | None = None, votes: tuple[int, bool] | None = None) -> bytes:
     replies = replies or []
     by_reply: dict = {}
     for f in files or []:
         by_reply.setdefault(f["reply_id"], []).append(f)
     is_dev = bool(user.get("is_admin"))
-    mine = post["author_id"] == user.get("employee_id")
+    me = user.get("employee_id")
+    mine = post["author_id"] == me
     blocks = [_post_block(post["author_name"], post["author_department"], post["created_at"], post["content"], "작성자", False,
-                          by_reply.get(None))]
-    answers = 0
+                          by_reply.get(None), edit=f'/board/{post["id"]}/edit' if mine else "", edited=post.get("edited_at") or "")]
     for r in replies:
+        real = r["author_name"] if is_dev and r["is_dev"] and r.get("author_name") else ""   # 관리자에게만 실제 답변자(2026-12-03)
         if r["kind"] == "status":
+            word = with_ro(r["content"])[len(r["content"]):]
+            who = f' <span class="real" title="실제로 바꾼 사람, 관리자에게만 보입니다">({esc(real)})</span>' if real else ""
             blocks.append(f'<div class="turn ev"><span class="av" aria-hidden="true">{ICON_FLAG}</span>'
-                          f'<p class="event"><span>{esc(r["author_name"] or "개발자")} 님이 상태를 {status_badge(r["content"])}'
-                          f'(으)로 바꿨습니다</span><time>{esc(r["created_at"])}</time></p></div>')
+                          f'<p class="event"><span>{esc(board_mod.ANSWER_NAME)}가 처리 상태를 {status_badge(r["content"])}{word} 바꿨습니다{who}</span>'
+                          f'<time>{esc(r["created_at"])}</time></p></div>')
             continue
-        answers += 1
         same = r["author_id"] == post["author_id"] and not r["is_dev"]
-        role = "개발자" if r["is_dev"] else ("작성자" if same else "")
-        can_rm = bool(r["id"]) and (is_dev or (r["author_id"] == user.get("employee_id") and not r["is_dev"]))
-        blocks.append(_post_block(r["author_name"] or ("개발자" if r["is_dev"] else ""), "", r["created_at"], r["content"], role,
+        role = "" if r["is_dev"] else ("작성자" if same else "")   # Hi-TESS 답변은 이름과 네이비 동그라미로 구분
+        can_rm = bool(r["id"]) and (is_dev or (r["author_id"] == me and not r["is_dev"]))
+        can_ed = bool(r["id"]) and r["author_id"] == me
+        blocks.append(_post_block(board_mod.ANSWER_NAME if r["is_dev"] else r["author_name"], "", r["created_at"], r["content"], role,
                                   bool(r["is_dev"]), by_reply.get(r["id"]) if r["id"] else None,
-                                  remove=f'/board/{post["id"]}/reply/{int(r["id"])}/delete' if can_rm else ""))
+                                  remove=f'/board/{post["id"]}/reply/{int(r["id"])}/delete' if can_rm else "",
+                                  edit=f'/board/{post["id"]}/reply/{int(r["id"])}/edit' if can_ed else "",
+                                  edited=r.get("edited_at") or "", real=real))
     flash = f'<p class="done" role="status">{esc(note)}</p>' if note else ""
-    err = f'<p class="err" role="alert">{esc(error)}</p>' if error else ""
+    err = f'<p class="err" role="alert" id="composer-error">{esc(error)}</p>' if error else ""
+    focus = " autofocus" if error else ""      # 저장 오류는 답변 칸 안에 뜨므로 그 칸으로 바로 내려간다(P0, 2026-12-03)
     if is_dev or mine:
         if is_dev:
             options = "".join(f'<option value="{esc(s)}"{" selected" if s == post["status"] else ""}>{esc(s)}'
                               f'{" (지금)" if s == post["status"] else ""}</option>' for s in board_mod.STATUSES)
             extra = f'<label class="state">상태<select name="status">{options}</select></label>'
-            heading, button, ph = "개발자 답변", "답변 등록", "확인한 내용, 처리 계획, 고친 판 번호를 적어 주세요."
+            heading, button, ph = f"{board_mod.ANSWER_NAME} 이름으로 답변", "답변 등록", "확인한 내용, 처리 계획, 고친 판 번호를 적어 주세요."
             hint = "캡처는 Ctrl+V 로 붙입니다. 상태만 바꿀 때는 비워 두세요."
         else:
             extra, heading, button, ph = "", "덧붙이기", "덧붙이기", "더 알게 된 점이나 아직 안 되는 점을 적어 주세요."
@@ -553,25 +625,32 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
         composer = (f'<form class="composer" method="post" action="/board/{post["id"]}/reply" enctype="multipart/form-data" data-once data-pics>{err}'
                     f'<div class="c-head"><h2 id="composer-title">{heading}</h2>{extra}</div>'
                     f'<label class="sr" for="reply-body">{heading} 내용</label>'
-                    f'<textarea id="reply-body" name="content" maxlength="{board_mod.ANSWER_MAX}" placeholder="{esc(ph)}" data-submit>{esc(draft)}</textarea>'
+                    f'<textarea id="reply-body" name="content" maxlength="{board_mod.ANSWER_MAX}" placeholder="{esc(ph)}" data-submit{focus}'
+                    f'{" aria-describedby=composer-error" if error else ""}>{esc(draft)}</textarea>'
                     f'{PICK_LIST}'
                     f'<div class="c-foot">{_pick_button("reply-images")}<span class="hint">{hint}</span>'
                     f'<span class="keys" aria-hidden="true"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span>'
                     f'<button class="btn" type="submit">{button}</button></div></form>')
     else:
-        composer = '<p class="readonly">답변은 개발자와 이 요청을 쓴 사람만 남길 수 있습니다.</p>'
+        composer = f'<p class="readonly">답변은 {esc(board_mod.ANSWER_NAME)}와 이 요청을 쓴 사람만 남길 수 있습니다. 같은 문제를 겪었다면 오른쪽 [저도 같은 문제예요]를 눌러 주세요.</p>'
     remove = ""
     if is_dev or mine:
         remove = (f'<details class="remove"><summary>{ICON_TRASH}이 요청 지우기</summary><p>지우면 목록과 이 화면에서 사라집니다. 답변도 함께 숨겨집니다.</p>'
                   f'<form method="post" action="/board/{post["id"]}/delete"><button class="btn danger" type="submit">지우기</button></form></details>')
-    last = next((r["created_at"] for r in reversed(replies) if r["kind"] == "reply"), "")
+    talk = [r for r in replies if r["kind"] == "reply"]
+    last = talk[-1]["created_at"] if talk else ""
+    n_votes, voted = votes or (0, False)
+    if mine:   # 쓴 사람은 누를 수 없으니 0명이면 칸을 두지 않는다
+        vote = (f'<div class="votes" id="votes"><p>같은 문제를 겪은 사람 <b>{n_votes}</b>명</p></div>') if n_votes else ""
+    else:
+        vote = (f'<div class="votes" id="votes"><p>같은 문제를 겪은 사람 <b>{n_votes}</b>명</p>'
+                f'<form method="post" action="/board/{post["id"]}/vote"><button class="btn sub" type="submit" aria-pressed="{"true" if voted else "false"}">'
+                f'{"같은 문제 표시 취소" if voted else "저도 같은 문제예요"}</button></form></div>')
+    tool = f'<div class="tool"><a href="/board/{post["id"]}/edit">{ICON_EDIT}요청 고치기</a></div>' if mine else ""
     facts = (f'<aside class="facts" aria-label="요청 정보"><div class="box"><dl>'
-             f'<dt>상태</dt><dd>{status_badge(post["status"])}</dd>'
-             f'<dt>대상</dt><dd>{esc(post["target"])}</dd>'
-             f'<dt>작성자</dt><dd>{esc(post["author_name"])}<span class="hint">{esc(post["author_department"])}</span></dd>'
              f'<dt>등록</dt><dd class="num">{esc(post["created_at"])}</dd>'
-             f'<dt>답변</dt><dd class="num">{answers}개{f"<span class=hint>마지막 {esc(_short(last))}</span>" if last else ""}</dd>'
-             f'</dl>{remove}</div></aside>')
+             f'<dt>대화</dt><dd class="num">{len(talk)}개{f"<span class=hint>마지막 {esc(_short(last))}</span>" if last else ""}</dd>'
+             f'</dl>{vote}{tool}{remove}</div></aside>')
     dept = f' {esc(post["author_department"])}' if post["author_department"] else ""
     sub = (f'<p class="post-sub">{status_badge(post["status"])}<span class="no">#{post["id"]}</span><span>{esc(post["target"])}</span>'
            f'<span>{esc(post["author_name"])}{dept}</span></p>')
@@ -581,26 +660,63 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
     return shell(post["title"], body, font, "/board", user, script=COMPOSER_SCRIPT)
 
 
+GUIDE = ("<ol class=guide><li><b>어느 화면</b>에서 (프로그램 이름과 버전, 호선이나 파일 이름)</li><li><b>무엇을 했을 때</b></li>"
+         "<li><b>어떻게 되었는지</b> (오류 문구가 있으면 그대로)</li><li><b>어떻게 되기를 바라는지</b></li></ol>")
+
+
+def _target_chips(chosen: str) -> str:
+    """대상 고르기. 처음에는 아무것도 고르지 않는다(WorkBench 가 미리 골라져 LogBook 문제를 잘못 올리던 것, 2026-12-03)."""
+    return "".join(f'<label><input type="radio" name="target" value="{esc(t)}"{" checked" if t == chosen else ""}{" required" if i == 0 else ""}>'
+                   f'<span>{esc(t)}</span></label>' for i, t in enumerate(board_mod.TARGETS))
+
+
 def board_new(user: dict, font: str = "", error: str = "", values: dict | None = None) -> bytes:
     values = values or {}
-    chosen = values.get("target") or board_mod.TARGETS[0]
-    chips = "".join(f'<label><input type="radio" name="target" value="{esc(t)}"{" checked" if t == chosen else ""}><span>{esc(t)}</span></label>'
-                    for t in board_mod.TARGETS)
+    chips = _target_chips(values.get("target") or "")
     err = f'<p class="err" role="alert">{esc(error)}</p>' if error else ""
-    ph = "어느 화면에서:\n무엇을 했을 때:\n어떻게 되었는지(오류 문구가 있으면 그대로):\n어떻게 되기를 바라는지:"
     body = (f'<nav class="crumb" aria-label="위치"><a href="/board">사용자 게시판</a><span aria-hidden="true">/</span><span>요청 등록</span></nav>'
-            f'<h1>요청 등록</h1><p class="lead">등록하면 개발자가 확인하고 이 글에 답변과 처리 상태를 적습니다.</p>'
+            f'<h1>요청 등록</h1><p class="lead">등록하면 {esc(board_mod.ANSWER_NAME)}가 확인하고 이 글에 답변과 처리 상태를 적습니다. 답변이 달리면 메일로도 알려 드립니다.</p>'
             f'<form class="card" method="post" action="/board/new" enctype="multipart/form-data" data-once data-pics>{err}'
             f'<fieldset><legend>대상</legend><div class="chips">{chips}</div></fieldset>'
             f'<label class="field">제목<input name="title" required maxlength="{board_mod.TITLE_MAX}" value="{esc(values.get("title", ""))}" '
             f'placeholder="한 줄로, 예: Model Builder 에서 CSV 오류 줄 번호가 안 나옵니다"></label>'
             f'<div class="field-group"><label class="field" for="new-body">내용</label>'
-            f'<textarea id="new-body" name="content" required maxlength="{board_mod.CONTENT_MAX}" placeholder="{esc(ph)}" data-submit>'
+            f'<p class="hint" id="new-guide">이 네 가지를 적어 주시면 빨리 찾습니다.</p>{GUIDE}'
+            f'<textarea id="new-body" name="content" required maxlength="{board_mod.CONTENT_MAX}" aria-describedby="new-guide" data-submit>'
             f'{esc(values.get("content", ""))}</textarea>{PICK_LIST}'
             f'<div class="c-foot">{_pick_button("new-images")}<span class="hint">오류 화면은 캡처해서 Ctrl+V 로 붙여 주세요. 원인을 찾는 데 가장 도움이 됩니다.</span></div></div>'
             f'<div class="actions"><button class="btn" type="submit">등록</button><a class="btn sub" href="/board">취소</a>'
             f'<span class="keys" aria-hidden="true"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 로 등록</span></div></form>')
     return shell("요청 등록", body, font, "/board", user, narrow=True, script=COMPOSER_SCRIPT)
+
+
+def board_edit(post: dict, user: dict, font: str = "", error: str = "", values: dict | None = None, reply: dict | None = None) -> bytes:
+    """고치기(2026-12-03). reply 가 있으면 그 답변이나 덧붙임의 내용만, 없으면 글의 대상과 제목과 내용. 그림은 그대로 둔다."""
+    values = values or {}
+    err = f'<p class="err" role="alert">{esc(error)}</p>' if error else ""
+    back = f'/board/{post["id"]}'
+    crumb = (f'<nav class="crumb" aria-label="위치"><a href="/board">사용자 게시판</a><span aria-hidden="true">/</span>'
+             f'<a href="{back}">#{post["id"]}</a><span aria-hidden="true">/</span><span>고치기</span></nav>')
+    actions = (f'<div class="actions"><button class="btn" type="submit">저장</button><a class="btn sub" href="{back}">취소</a>'
+               f'<span class="keys" aria-hidden="true"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 로 저장</span></div>')
+    if reply is not None:
+        content = values.get("content", reply.get("content", ""))
+        name = "답변" if reply.get("is_dev") else "덧붙임"
+        body = (f'{crumb}<h1>{name} 고치기</h1><p class="lead">{esc(post["title"])}</p>'
+                f'<form class="card" method="post" action="/board/{post["id"]}/reply/{int(reply["id"])}/edit" data-once>{err}'
+                f'<label class="field" for="edit-body">내용<span class="hint">붙인 그림은 그대로 남습니다. 고친 때가 함께 보입니다.</span></label>'
+                f'<textarea id="edit-body" name="content" maxlength="{board_mod.ANSWER_MAX}" data-submit autofocus>{esc(content)}</textarea>'
+                f'{actions}</form>')
+        return shell(f"{name} 고치기", body, font, "/board", user, narrow=True, script=COMPOSER_SCRIPT)
+    v = {k: values.get(k, post.get(k, "")) for k in ("target", "title", "content")}
+    body = (f'{crumb}<h1>요청 고치기</h1><p class="lead">붙인 그림은 그대로 남습니다. 고친 때가 함께 보입니다.</p>'
+            f'<form class="card" method="post" action="/board/{post["id"]}/edit" data-once>{err}'
+            f'<fieldset><legend>대상</legend><div class="chips">{_target_chips(v["target"])}</div></fieldset>'
+            f'<label class="field">제목<input name="title" required maxlength="{board_mod.TITLE_MAX}" value="{esc(v["title"])}"></label>'
+            f'<label class="field" for="edit-body">내용</label>'
+            f'<textarea id="edit-body" name="content" required maxlength="{board_mod.CONTENT_MAX}" data-submit>{esc(v["content"])}</textarea>'
+            f'{actions}</form>')
+    return shell("요청 고치기", body, font, "/board", user, narrow=True, script=COMPOSER_SCRIPT)
 
 
 def join_form(employee_id: str, font: str = "", error: str = "", values: dict | None = None) -> bytes:

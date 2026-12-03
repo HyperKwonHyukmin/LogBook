@@ -783,6 +783,8 @@ class MySqlSearch:
         ids = [r["id"] for r in page]
         from .. import news   # 72 — 행마다 'New'
         fresh = news.new_pks(db, user, ids) if user is not None else set()
+        # 75 — 확정 자료 담당자도 고칠 수 있다('보완 필요' 표시). 줄마다 질의하지 않게 쪽 전체를 한 번에 읽는다
+        assigned = access.assigned_entry_pks(db, user, ids) if user is not None else set()
         free: dict[int, list[str]] = defaultdict(list)
         if ids:  # 자유 태그는 페이지 전체를 한 번에 읽는다(화면에는 입력한 값 그대로)
             for eid, value in (db.query(models.EntryTag.entry_id, models.Tag.value)
@@ -847,7 +849,7 @@ class MySqlSearch:
                 # 20 — '보완 필요'(확정 BDF 자료의 빠진 필수 칸) — 고칠 수 있는 사람(올린 사람·LV3)에게만
                 "needs_fix": (missing_fields(has_bdf=r["kind_counts"].get("model", 0) > 0, hulls=r["hulls"],
                                              no_hull=r["no_hull"], zones=r["zones"], target=min(r["targets"]) if r["targets"] else None)
-                              if e.status == "confirmed" and user is not None and access.can_edit_entry(user, e)
+                              if e.status == "confirmed" and user is not None and access.can_edit_entry(user, e, assigned=assigned)
                               else []),
             })
         return items

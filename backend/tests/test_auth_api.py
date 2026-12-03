@@ -57,6 +57,8 @@ def test_login_success_returns_token_and_user(client, make_user, db):
     assert len(body["token"]) == 36
     assert body["user"]["employee_id"] == "A200003"
     assert body["user"]["login_count"] == 1
+    from app import models
+    assert db.get(models.UserSession, body["token"]).login_method == "employee_id"   # 76
 
 
 def test_first_login_creates_level1_user(client, wb, db):

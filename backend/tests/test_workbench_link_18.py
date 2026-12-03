@@ -67,7 +67,7 @@ def world(db, storage, make_user, make_entry_file):
 
 def _session(db, employee_id, wb_ref=None):
     from app import sessions
-    return sessions.create(db, employee_id, hours=8, wb_ref=wb_ref)
+    return sessions.create(db, employee_id, hours=8, method="workbench_sso", wb_ref=wb_ref)
 
 
 # ---- 비밀키 ----
@@ -206,6 +206,7 @@ def test_sso_success_creates_capped_session(secret, client, db, world, monkeypat
     assert _pick_from(r.text) == {"target": "gmu", "slot": 2}
     s = db.get(models.UserSession, token)
     assert s.employee_id == LV2 and s.wb_ref == WB_REF
+    assert s.login_method == "workbench_sso"   # 76
     assert abs((s.expires_at - wb_exp).total_seconds()) <= 1      # WorkBench 만료(2시간)로 잘렸다
     # 그 토큰으로 API 가 열린다
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).json()["employee_id"] == LV2

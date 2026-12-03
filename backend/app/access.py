@@ -192,6 +192,39 @@ def is_draft_assignee(user, entry: models.Entry | None, db: Session | None = Non
     return db.execute(sub).first() is not None
 
 
+def assigned_entry_pks(db: Session, user, pks) -> set[int]:
+    """75 — 주어진 Entry pk 중 이 사용자가 (사번 연결) 담당자인 것 — 한 번의 질의. 목록에서 can_edit_entry 를
+    줄마다 부를 때 미리 읽어 넘긴다(줄마다 질의하지 않게)."""
+    pks = [p for p in set(pks) if p is not None]
+    if not pks or user is None or not getattr(user, "employee_id", None):
+        return set()
+    sub = _draft_assignee_ids(user.employee_id).where(models.EntryAssignee.entry_id.in_(pks))
+    return {i for (i,) in db.execute(sub)}
+
+
+def is_entry_assignee(user, entry: models.Entry | None, db: Session | None = None,
+                      assigned: set[int] | None = None) -> bool:
+    """75 — 이 사용자가 이 **확정** 자료의 담당자(사번이 연결된 명부 사람)이고 그 자료를 볼 수 있는가.
+    담당자는 확정한 뒤에도 고치고(분류, 결론, 주의점), 파일을 더하고 빼고, 이슈를 해결로 표시한다.
+    휴지통, 공개 범위와 허락은 주지 않는다(can_own_entry). 보는 규칙은 넓히지 않는다 — 못 보는 자료는 고칠 수도 없다.
+    팀 자료는 팀원 규칙(is_team_member)만 쓴다. assigned 를 주면(assigned_entry_pks) 질의하지 않는다."""
+    if user is None or entry is None or entry.status != "confirmed" or not getattr(user, "employee_id", None):
+        return False
+    if access_of(entry) == "team":
+        return False
+    db = db or object_session(entry)
+    if db is None or entry.id is None:
+        return False
+    if assigned is not None:
+        if entry.id not in assigned:
+            return False
+    else:
+        sub = _draft_assignee_ids(user.employee_id).where(models.EntryAssignee.entry_id == entry.id).limit(1)
+        if db.execute(sub).first() is None:
+            return False
+    return can_view_entry(user, entry, db=db)
+
+
 def is_wb_runner(db: Session, user, entry: models.Entry) -> bool:
     """60 — 이 사용자가 이 확정 Entry 의 WorkBench 해석 실행자인가(visible_entries_filter 의 같은 조건)."""
     if user is None or entry is None or entry.status != "confirmed" or db is None:
@@ -276,13 +309,16 @@ def can_unreview(user, entry: models.Entry) -> bool:
         user.employee_id == entry.reviewed_by or is_admin(user))
 
 
-def can_edit_entry(user, entry: models.Entry) -> bool:
-    """Entry 수정·휴지통·복원·파일 추가·판 정리 — 올린 사람(LV1 이상) 또는 LV3.
-    68 — 초안이면 담당자도(고치기, 첨부, 나누기와 합치기). 초안 버리기와 공개 범위는 can_own_entry 로 따로 막는다."""
+def can_edit_entry(user, entry: models.Entry, assigned: set[int] | None = None) -> bool:
+    """Entry 수정·복원·파일 추가와 빼기·판 정리 — 올린 사람(LV1 이상) 또는 LV3.
+    68 — 초안이면 담당자도(고치기, 첨부, 나누기와 합치기). 초안 버리기와 공개 범위는 can_own_entry 로 따로 막는다.
+    75 — 확정 자료도 담당자가 고친다(is_entry_assignee). 확정 자료의 휴지통은 can_own_entry(service.trash).
+    assigned 는 목록에서 미리 읽은 담당 자료 pk(assigned_entry_pks)."""
     if user is None or not can_write(user):
         return False
     return (is_admin(user) or is_uploader(user, entry) or is_draft_assignee(user, entry)
-            or is_team_member(user, entry))   # 74 — 팀 자료의 팀원
+            or is_team_member(user, entry)   # 74 — 팀 자료의 팀원
+            or is_entry_assignee(user, entry, assigned=assigned))
 
 
 def can_own_entry(user, entry: models.Entry) -> bool:

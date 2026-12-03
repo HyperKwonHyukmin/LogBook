@@ -341,6 +341,15 @@ export default function InboxPage() {
             창을 닫아 멈춘 올리기는 하루 안에 자동으로 지워지니, 그때는 다시 올려 주세요.</span>
         </p>
       )}
+      {/* 75 — 과제 엑셀로 맡은 과제 중 파일이 아직 없는 것(서버 summary.waiting_tasks). 메뉴 배지에도 더해진다 */}
+      {canWrite && tab === 'mine' && (summary?.waiting_tasks || 0) > 0 && !(who === 'assigned' && stateFilter === 'waiting_files') && (
+        <p role="status" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-wait-line bg-wait-bg px-3 py-2 text-ui text-wait">
+          <span className="min-w-0 flex-1">내가 담당한 과제 <span className="font-mono">{summary.waiting_tasks}</span>건이 파일을 기다립니다.
+            과제를 골라 보고서나 모델 파일을 넣고 확정하면 검색에 나옵니다.</span>
+          <button type="button" className="shrink-0 font-medium underline underline-offset-2 hover:no-underline"
+                  onClick={() => { setWho('assigned'); setStateFilter('waiting_files'); }}>그 과제만 보기</button>
+        </p>
+      )}
       <Tabs label="올린 자료 구분" items={TABS} value={tab} onChange={changeTab} controls={PANEL_ID} />
       <div role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(tab)} className="pt-5">
         {isFix && <FixList />}

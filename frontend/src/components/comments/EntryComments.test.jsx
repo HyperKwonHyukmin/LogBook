@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { calls, mockApi } from '../../test/mockApi.js';
 import { useState } from 'react';
 import EntryComments, { CommentsLink } from './EntryComments.jsx';
-import CommentsPage from '../../pages/CommentsPage.jsx';
+import NotesPage from '../../pages/NotesPage.jsx';
 
 const author = (employee_id, name) => ({ employee_id, name });
 const item = (o = {}) => ({
@@ -88,7 +88,7 @@ test('쓸 수 없는 자료(휴지통)는 입력칸 없이 안내만, 초안은 
   expect(screen.queryByRole('region', { name: '의견과 이슈' })).not.toBeInTheDocument();
 });
 
-test('새 의견 화면 — 목록을 보이고 읽음 표시를 보낸다', async () => {
+test('받은 의견(75 — 나의 메모 탭, 옛 새 의견 화면) — 목록을 보이고 읽음 표시를 보낸다', async () => {
   const fetch = mockApi({
     'GET /api/me/comments?limit=100': { unread: 1, seen_at: null, items: [
       { id: 5, kind: 'issue', status: 'open', body: '하중 조건 확인 필요', author: author('B2', '동료'), created_at: '2026-11-19T09:00:00',
@@ -97,14 +97,15 @@ test('새 의견 화면 — 목록을 보이고 읽음 표시를 보낸다', asy
         entry: { entry_id: 'E000002', title: '권상 검토' }, reply_to_me: true, is_new: false },
     ] },
     'POST /api/me/comments/seen': { seen_at: '2026-11-19T10:00:00' },
+    'GET /api/me/comments/summary': { unread: 1 },
   });
   const seen = vi.fn();
   window.addEventListener('logbook:comments-seen', seen);
-  render(<MemoryRouter><CommentsPage /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/notes?tab=received']}><NotesPage /></MemoryRouter>);
   const list = await screen.findByRole('list', { name: '받은 의견' });
   expect(within(list).getByText('하중 조건 확인 필요')).toBeInTheDocument();
   expect(within(list).getByText('내 글에 답글')).toBeInTheDocument();
-  expect(within(list).getByRole('link', { name: /계류 검토/ })).toHaveAttribute('href', '/e/E000001');
+  expect(within(list).getByRole('link', { name: /계류 검토/ })).toHaveAttribute('href', '/e/E000001#entry-comments');
   expect(screen.getByText(/새로 온 글/)).toBeInTheDocument();
   await waitFor(() => expect(calls(fetch)).toContain('POST /api/me/comments/seen'));
   await waitFor(() => expect(seen).toHaveBeenCalled());

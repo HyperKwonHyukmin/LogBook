@@ -12,6 +12,7 @@ import { HullChip } from '../components/ui/Status.jsx';
 import { Segmented } from '../components/ui/Tabs.jsx';
 import { errorText, formatDateTime } from '../lib/labels.js';
 import { renderMarkdown } from '../lib/markdown.js';
+import { useUnreadComments } from '../lib/useUnreadComments.js';
 
 const SEARCH_DELAY_MS = 250;
 
@@ -222,26 +223,108 @@ function CommentsTab() {
   );
 }
 
-const TABS = [{ id: 'memo', label: '메모' }, { id: 'comments', label: '의견과 이슈' }];
+const RECEIVED_LIMIT = 100;
+const REASON_TEXT = { reply: '내 글에 답글', mine: '내 자료에', assigned: '담당 자료에' };
 
 /**
- * 64 — 나의 메모(`/notes`, 왼쪽 메뉴). 2026-11-25 — 탭 둘: [메모] 나만 보는 메모, [의견과 이슈] 내가 자료에 쓴 의견, 이슈, 답글.
+ * 75 — 받은 의견 탭(예전 63 '새 의견' 화면 /comments): 내가 올린 자료, 내가 (사번 연결) 담당자인 자료에 남이 쓴 글과 내 글에 단 답글.
+ * 열면 읽은 시각을 저장해 메뉴 숫자를 지운다. 목록의 '새 글' 표시는 연 순간의 값으로 남긴다.
+ */
+function ReceivedTab() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [issuesOnly, setIssuesOnly] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    setError('');
+    api(`/me/comments?limit=${RECEIVED_LIMIT}`)
+      .then((d) => {
+        if (!live) return;
+        setData(d);
+        api('/me/comments/seen', { method: 'POST' })
+          .then(() => window.dispatchEvent(new Event('logbook:comments-seen'))).catch(() => {});
+      })
+      .catch((err) => { if (live) setError(errorText(err, '받은 의견을 불러오지 못했습니다.')); });
+    return () => { live = false; };
+  }, [attempt]);
+
+  const all = data?.items || [];
+  const openIssues = all.filter((c) => c.status === 'open').length;
+  const items = issuesOnly ? all.filter((c) => c.status === 'open') : all;
+  const fresh = all.filter((c) => c.is_new).length;
+  return (
+    <>
+      <Loading error={error} data={data} retry={() => setAttempt((n) => n + 1)} />
+      {data && all.length === 0 && (
+        <EmptyState icon={MessageSquare} title="아직 받은 의견이 없습니다">
+          다른 사람이 내가 올렸거나 담당한 자료에 의견이나 이슈를 남기면 여기에 모입니다.
+        </EmptyState>
+      )}
+      {all.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <Segmented label="종류" value={issuesOnly ? 'open' : 'all'} onChange={(v) => setIssuesOnly(v === 'open')}
+                     items={[{ id: 'all', label: <>전체 <span className="font-mono">{all.length}</span></> },
+                             { id: 'open', label: <>열린 이슈 <span className="font-mono">{openIssues}</span></> }]} />
+          {fresh > 0 && <span className="text-ui text-n-700">지난번에 본 뒤 새로 온 글 <span className="font-mono font-semibold">{fresh}</span>건</span>}
+        </div>
+      )}
+      {all.length > 0 && items.length === 0 && <p className="mt-6 text-ui text-n-600">열린 이슈가 없습니다.</p>}
+      {items.length > 0 && (
+        <ul aria-label="받은 의견" className="flex flex-col divide-y divide-n-200 rounded-lg border border-n-200 bg-n-0">
+          {items.map((c) => (
+            <li key={c.id} className={`px-4 py-3.5 ${c.is_new ? 'bg-brand-subtle' : ''}`}>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {c.is_new && <span className="h-1.5 w-1.5 rounded-full bg-brand" role="img" aria-label="새 글" />}
+                <span className="text-ui font-medium text-n-900" title={c.author.employee_id}>{c.author.name || c.author.employee_id}</span>
+                <span className="text-meta text-n-600">{c.reply_to_me ? REASON_TEXT.reply : REASON_TEXT[c.reason] || REASON_TEXT.mine}</span>
+                <IssueChip status={c.status} />
+                <span className="ml-auto font-mono text-meta text-n-500" title="쓴 시각">{formatDateTime(c.created_at)}</span>
+              </div>
+              <Link to={`/e/${c.entry.entry_id}#${COMMENTS_ANCHOR}`}
+                    className="mt-1 inline-flex max-w-full items-baseline gap-1.5 text-meta text-n-700 hover:text-brand hover:underline underline-offset-2">
+                <span className="font-mono text-n-500">{c.entry.entry_id}</span><span className="truncate">{c.entry.title}</span>
+              </Link>
+              <p className="mt-1 line-clamp-4 whitespace-pre-wrap break-words text-ui leading-5 text-n-800">{c.body}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+// 75 — 받은 의견 탭을 더하고, 예전 '의견과 이슈'(내가 쓴 글)는 '내가 쓴 의견'으로. 주소 값(?tab=comments)은 그대로 둔다
+const TABS = [{ id: 'memo', label: '메모' }, { id: 'received', label: '받은 의견' }, { id: 'comments', label: '내가 쓴 의견' }];
+const TAB_IDS = new Set(TABS.map((t) => t.id));
+const DESCRIPTIONS = {
+  memo: "자료마다 남긴 나만 보는 메모입니다. 자료 화면 오른쪽 '나의 메모'에서 쓰고, 마크다운을 쓸 수 있습니다.",
+  received: '내가 올렸거나 담당한 자료에 다른 사람이 남긴 의견과 이슈, 내 글에 달린 답글입니다. 누르면 그 자료의 의견과 이슈 칸으로 갑니다.',
+  comments: '내가 자료에 남긴 의견, 이슈, 답글입니다. 누르면 그 자료의 의견과 이슈 칸으로 갑니다. 다른 사람도 보는 글입니다.',
+};
+
+/**
+ * 64 — 나의 메모(`/notes`, 왼쪽 메뉴). 2026-11-25 — [메모] 나만 보는 메모, [내가 쓴 의견] 내가 자료에 쓴 의견, 이슈, 답글.
+ * 75 — [받은 의견](`?tab=received`, 옛 /comments). 새로 받은 글이 있으면 탭 이름 옆에 숫자(왼쪽 메뉴 숫자와 같다).
  * 탭은 주소에 남긴다(`?tab=comments`) — 새로 고쳐도, 링크로 보내도 같은 탭.
  */
 export default function NotesPage() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'comments' ? 'comments' : 'memo';
+  const tab = TAB_IDS.has(params.get('tab')) ? params.get('tab') : 'memo';
+  const unread = useUnreadComments();
   const pick = (id) => setParams(id === 'memo' ? {} : { tab: id }, { replace: true });
   return (
     <Page>
       <PageHeader title="나의 메모"
-                  description={tab === 'memo'
-                    ? "자료마다 남긴 나만 보는 메모입니다. 자료 화면 오른쪽 '나의 메모'에서 쓰고, 마크다운을 쓸 수 있습니다."
-                    : '내가 자료에 남긴 의견, 이슈, 답글입니다. 누르면 그 자료의 의견과 이슈 칸으로 갑니다. 다른 사람도 보는 글입니다.'} />
+                  description={DESCRIPTIONS[tab]} />
       <Segmented role="tablist" label="나의 기록" size="lg" className="mb-4" value={tab} onChange={pick}
-                 items={TABS.map((t) => ({ ...t, tabId: `notes-tab-${t.id}`, controls: 'notes-panel' }))} />
+                 items={TABS.map((t) => ({ ...t, tabId: `notes-tab-${t.id}`, controls: 'notes-panel',
+                   label: t.id === 'received' && unread > 0 && tab !== 'received'
+                     ? <>{t.label} <span className="font-mono text-brand">{unread > 99 ? '99+' : unread}</span><span className="sr-only">건 새로 옴</span></>
+                     : t.label }))} />
       <div id="notes-panel" role="tabpanel" aria-labelledby={`notes-tab-${tab}`}>
-        {tab === 'memo' ? <MemoTab /> : <CommentsTab />}
+        {tab === 'memo' ? <MemoTab /> : tab === 'received' ? <ReceivedTab /> : <CommentsTab />}
       </div>
     </Page>
   );

@@ -6,6 +6,9 @@ WorkBench 의 User Requests 를 없앨 예정이라(사용자 결정) 요청은 
 - 쓰기는 한 번에 하나(잠금). 안내 프로그램은 한 프로세스다.
 - 답변은 대화(replies)로 쌓는다: 개발자 답변, 작성자 덧붙임, 상태 변경 기록(kind='status'). 예전 한 칸 답변(requests.answer)은 읽을 때 첫 답변으로 보인다.
 - 답변 하나 지우기(2026-12-03): replies.deleted_at 표시만. 지운 답변과 그 그림은 대화, 목록 숫자, 그림 주소에서 모두 빠진다. 상태 변경 기록은 지우지 않는다.
+- 고치기(2026-12-03): 글은 쓴 사람만, 답변과 덧붙임은 남긴 사람만 고친다(edited_at 에 고친 때). 관리자도 남의 글은 고치지 않는다.
+- 같은 문제(2026-12-03): votes 표에 (글, 사번) 하나씩. 쓴 사람은 자기 글에 누르지 않는다. 다시 누르면 취소.
+- 답변 기다림(2026-12-03): 마지막 대화(답변, 덧붙임, 상태 변경)가 Hi-TESS 것이 아닌 글. 답 없는 새 글도 들어간다.
 - 그림(2026-12-03): 글과 답변에 화면 캡처를 붙인다. 파일은 board.sqlite3 옆 board-files/<글 번호>/ 에, 목록은 files 표.
   PNG, JPEG, GIF, WEBP 만 받고 종류는 파일 앞 바이트로 정한다(브라우저가 보낸 이름과 종류는 믿지 않는다, SVG 는 스크립트가 들어갈 수 있어 받지 않음).
   ⚠ 이 폴더도 MySQL 백업에 들어가지 않는다 — board.sqlite3 와 같이 복사해 둔다.
@@ -24,9 +27,15 @@ BOARD_FILE = HERE.parents[2] / "backend" / "logs" / "portal" / "board.sqlite3"
 
 TARGETS = ("WorkBench", "LogBook", "Hi-TESS 전체", "기타")
 STATUSES = ("접수", "검토 중", "진행 중", "완료", "보류")
+# 개발자(관리자) 답변과 상태 변경은 화면과 알림 메일에서 이 이름 하나로 보인다(2026-12-03 사용자 결정: 문의 창구를 개인이 아니라 Hi-TESS 로).
+# 저장은 그대로(replies.author_id, author_name) 두고 보일 때만 바꾼다. 누가 답했는지는 DB 에 남는다.
+ANSWER_NAME = "Hi-TESS"
 TITLE_MAX, CONTENT_MAX, ANSWER_MAX = 120, 5000, 5000
 IMAGE_MAX = 10 * 1024 * 1024        # 그림 한 장
 IMAGES_PER_POST = 6                 # 한 번에 붙이는 그림 수
+# 답변 기다림: 마지막 대화가 Hi-TESS(개발자) 것이 아니다(대화가 없으면 예전 한 칸 답변으로 본다). r = requests 별칭
+WAITING_SQL = ("COALESCE((SELECT p.is_dev FROM replies p WHERE p.request_id = r.id AND p.deleted_at IS NULL "
+               "ORDER BY p.id DESC LIMIT 1), r.answer != '') = 0")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS requests (
@@ -69,6 +78,12 @@ CREATE TABLE IF NOT EXISTS files (
     stored TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS files_request ON files(request_id, id);
+CREATE TABLE IF NOT EXISTS votes (
+    request_id INTEGER NOT NULL REFERENCES requests(id),
+    employee_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (request_id, employee_id)
+);
 """
 
 SIGNATURES = ((b"\x89PNG\r\n\x1a\n", "image/png", "png"), (b"\xff\xd8\xff", "image/jpeg", "jpg"),
@@ -117,10 +132,13 @@ class Board:
         con.row_factory = sqlite3.Row
         if not self._ready:
             con.executescript(SCHEMA)
-            have = {r["name"] for r in con.execute("PRAGMA table_info(replies)")}
-            for col in ("deleted_at TEXT", "deleted_by TEXT NOT NULL DEFAULT ''"):      # 답변 하나 지우기(2026-12-03)
-                if col.split()[0] not in have:
-                    con.execute(f"ALTER TABLE replies ADD COLUMN {col}")
+            # 옛 DB 에 나중에 생긴 칸을 더한다(답변 하나 지우기, 고치기 2026-12-03)
+            for table, cols in (("replies", ("deleted_at TEXT", "deleted_by TEXT NOT NULL DEFAULT ''", "edited_at TEXT")),
+                                ("requests", ("edited_at TEXT",))):
+                have = {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}
+                for col in cols:
+                    if col.split()[0] not in have:
+                        con.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
             con.commit()
             self._ready = True
         return con
@@ -139,12 +157,10 @@ class Board:
         finally:
             con.close()
 
-    def list(self, *, status: str = "", author_id: str = "", q: str = "", limit: int = 200) -> list[dict]:
-        """목록(새 글이 위). 답변 수, 마지막 답변 시각, 마지막 답변이 개발자 것인지를 함께 준다."""
+    @staticmethod
+    def _filters(author_id: str = "", q: str = "") -> tuple[list[str], list]:
+        """목록과 숫자가 같이 쓰는 거르기(지운 글 빼기, 내 요청, 찾기)."""
         where, args = ["r.deleted_at IS NULL"], []
-        if status in STATUSES:
-            where.append("r.status = ?")
-            args.append(status)
         if author_id:
             where.append("r.author_id = ?")
             args.append(author_id)
@@ -152,40 +168,51 @@ class Board:
             like = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             where.append("(r.title LIKE ? ESCAPE '\\' OR r.content LIKE ? ESCAPE '\\')")
             args += [like, like]
+        return where, args
+
+    def list(self, *, status: str = "", author_id: str = "", q: str = "", waiting: bool = False, limit: int = 200) -> list[dict]:
+        """목록(새 글이 위). 답변 수, 마지막 답변 시각, 마지막 답변이 개발자 것인지, 같은 문제 수를 함께 준다."""
+        where, args = self._filters(author_id, q)
+        if status in STATUSES:
+            where.append("r.status = ?")
+            args.append(status)
+        if waiting:
+            where.append(f"{WAITING_SQL}")
         sql = ("SELECT r.id, r.created_at, r.author_id, r.author_name, r.author_department, r.target, r.title, r.status, "
                "(SELECT COUNT(*) FROM replies p WHERE p.request_id = r.id AND p.kind = 'reply' AND p.deleted_at IS NULL) + (r.answer != '') AS reply_count, "
                "COALESCE((SELECT MAX(p.created_at) FROM replies p WHERE p.request_id = r.id AND p.kind = 'reply' AND p.deleted_at IS NULL), "
                "r.answered_at) AS last_reply_at, "
                "COALESCE((SELECT p.is_dev FROM replies p WHERE p.request_id = r.id AND p.kind = 'reply' AND p.deleted_at IS NULL "
-               "ORDER BY p.id DESC LIMIT 1), r.answer != '') AS last_dev "
+               "ORDER BY p.id DESC LIMIT 1), r.answer != '') AS last_dev, "
+               "(SELECT COUNT(*) FROM votes v WHERE v.request_id = r.id) AS votes "
                f"FROM requests r WHERE {' AND '.join(where)} ORDER BY r.id DESC LIMIT ?")
         with self._lock, self._open() as con:
             rows = con.execute(sql, (*args, limit)).fetchall()
         return [dict(r) for r in rows]
 
-    def counts(self, *, author_id: str = "") -> dict:
-        """상태별 글 수(지운 것 빼고). 'all' 은 전체."""
-        sql, args = "SELECT status, COUNT(*) FROM requests WHERE deleted_at IS NULL", []
-        if author_id:
-            sql += " AND author_id = ?"
-            args.append(author_id)
+    def counts(self, *, author_id: str = "", q: str = "") -> dict:
+        """상태별 글 수(지운 것 빼고, 내 요청과 찾기를 반영). 'all' 은 전체, 'waiting' 은 답변 기다림."""
+        where, args = self._filters(author_id, q)
+        cond = " AND ".join(where)
         with self._lock, self._open() as con:
-            rows = con.execute(sql + " GROUP BY status", args).fetchall()
+            rows = con.execute(f"SELECT r.status, COUNT(*) FROM requests r WHERE {cond} GROUP BY r.status", args).fetchall()
+            waiting = con.execute(f"SELECT COUNT(*) FROM requests r WHERE {cond} AND {WAITING_SQL}", args).fetchone()[0]
         out = {s: 0 for s in STATUSES}
         for status, n in rows:
             out[status] = out.get(status, 0) + n
         out["all"] = sum(n for _, n in rows)
+        out["waiting"] = int(waiting)
         return out
 
     def replies(self, request_id: int) -> list[dict]:
         """대화(오래된 것이 위). 예전 한 칸 답변이 있으면 맨 앞에 개발자 답변으로 끼운다."""
         with self._lock, self._open() as con:
             head = con.execute("SELECT answer, answered_at, answered_by FROM requests WHERE id = ?", (request_id,)).fetchone()
-            rows = [dict(r) for r in con.execute("SELECT id, created_at, author_id, author_name, is_dev, kind, content FROM replies "
+            rows = [dict(r) for r in con.execute("SELECT id, created_at, author_id, author_name, is_dev, kind, content, edited_at FROM replies "
                                                  "WHERE request_id = ? AND deleted_at IS NULL ORDER BY id", (request_id,)).fetchall()]
         if head and head["answer"]:
             rows.insert(0, {"id": 0, "created_at": head["answered_at"] or "", "author_id": head["answered_by"], "author_name": "",
-                            "is_dev": 1, "kind": "reply", "content": head["answer"]})
+                            "is_dev": 1, "kind": "reply", "content": head["answer"], "edited_at": None})
         return rows
 
     def reply(self, request_id: int, *, author_id: str, author_name: str, is_dev: bool, content: str, status: str = "",
@@ -297,7 +324,7 @@ class Board:
     def reply_row(self, request_id: int, reply_id: int) -> dict | None:
         """답변 하나(지운 것과 상태 변경 기록은 None). 지우기 권한을 볼 때 쓴다."""
         with self._lock, self._open() as con:
-            row = con.execute("SELECT id, request_id, author_id, is_dev, kind FROM replies "
+            row = con.execute("SELECT id, request_id, author_id, is_dev, kind, content FROM replies "
                               "WHERE id = ? AND request_id = ? AND kind = 'reply' AND deleted_at IS NULL", (reply_id, request_id)).fetchone()
         return dict(row) if row else None
 
@@ -307,6 +334,46 @@ class Board:
             cur = con.execute("UPDATE replies SET deleted_at = ?, deleted_by = ? WHERE id = ? AND request_id = ? AND kind = 'reply' "
                               "AND deleted_at IS NULL", (_now(), by, reply_id, request_id))
             return cur.rowcount == 1
+
+    def edit(self, request_id: int, *, by: str, target: str, title: str, content: str) -> bool:
+        """쓴 사람이 글을 고친다(그림은 그대로). 남의 글이나 지운 글이면 False. 틀린 값이면 ValueError."""
+        clean = validate(target=target, title=title, content=content)
+        with self._lock, self._open() as con:
+            cur = con.execute("UPDATE requests SET target = ?, title = ?, content = ?, edited_at = ? "
+                              "WHERE id = ? AND author_id = ? AND deleted_at IS NULL",
+                              (clean["target"], clean["title"], clean["content"], _now(), request_id, by))
+            return cur.rowcount == 1
+
+    def edit_reply(self, request_id: int, reply_id: int, *, by: str, content: str) -> bool:
+        """남긴 사람이 답변이나 덧붙임을 고친다. 그림이 붙어 있으면 내용을 비워도 된다."""
+        content = (content or "").strip().replace("\r\n", "\n")
+        if len(content) > ANSWER_MAX:
+            raise ValueError("content_too_long")
+        with self._lock, self._open() as con:
+            if not content and not con.execute("SELECT 1 FROM files WHERE reply_id = ? LIMIT 1", (reply_id,)).fetchone():
+                raise ValueError("content_empty")
+            cur = con.execute("UPDATE replies SET content = ?, edited_at = ? WHERE id = ? AND request_id = ? AND author_id = ? "
+                              "AND kind = 'reply' AND deleted_at IS NULL", (content, _now(), reply_id, request_id, by))
+            return cur.rowcount == 1
+
+    def votes(self, request_id: int, employee_id: str = "") -> tuple[int, bool]:
+        """같은 문제 수와 이 사람이 눌렀는지."""
+        with self._lock, self._open() as con:
+            n = con.execute("SELECT COUNT(*) FROM votes WHERE request_id = ?", (request_id,)).fetchone()[0]
+            mine = bool(employee_id) and con.execute("SELECT 1 FROM votes WHERE request_id = ? AND employee_id = ?",
+                                                     (request_id, employee_id)).fetchone() is not None
+        return int(n), mine
+
+    def toggle_vote(self, request_id: int, employee_id: str) -> bool | None:
+        """같은 문제를 누르거나 취소한다 → 지금 눌린 상태. 쓴 사람이거나 지운 글이면 None."""
+        with self._lock, self._open() as con:
+            row = con.execute("SELECT author_id FROM requests WHERE id = ? AND deleted_at IS NULL", (request_id,)).fetchone()
+            if row is None or not employee_id or row["author_id"] == employee_id:
+                return None
+            if con.execute("DELETE FROM votes WHERE request_id = ? AND employee_id = ?", (request_id, employee_id)).rowcount:
+                return False
+            con.execute("INSERT INTO votes (request_id, employee_id, created_at) VALUES (?, ?, ?)", (request_id, employee_id, _now()))
+            return True
 
     def delete(self, request_id: int, *, by: str) -> bool:
         with self._lock, self._open() as con:

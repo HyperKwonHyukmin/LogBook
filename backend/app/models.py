@@ -79,6 +79,8 @@ class UserSession(Base):
     # 18 — WorkBench 자동 로그인(/sso)으로 만든 세션의 연결 고리 = sha256(WorkBench 토큰) hex.
     # WorkBench 에서 로그아웃하면 이 값으로 LogBook 세션을 함께 지운다(/api/integration/logout). 사번 로그인은 NULL
     wb_ref = Column(String(64), nullable=True, index=True)
+    # 76 — 들어온 길(sessions.LOGIN_METHODS: employee_id, windows, workbench_sso). 예전 세션은 NULL
+    login_method = Column(String(20), nullable=True)
 
 
 class AuditLog(Base):

@@ -245,9 +245,10 @@ def list_reports(db, user, store, *, q="", mode="and", retrieval="keyword", filt
     # 24 — 이 쪽 문서마다 문서 분류를 고칠 수 있는지(올린 사람·LV3) — 여러 문서 한꺼번에 바꾸기 체크박스에 쓴다
     page_entries = {e.id: e for e in db.query(models.Entry).filter(
         models.Entry.id.in_({entry_of[r["item"]["file_id"]] for r in page if r["item"]["file_id"] in entry_of} or {0}))}
+    assigned = access.assigned_entry_pks(db, user, page_entries)   # 75 — 확정 자료 담당자(줄마다 질의하지 않게)
     for r in page:
         e = page_entries.get(entry_of.get(r["item"]["file_id"]))
-        r["item"]["can_edit"] = bool(e is not None and access.can_edit_entry(user, e))
+        r["item"]["can_edit"] = bool(e is not None and access.can_edit_entry(user, e, assigned=assigned))
     result = {
         "total": len(passed),
         "items": [r["item"] for r in page],

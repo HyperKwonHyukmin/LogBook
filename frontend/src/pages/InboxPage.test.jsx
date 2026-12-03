@@ -372,6 +372,27 @@ test('할 일이 없고 끝난 묶음만 있으면 빈 화면 안내와 접힌 �
   expect(screen.getByText(/같은 BDF 뿐이라 초안 없이 끝난 묶음/)).toBeInTheDocument();
 });
 
+test('75 — 파일을 기다리는 내 과제가 있으면 알리고, 누르면 그 과제만 거른다', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) })));
+  const { InboxSummaryContextForTest: Ctx } = await import('../components/shell/InboxSummary.jsx');
+  const auth = { user: { employee_id: 'A100001', name: '사용자' }, isAdmin: false };
+  render(
+    <AuthContext.Provider value={auth}>
+      <Ctx.Provider value={{ summary: { drafts: 0, waiting_tasks: 4, staged: 0, uploading: 0, names: [] }, refresh: () => {} }}>
+        <MemoryRouter initialEntries={['/inbox']}>
+          <Routes><Route path="/inbox" element={<UploadProvider><InboxPage /></UploadProvider>} /></Routes>
+        </MemoryRouter>
+      </Ctx.Provider>
+    </AuthContext.Provider>,
+  );
+  const note = await screen.findByText(/내가 담당한 과제/);
+  expect(note).toHaveTextContent('4건이 파일을 기다립니다');
+  await userEvent.click(screen.getByRole('button', { name: '그 과제만 보기' }));
+  expect(await screen.findByRole('combobox', { name: '누구의 초안' })).toHaveValue('assigned');
+  expect(fetch.mock.calls.some(([u]) => String(u).includes('who=assigned'))).toBe(true);
+  expect(screen.queryByText(/내가 담당한 과제/)).toBeNull();
+});
+
 test('62 — 이 창 밖에서 올리는 중인 묶음이 있으면 한 줄로 알린다', async () => {
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) })));
   const { InboxSummaryContextForTest: Ctx } = await import('../components/shell/InboxSummary.jsx');

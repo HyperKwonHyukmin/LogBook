@@ -94,6 +94,14 @@ test('휴지통으로 보내면 휴지통 화면으로 간다', async () => {
   expect(calls(fetch)).toContain('DELETE /api/entries/E000001');
 });
 
+test('75 — 담당자(can_trash 거짓)는 고칠 수 있어도 휴지통 메뉴가 없다', async () => {
+  renderPage({ 'GET /api/entries/E000001': { ...ENTRY, can_edit: true, can_trash: false } });
+  expect(await screen.findByRole('button', { name: '변경하기' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: '자료 동작' }));
+  expect(screen.getByRole('menuitem', { name: '번호 복사' })).toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: '휴지통으로 보내기' })).toBeNull();
+});
+
 test('파일 추가 영역을 연다', async () => {
   renderPage({ 'GET /api/entries/E000001': ENTRY });
   await userEvent.click(await screen.findByRole('button', { name: '파일 추가' }));

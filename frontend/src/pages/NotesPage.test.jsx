@@ -57,7 +57,7 @@ test('2026-11-25 — 의견과 이슈 탭: 내가 쓴 글, 답글이면 어느 �
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
   }));
   render(<MemoryRouter initialEntries={['/notes']}><NotesPage /></MemoryRouter>);
-  await userEvent.click(await screen.findByRole('tab', { name: '의견과 이슈' }));
+  await userEvent.click(await screen.findByRole('tab', { name: '내가 쓴 의견' }));
   const list = await screen.findByRole('list', { name: '내가 쓴 의견과 이슈' });
   const rows = [...list.children];
   expect(rows).toHaveLength(2);
@@ -77,6 +77,48 @@ test('의견과 이슈가 없으면 쓰는 곳을 알려 준다(주소 ?tab=comm
     json: () => Promise.resolve({ items: [], counts: { total: 0, comment: 0, issue: 0, open: 0 } }) })));
   render(<MemoryRouter initialEntries={['/notes?tab=comments']}><NotesPage /></MemoryRouter>);
   expect(await screen.findByText('아직 쓴 의견이나 이슈가 없습니다')).toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: '의견과 이슈' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tab', { name: '내가 쓴 의견' })).toHaveAttribute('aria-selected', 'true');
+  vi.unstubAllGlobals();
+});
+
+const RECEIVED = {
+  unread: 1, seen_at: null,
+  items: [
+    { id: 21, kind: 'issue', body: '하중 조건 확인 필요', status: 'open', author: { employee_id: 'A100002', name: '김해석' },
+      created_at: '2026-11-27T09:00:00', entry: { entry_id: 'E000301', title: '선수부 계류 검토' }, reply_to_me: false,
+      reason: 'assigned', is_new: true },
+    { id: 20, kind: 'comment', body: '참고했습니다', status: null, author: { employee_id: 'A100003', name: '이구조' },
+      created_at: '2026-11-26T09:00:00', entry: { entry_id: 'E000300', title: '선미부 검토' }, reply_to_me: false,
+      reason: 'mine', is_new: false },
+  ],
+};
+
+test('75 — 받은 의견 탭: 담당 자료와 내 자료에 온 글, 새 글 표시, 열면 읽음 처리, 열린 이슈만 거르기, 탭 이름 옆 새 글 수', async () => {
+  const calls = [];
+  vi.stubGlobal('fetch', vi.fn((url, init = {}) => {
+    calls.push(`${init.method || 'GET'} ${url}`);
+    const body = url.includes('/me/comments/summary') ? { unread: 1 }
+      : url.includes('/me/comments/seen') ? { seen_at: '2026-11-27T10:00:00' }
+      : url.includes('/me/comments?') ? RECEIVED : { items: [], total: 0 };
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  }));
+  const seen = vi.fn();
+  window.addEventListener('logbook:comments-seen', seen);
+  render(<MemoryRouter initialEntries={['/notes']}><NotesPage /></MemoryRouter>);
+  // 메모 탭에 있을 때 받은 의견 탭 이름 옆에 새 글 수
+  expect(await screen.findByRole('tab', { name: /받은 의견 1/ })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('tab', { name: /받은 의견/ }));
+  const list = await screen.findByRole('list', { name: '받은 의견' });
+  const rows = [...list.children];
+  expect(rows).toHaveLength(2);
+  expect(within(rows[0]).getByText('담당 자료에')).toBeInTheDocument();
+  expect(within(rows[0]).getByRole('img', { name: '새 글' })).toBeInTheDocument();
+  expect(within(rows[0]).getByRole('link', { name: /E000301/ })).toHaveAttribute('href', '/e/E000301#entry-comments');
+  expect(within(rows[1]).getByText('내 자료에')).toBeInTheDocument();
+  await waitFor(() => expect(calls).toContain('POST /api/me/comments/seen'));
+  await waitFor(() => expect(seen).toHaveBeenCalled());
+  await userEvent.click(screen.getByRole('radio', { name: /열린 이슈 1/ }));
+  expect([...screen.getByRole('list', { name: '받은 의견' }).children]).toHaveLength(1);
+  window.removeEventListener('logbook:comments-seen', seen);
   vi.unstubAllGlobals();
 });

@@ -59,6 +59,7 @@ ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("users", "wb_admin", "TINYINT(1) NOT NULL DEFAULT 0"),                  # 15 — WorkBench 관리자 캐시
     ("batches", "allow_duplicates", "TINYINT(1) NOT NULL DEFAULT 0"),        # 17 — LV3 가 '그래도 올리기' 한 배치
     ("user_sessions", "wb_ref", "VARCHAR(64) NULL"),                         # 18 — WorkBench 세션 연결 고리
+    ("user_sessions", "login_method", "VARCHAR(20) NULL"),                   # 76 — 세션이 들어온 길
     ("entries", "no_hull", "TINYINT(1) NOT NULL DEFAULT 0"),                 # 20 — 호선 없음(공용)
     ("entries", "title_source", "VARCHAR(255) NULL"),                        # 20 — 제목 초안의 원래 이름
     ("hulls", "plm_status", "VARCHAR(12) NULL"),   # 30 — PLM 선박 정보
