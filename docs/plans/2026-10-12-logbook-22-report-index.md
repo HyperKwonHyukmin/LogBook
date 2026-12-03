@@ -135,6 +135,12 @@ npm run build    # frontend/dist
 
 기술 참조: [Ollama 임베딩 API](https://docs.ollama.com/api/embed), [Ollama 채팅 API](https://docs.ollama.com/api/chat), [SQLite FTS5 trigram](https://sqlite.org/fts5.html#the_trigram_tokenizer).
 
+## 2026-12-03 — 145 근거 요약 실패 원인 확정(Ollama 미설치)과 실패 사유 로그
+- **원인**: 145 에 Ollama 가 없었다(11434 닫힘, 프로세스와 설치본 없음). 그래서 의미 추천은 벡터가 한 번도 안 생겼고(`vectors: 0`, `embedding_available: false`), 근거 요약은 늘 503 이었다. 11-20 절의 원인이 이것이다.
+- **조치(145)**: `CF40Admin` 계정에 Ollama 설치(`irm https://ollama.com/install.ps1 | iex`, 서명 확인 포함), 모델은 개발 PC 의 `bge-m3:latest`, `qwen2.5:7b` 를 복사(SHA256 대조). GPU RTX A4000 16GB 에서 100% GPU. 환경변수는 ops README 13-1. 같은 날 요약이 `[S#]` 근거와 함께 나오는 것을 확인.
+- **코드**: (1) 모델이 `[S6, S9, S11]` 처럼 묶어 쓴 출처를 예전 정규식이 못 읽어 그 번호가 검증과 출처 목록에서 빠지고, 묶음만 쓴 답은 통째로 실패했다 → 대괄호 안의 한두 자리 S번호를 모두 읽는다(`[S355]` 같은 강재 기호는 제외). (2) 실패 사유를 API 로그에 `근거 요약 실패 reason=...` 으로 남긴다(`ollama_unreachable`, `timeout`, `model_missing`, `ollama_http_코드`, `no_citations`, `unknown_citations`, `bad_response`). 답변 본문은 남기지 않는다. 화면 응답은 그대로 503 `rag_unavailable`.
+- **확인 안 됨**: 145 에서 벡터가 실제로 채워지는지(설치 직후 주기는 설치 전에 시작해 `false` 로 남음, 145 에서 `embedding_identity` 직접 호출은 성공).
+
 ## 2026-11-30 — 145 OCR 이 한 번도 돌지 않던 것과 그 수정
 - **발견**: 10절 1번(Tesseract 설치)이 145 에서 빠져 있었다. 캐시 폴더 이름을 역산하니 'OCR 켜짐, 도구 없음, 언어 데이터 없음'. 색인 261건 중 238건이 "이미지 속 글자 미색인", 건너뛴 그림과 쪽 3,364개. PDF 126건 중 46건은 한글이 30자도 안 나왔다(글자를 윤곽선이나 그림으로 넣은 문서, 예: E000029 는 □ 와 • 만 남음). 엑셀 하나(E000143 `PT_Load_Assessment_Rev1_40L_R2.xlsx`)가 1억 4천만 자, 84,658조각으로 색인 전체 글자의 93%.
 - **조치**: 145 에 Tesseract 5.3.3 과 `kor.traineddata` 설치(README 운영 참고). v3(`ac2df99`): 엑셀 파일당 200만 자에서 끊고 경고, 머리 줄 300자, Tesseract 스레드 1개(`OMP_THREAD_LIMIT`). v4(`7482eea`): OCR 결과의 한글 음절 사이 공백을 붙인다(한국어 모델이 '설 계 안' 처럼 써서 '설계안'으로 못 찾았다). 옛 조건 캐시 폴더 7개(481건, 179MB) 지움, 남은 것은 v4 폴더 하나.

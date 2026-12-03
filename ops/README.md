@@ -343,6 +343,9 @@ CREATE DATABASE logbook CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
    확인: `& 'C:\Program Files\Tesseract-OCR\tesseract.exe' --list-langs` 에 `kor`·`eng`.
    Tesseract 가 없으면 그림 속 글자는 색인되지 않고 그 보고서는 '일부 추출'로 표시된다.
 2. **Ollama 모델**: 임베딩 `bge-m3:latest`(의미 추천), 요약 `qwen2.5:7b`(근거 요약). `ollama pull bge-m3:latest`, `ollama list` 로 확인.
+   145(2026-12-03 설치): `CF40Admin` 계정의 트레이 앱(Server Manager 와 같은 계정, 재부팅 뒤 그 계정 로그온 때 함께 뜬다). 설치 `irm https://ollama.com/install.ps1 | iex`,
+   로그인 화면은 "No thanks, I'll use Ollama locally"(계정 불필요). 사용자 환경변수 `OLLAMA_NUM_PARALLEL=2`, `OLLAMA_MAX_LOADED_MODELS=2`, `OLLAMA_FLASH_ATTENTION=1`,
+   `OLLAMA_KV_CACHE_TYPE=q8_0`, `OLLAMA_KEEP_ALIVE=1h`(바꾸면 Ollama 를 껐다 켠다). 요약이 실패하면 `backend\logs\api.log` 의 `근거 요약 실패 reason=` 줄부터 본다.
    ⚠ Ollama(`127.0.0.1:11434`)는 **WorkBench AI 와 같은 서버를 함께 쓴다.** LogBook 요약은 사용자당 1건·전체 2건(`LOGBOOK_REPORT_RAG_CONCURRENCY`)만
    동시에 돌리고 넘치면 '잠시 뒤 다시'(429)로 돌려보낸다. 색인 워커의 임베딩은 16문장씩 차례로 보낸다. 사내망에서 pull 이 막히면
    개발 PC 의 `%USERPROFILE%\.ollama\models` 를 복사한다. Ollama 가 없으면 키워드 검색만 된다.

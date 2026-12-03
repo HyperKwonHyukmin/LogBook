@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx
 import numpy as np
 import pytest
 
@@ -651,6 +652,49 @@ def test_answer_acl_sources_citations(client, store, world):
     with patch("httpx.post", return_value=_chat("잘못된 출처 [S99]")):
         r = client.post("/api/reports/answer", headers=w.h, json={"question": "요약", "file_ids": [w.crane[0].id]})
     assert r.status_code == 503 and r.json()["detail"] == "rag_unavailable"
+
+
+def test_answer_reads_grouped_citations(client, store, world):
+    """2026-12-03 145 실측: qwen2.5 가 '[S6, S9, S11]' 처럼 번호를 묶어 쓴다. 묶은 번호도 출처로 읽고 검증한다."""
+    w = world
+    put_doc(store, *w.crane, [("page:1", "크레인 응력 10 MPa"), ("page:2", "허용응력 235 MPa")])
+    body = {"question": "요약", "file_ids": [w.crane[0].id]}
+    with patch("httpx.post", return_value=_chat("응력은 10 MPa, 허용은 235 MPa입니다 [S1, S2].")):
+        r = client.post("/api/reports/answer", headers=w.h, json=body)
+    assert r.status_code == 200 and [c["id"] for c in r.json()["citations"]] == ["S1", "S2"]
+    for bad in ("응력 [S1]. 허용 [S2, S99].", "응력 [S1]. 허용 [S1, S99,].", "응력 [S1–S99]", "응력 [S1 및 S99]"):
+        with patch("httpx.post", return_value=_chat(bad)):
+            r = client.post("/api/reports/answer", headers=w.h, json=body)
+        assert r.status_code == 503, bad   # 묶음 모양이 어긋나도 그 안의 없는 번호는 걸러진다
+    with patch("httpx.post", return_value=_chat("강재는 [S355] 입니다 [S1].")):
+        r = client.post("/api/reports/answer", headers=w.h, json=body)
+    assert r.status_code == 200 and [c["id"] for c in r.json()["citations"]] == ["S1"]   # 강재 기호는 출처가 아니다
+
+
+def _http_status(code, body=None):
+    response = httpx.Response(code, json=body, request=httpx.Request("POST", "http://127.0.0.1:11434/api/chat"))
+    return SimpleNamespace(raise_for_status=response.raise_for_status, json=response.json)
+
+
+@pytest.mark.parametrize("outcome, reason", [
+    (httpx.ConnectError("refused"), "ollama_unreachable"),
+    (httpx.ReadTimeout("slow"), "timeout"),
+    (_http_status(404, {"error": "model 'qwen2.5:7b' not found, try pulling it first"}), "model_missing"),
+    (_http_status(404), "ollama_http_404"),   # 경로 오류나 프록시의 404 는 모델 없음이 아니다
+    (_http_status(500), "ollama_http_500"),
+    (_chat("출처 없는 답"), "no_citations"),
+    (_chat("없는 출처 [S99]"), "unknown_citations"),
+    (SimpleNamespace(raise_for_status=lambda: None, json=lambda: {}), "bad_response"),
+])
+def test_answer_failure_reason_logged(client, store, world, caplog, outcome, reason):
+    """2026-11-20 145 실패를 가르지 못했던 것 — 화면 응답(503 rag_unavailable)은 그대로, 로그에 사유를 남긴다."""
+    w = world
+    put_doc(store, *w.crane, [("page:1", "크레인 응력 10 MPa")])
+    kwargs = {"side_effect": outcome} if isinstance(outcome, Exception) else {"return_value": outcome}
+    with caplog.at_level("WARNING", logger="app.routers.reports"), patch("httpx.post", **kwargs):
+        r = client.post("/api/reports/answer", headers=w.h, json={"question": "요약", "file_ids": [w.crane[0].id]})
+    assert r.status_code == 503 and r.json()["detail"] == "rag_unavailable"
+    assert any(f"reason={reason} " in m for m in caplog.messages), caplog.messages
 
 
 def test_answer_concurrency_limits(client, store, world, monkeypatch):

@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import threading
+import time
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -174,6 +175,38 @@ class RagGate:
 
 rag_gate = RagGate()
 
+# 답변 속 출처 표기. [S1] 뿐 아니라 qwen2.5 가 자주 쓰는 묶음 [S6, S9, S11] 도 읽는다(2026-12-03 145 실측 —
+# 예전 정규식은 묶음을 못 읽어 그 번호들이 검증과 출처 목록에서 빠지고, 묶음만 쓴 답은 통째로 실패했다).
+# 구분자 모양([S1, S99,], [S1–S3], [S1 및 S2])과 상관없이 대괄호 안의 S번호를 모두 읽어야 없는 번호가 검증을 빠져나가지 않는다.
+# 발췌는 최대 16개라 번호는 한두 자리 — '[S355]' 같은 강재 기호는 출처로 읽지 않는다.
+_BRACKET = re.compile(r"\[([^\[\]]*)\]")
+_SOURCE_ID = re.compile(r"(?<![A-Za-z0-9])S\d{1,2}(?!\d)")
+
+
+def cited_ids(answer):
+    return {sid for inner in _BRACKET.findall(answer) for sid in _SOURCE_ID.findall(inner)}
+
+
+def _rag_failure_reason(exc):
+    """근거 요약 실패 사유(로그용). 2026-11-20 145 에서 Ollama 미설치를 가르지 못했던 것 — 화면 응답은 그대로 둔다."""
+    import httpx
+
+    if isinstance(exc, httpx.TimeoutException):
+        return "timeout"
+    if isinstance(exc, httpx.ConnectError):
+        return "ollama_unreachable"
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        # Ollama 는 모델이 없으면 404 와 {"error": "model ... not found"} 를 준다 — 경로 오류나 프록시의 404 와 가른다
+        if code == 404 and "model" in exc.response.text.lower():
+            return "model_missing"
+        return f"ollama_http_{code}"
+    if isinstance(exc, httpx.HTTPError):
+        return "ollama_error"
+    if isinstance(exc, ValueError) and exc.args and exc.args[0] in ("no_citations", "unknown_citations"):
+        return exc.args[0]
+    return "bad_response"
+
 
 @router.post("/answer")
 def report_answer(body: ReportAnswer, db: Session = Depends(get_db), user: models.User = Depends(require_auth),
@@ -239,9 +272,11 @@ def _answer(body, db, user, store):
         citations.append({"id": f"S{len(citations) + 1}", "file_id": f.id, "name": f.name, "entry_id": e.entry_id,
                           "locator": c["locator"], "text": text})
     passages = "\n\n".join(f'[{c["id"]}] {c["name"]} / {c["locator"]}\n{c["text"]}' for c in citations)
+    model = os.getenv("LOGBOOK_REPORT_RAG_MODEL", "qwen2.5:7b")
+    started = time.monotonic()
     try:
         response = httpx.post(endpoint() + "/api/chat", json={
-            "model": os.getenv("LOGBOOK_REPORT_RAG_MODEL", "qwen2.5:7b"), "stream": False,
+            "model": model, "stream": False,
             "options": {"temperature": 0, "num_predict": 1200, "num_ctx": 16384},
             "messages": [{"role": "system", "content":
                 "당신은 보고서 근거 요약 도우미입니다. 제공된 발췌문만 근거로 한국어로 답하세요. "
@@ -250,11 +285,16 @@ def _answer(body, db, user, store):
                 {"role": "user", "content": "질문: " + body.question + "\n자료 발췌:\n" + passages}]}, timeout=120)
         response.raise_for_status()
         answer = response.json()["message"]["content"]
-        used = set(re.findall(r"\[(S\d+)\]", answer))
+        used = cited_ids(answer)
         # 답변이 든 출처 번호가 실제로 준 발췌문인지만 확인한다(모든 사실의 자동 검증은 아니다)
-        if not used or not used <= {c["id"] for c in citations}:
-            raise ValueError("unverified_citations")
+        if not used:
+            raise ValueError("no_citations")
+        if not used <= {c["id"] for c in citations}:
+            raise ValueError("unknown_citations")
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        # 답변 본문(회사 자료)은 로그에 남기지 않는다 — 사유, 모델, 걸린 시간만
+        log.warning("근거 요약 실패 reason=%s model=%s seconds=%.1f sources=%d error=%s",
+                    _rag_failure_reason(exc), model, time.monotonic() - started, len(citations), type(exc).__name__)
         raise HTTPException(status_code=503, detail="rag_unavailable") from exc
     return {"answer": answer, "citations": [c for c in citations if c["id"] in used],
             "truncated": omitted or len(candidates) > len(citations),
