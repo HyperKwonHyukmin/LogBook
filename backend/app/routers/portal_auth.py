@@ -32,7 +32,7 @@ from . import auth as auth_router
 
 COOKIE = "hitess_portal"
 HOSTS = ("hitess.hd.com", "10.14.42.145", "localhost", "127.0.0.1")   # 돌려보낼 메인 페이지 이름(첫째가 기본)
-NEXTS = ("/lab", "/lab/council", "/board", "/board/new", "/join",      # 돌려보낼 경로(열린 리다이렉트 방지)
+NEXTS = ("/lab", "/lab/council", "/lab/ops", "/board", "/board/new", "/join",      # 돌려보낼 경로(열린 리다이렉트 방지)
          "/download/workbench", "/download/beam", "/download/serverip")
 _KEY = secrets.token_bytes(32)
 

@@ -398,7 +398,8 @@ def lab_server(tmp_path, monkeypatch):
     cfg = tmp_path / "portal.json"
     cfg.write_text(json.dumps({"lab": {
         "departments": ["구조시스템연구실"], "whoami_url": "http://lb.test/api/portal/whoami",
-        "login": {"port": 9095, "path": "portal/login"}, "council_url": "https://wb.test:9091/council/"}}), encoding="utf-8")
+        "login": {"port": 9095, "path": "portal/login"}, "council_url": "https://wb.test:9091/council/",
+        "ops": {"port": 9095, "path": "lab-ops"}}}), encoding="utf-8")
     page = tmp_path / "page.html"
     page.write_text("<p>hi</p>", encoding="utf-8")
     people = {
@@ -474,6 +475,19 @@ def test_lab_council_only_for_admin(lab_server):
     assert status == 200 and "지금 계정은 관리자가 아닙니다" not in text and '<a class="btn" href="/lab/council">' in text
     assert _lab(port, "/council")[1]["Location"] == "/lab/council"    # 먼저 알린 짧은 주소는 확인을 거친다
     assert stats.recent(1)[0][1]["go"]["council"] == 1
+
+
+def test_lab_ops_for_all_lab_members(lab_server):
+    """80 — 연구실 운영은 연구실 전원(관리자 아니어도). 9095 화면으로 넘긴다."""
+    port, _, stats = lab_server
+    status, _, text = _lab(port, "/lab", "lab-member")
+    assert '<a class="btn" href="/lab/ops">' in text
+    status, headers, _ = _lab(port, "/lab/ops", "lab-member")
+    assert status == 302 and headers["Location"] == "http://hitess.hd.com:9095/lab-ops/"
+    assert _lab(port, "/lab/ops")[1]["Location"] == "http://hitess.hd.com:9095/portal/login?next=/lab/ops"
+    status, _, text = _lab(port, "/lab/ops", "outsider")
+    assert status == 403
+    assert stats.recent(1)[0][1]["go"]["labops"] == 1
 
 
 def test_lab_bad_cookie_and_logbook_down(lab_server):

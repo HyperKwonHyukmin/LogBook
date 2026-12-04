@@ -221,7 +221,7 @@ def font_css(assets: Path = DIST_ASSETS) -> str:
     빌드가 없으면 빈 값 — 페이지는 맑은 고딕으로 보인다."""
     blocks: list[str] = []
     try:
-        css_files = sorted(assets.glob("index-*.css"))
+        css_files = sorted(assets.glob("*.css"))   # 80 부터 입구가 둘(index, lab-ops)이라 공통 CSS 이름이 바뀔 수 있다
     except OSError:
         return ""
     for css in css_files:
@@ -271,7 +271,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-cache")
         if path.startswith("/docs/"):
             return self._doc(path[len("/docs/"):], send_body)
-        if path in ("/lab", "/lab/", "/lab/council", "/lab/logout", "/council"):
+        if path in ("/lab", "/lab/", "/lab/council", "/lab/ops", "/lab/ops/", "/lab/logout", "/council"):
             return self._lab(path.rstrip("/") or "/lab", query, send_body)
         if re.fullmatch(r"/board/files/\d+", path):
             return self._board_file(int(path.rsplit("/", 1)[1]), query, send_body)
@@ -403,6 +403,11 @@ class Handler(BaseHTTPRequestHandler):
         if str(user.get("department") or "").strip() not in lab["departments"]:
             return self._page(HTTPStatus.FORBIDDEN, views.message("연구실 전용", "구조시스템연구실만 접근 가능합니다.", user, self.page.font), send_body)
         admin = bool(user.get("is_admin"))
+        if path == "/lab/ops":                      # 80 — 연구실 운영(연구실 전원). 9095 화면도 쿠키와 소속을 다시 확인한다
+            if not lab["ops"]:
+                return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("연구실 전용", "연구실 운영 화면 주소가 설정되지 않았습니다.", user, self.page.font), send_body)
+            self._count(go="labops")
+            return self._redirect(target_url(lab["ops"], request_host(self.headers.get("Host"), self.config.get().hosts), "", ""))
         if path == "/lab/council":
             if not admin:
                 return self._page(HTTPStatus.FORBIDDEN, views.message(
@@ -1222,7 +1227,7 @@ STATS_DOORS = (
                  ("wbupdates", "WorkBench 업데이트 안내", "넘긴 횟수"), ("lbmanual", "LogBook 설명서", "넘긴 횟수"),
                  ("wbnews", "WorkBench 소식지", "넘긴 횟수"))),
     ("소통", (("board", "사용자 게시판", "목록을 연 횟수"),)),
-    ("연구실", (("lab", "연구실 전용", "화면을 연 횟수"), ("council", "협의체", "넘긴 횟수"))),
+    ("연구실", (("lab", "연구실 전용", "화면을 연 횟수"), ("labops", "연구실 운영", "넘긴 횟수"), ("council", "협의체", "넘긴 횟수"))),
     ("자료", (("docs", "관련 자료", "자료를 연 횟수"),)),
 )
 STATS_COLUMNS = tuple((key, label) for _, doors in STATS_DOORS for key, label, _ in doors)   # 날짜별 표의 열
@@ -1249,12 +1254,17 @@ def parse_lab(raw) -> dict:
     login = lab.get("login") if isinstance(lab.get("login"), dict) else {}
     port = login.get("port")
     path = str(login.get("path") or "").strip("/")
+    ops = lab.get("ops") if isinstance(lab.get("ops"), dict) else {}
+    ops_port, ops_path = ops.get("port"), str(ops.get("path") or "").strip("/")
     out = {
         "departments": tuple(str(d).strip() for d in deps if str(d or "").strip()) if isinstance(deps, list) else (),
         "whoami_url": str(lab.get("whoami_url") or "").strip(),
         "login": {"port": port, "scheme": "http", "path": path}
         if isinstance(port, int) and 0 < port < 65536 and re.fullmatch(r"[A-Za-z0-9._~/-]*", path) else None,
         "council_url": str(lab.get("council_url") or "").strip(),
+        # 80 — 연구실 운영 화면(9095 lab-ops/). 끝의 / 는 화면 주소의 일부라 붙인다
+        "ops": {"port": ops_port, "scheme": "http", "path": ops_path + "/"}
+        if isinstance(ops_port, int) and 0 < ops_port < 65536 and ops_path and re.fullmatch(r"[A-Za-z0-9._~/-]*", ops_path) else None,
     }
     for key in ("whoami_url", "council_url"):
         if not re.fullmatch(r"https?://[^\s\"'<>]+", out[key]):

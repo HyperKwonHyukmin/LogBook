@@ -42,6 +42,7 @@ def mount_spa(app: FastAPI, dist: Path | None) -> None:
         return
     root = dist.resolve()
     index = root / "index.html"
+    lab_ops = root / "lab-ops.html"   # 80 — 연구실 운영은 LogBook 화면과 따로 만든 입구(메뉴, 로그인을 쓰지 않음)
 
     def index_response() -> Response:
         return _bytes_response(index, NO_CACHE)
@@ -53,6 +54,9 @@ def mount_spa(app: FastAPI, dist: Path | None) -> None:
 
         if not full_path:
             return index_response()
+
+        if (full_path == "lab-ops" or full_path.startswith("lab-ops/")) and lab_ops.is_file():
+            return _bytes_response(lab_ops, NO_CACHE)
 
         # 백슬래시(UNC·윈도 경로 구분자)나 콜론(드라이브 문자)이 있으면 파일시스템을
         # 전혀 건드리지 않고 바로 index 로 돌린다.

@@ -834,7 +834,10 @@ def lab_page(user: dict, font: str = "", council: bool = False) -> bytes:
             '<path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>')
     note = "관리자 등급만 들어갈 수 있습니다" + ("." if council else ". 지금 계정은 관리자가 아닙니다.")
     body = (f'<h1>연구실 전용</h1><p class="lead">구조시스템연구실 구성원만 보는 공간입니다.</p>'
-            f'<ul class="rooms"><li><div><b>구조해석 자동화 협의체 과제 관리</b>'
+            f'<ul class="rooms"><li><div><b>연구실 운영</b>'
+            f'<span class="desc">Teams 주간업무보고로 연구원 현황을 보고, 연구실의 과제와 전략을 관리합니다.</span></div>'
+            f'<a class="btn" href="/lab/ops">연구실 운영 열기</a></li>'
+            f'<li><div><b>구조해석 자동화 협의체 과제 관리</b>'
             f'<span class="desc">부서별 자동화 수요 과제와 진행 기록을 과제, 보드, 타임라인으로 봅니다.</span>'
             f'<span class="note">{lock}{note}</span></div>'
             f'<a class="btn{"" if council else " off"}" href="/lab/council">과제 관리 열기</a></li></ul>')

@@ -712,6 +712,84 @@ class ReportModelLink(Base):
     created_at = Column(DateTime, nullable=False, default=_now)
 
 
+class LabImport(Base):
+    """80 — 연구실 운영: 올린 Teams Planner 내보내기 파일 한 건. 원본은 저장소 90_System/lab_ops/imports/ 에 둔다.
+    재구축 대상이 아니다(MySQL 백업에 들어간다. 원본 파일을 다시 올리면 같은 값이 다시 쌓인다)."""
+
+    __tablename__ = "lab_imports"
+
+    id = Column(Integer, primary_key=True)
+    plan_id = Column(String(64), nullable=False, index=True)
+    plan_name = Column(String(200), nullable=False, default="")
+    exported_on = Column(Date, nullable=False)          # 파일의 '내보낸 날짜'
+    sha256 = Column(String(64), nullable=False, unique=True)        # 같은 파일을 두 번(동시에도) 받지 않는다
+    file_name = Column(String(255), nullable=False, default="")
+    stored_name = Column(String(255), nullable=False, default="")   # imports/ 안 파일 이름
+    rows_total = Column(Integer, nullable=False, default=0)
+    rows_new = Column(Integer, nullable=False, default=0)
+    rows_changed = Column(Integer, nullable=False, default=0)
+    rows_missing = Column(Integer, nullable=False, default=0)
+    uploaded_by = Column(String(20), nullable=False)
+    uploaded_at = Column(DateTime, nullable=False, default=_now)
+
+
+class LabTask(Base):
+    """80 — Planner 작업의 최신 값(작업 ID 로 덮어쓴다). 원본은 Teams 라 이 화면에서는 고치지 않는다."""
+
+    __tablename__ = "lab_tasks"
+
+    task_id = Column(String(64), primary_key=True)
+    plan_id = Column(String(64), nullable=False, index=True)
+    name = Column(String(500), nullable=False, default="")
+    bucket = Column(String(100), nullable=False, default="")       # 버킷 = 연구원 이름
+    status = Column(String(20), nullable=False, default="")        # 시작 안 함, 진행 중, 완료
+    priority = Column(String(20), nullable=False, default="")
+    assignees = Column(Text, nullable=True)                        # 이름을 ';' 로(소속, 회사는 뺌)
+    created_on = Column(Date, nullable=True)
+    start_on = Column(Date, nullable=True)
+    due_on = Column(Date, nullable=True)
+    completed_on = Column(Date, nullable=True)
+    labels = Column(Text, nullable=True)                           # 원문
+    category = Column(String(100), nullable=False, default="")     # 레이블에서 고른 과제 구분
+    request_depts = Column(Text, nullable=True)                    # 레이블에서 고른 의뢰 부서(';')
+    note = Column(Text().with_variant(mysql.MEDIUMTEXT(), "mysql"), nullable=True)   # 참고(TEXT 64KB 를 넘을 수 있게)
+    first_import_id = Column(Integer, ForeignKey("lab_imports.id"), nullable=False)
+    last_import_id = Column(Integer, ForeignKey("lab_imports.id"), nullable=False)   # 마지막으로 파일에 있던 올리기
+    note_changed_on = Column(Date, nullable=True)                  # 참고가 마지막으로 바뀐 올리기의 내보낸 날짜
+    note_changed_import_id = Column(Integer, nullable=True)
+    missing_import_id = Column(Integer, nullable=True)             # 이 올리기부터 파일에 없음(지우지 않는다)
+
+
+class LabTaskHistory(Base):
+    """80 — 작업이 처음 들어왔거나 상태, 기한, 참고가 바뀐 올리기마다 한 줄. 참고 글은 사람들이 덮어써서
+    이 줄이 없으면 지난주에 무엇을 썼는지 잃는다."""
+
+    __tablename__ = "lab_task_history"
+
+    id = Column(Integer, primary_key=True)
+    task_id = Column(String(64), ForeignKey("lab_tasks.task_id", ondelete="CASCADE"), nullable=False, index=True)
+    import_id = Column(Integer, ForeignKey("lab_imports.id"), nullable=False, index=True)
+    exported_on = Column(Date, nullable=False)
+    status = Column(String(20), nullable=False, default="")
+    due_on = Column(Date, nullable=True)
+    note = Column(Text().with_variant(mysql.MEDIUMTEXT(), "mysql"), nullable=True)
+
+
+class LabMember(Base):
+    """80 — 플랜의 버킷(연구원)과 사용자 시트의 직급, 소속. 순서는 버킷 시트 순서(팀장이 정한 차례)."""
+
+    __tablename__ = "lab_members"
+    __table_args__ = (UniqueConstraint("plan_id", "name", name="uq_lab_members_plan_name"),)
+
+    id = Column(Integer, primary_key=True)
+    plan_id = Column(String(64), nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    title = Column(String(100), nullable=False, default="")
+    department = Column(String(100), nullable=False, default="")
+    sort_order = Column(Integer, nullable=False, default=0)
+    in_bucket = Column(Boolean, nullable=False, default=True)
+
+
 # ---- 15: is_admin(호환 열) = 실효 LV3 ----
 # is_admin 은 예전 코드·테스트가 쓰던 호환 열이다. 저장 직전에 level·wb_admin 으로 맞춘다(읽는 코드는 없다).
 from sqlalchemy import event  # noqa: E402
