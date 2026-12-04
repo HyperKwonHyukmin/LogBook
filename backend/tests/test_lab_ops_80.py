@@ -92,18 +92,22 @@ def test_split_labels():
     assert planner_xlsx.split_labels("") == ("", [])
 
 
+def team(st, name="시스템솔루션팀"):
+    return next(t for t in st["teams"] if t["team"] == name)
+
+
 def test_import_overwrites_by_task_id_and_keeps_history(db, storage):
     first = service.import_file(db, storage, xlsx([task("T1", "A", "김윤환", note="1주"), task("T2", "B", "권혁민", note="x")]),
                                 "w1.xlsx", "A476854")
     assert first["import"]["rows_new"] == 2 and first["import"]["rows_changed"] == 0
-    st = service.status(db)
+    st = team(service.status(db))
     assert [m["name"] for m in st["members"]] == ["김윤환", "권혁민"] and st["previous"] is None
     assert not any(t["changed_latest"] or t["new_latest"] or t["note_changed_known"] for t in st["tasks"])   # 처음 올린 파일은 비교할 것이 없다
 
     second = service.import_file(db, storage, xlsx([task("T1", "A", "김윤환", note="1주\n2주"), task("T3", "C", "김윤환")],
                                                    exported="2026-11-13"), "w2.xlsx", "A476854")
     assert (second["import"]["rows_new"], second["import"]["rows_changed"], second["import"]["rows_missing"]) == (1, 1, 1)
-    st = service.status(db)
+    st = team(service.status(db))
     by = {t["id"]: t for t in st["tasks"]}
     assert set(by) == {"T1", "T3"}                                        # T2 는 파일에서 빠짐(지우지 않고 숨김)
     assert by["T1"]["changed_latest"] and by["T1"]["note_changed_on"] == "2026-11-13" and by["T1"]["history_n"] == 2
@@ -132,9 +136,51 @@ def test_import_same_file_and_older_export(db, storage):
 def test_unchanged_note_keeps_changed_date(db, storage):
     service.import_file(db, storage, xlsx([task("T1", "A", "김윤환", note="같음")], exported="2026-11-06"), "a", "A1")
     service.import_file(db, storage, xlsx([task("T1", "A", "김윤환", note="같음", status="완료")], exported="2026-11-20"), "b", "A1")
-    t = service.status(db)["tasks"][0]
+    t = team(service.status(db))["tasks"][0]
     assert t["note_changed_on"] == "2026-11-06" and not t["changed_latest"] and t["status"] == "완료"
     assert [h["status"] for h in service.history(db, "T1")] == ["완료", "진행 중"]   # 상태만 바뀌어도 이력은 남긴다
+
+
+def test_three_teams_by_plan_name(db, storage):
+    assert service.team_of("하중구조솔루션팀") == "하중구조솔루션팀"          # '구조솔루션팀' 을 품어도 긴 이름이 먼저
+    assert service.team_of("구조 솔루션팀") == "구조솔루션팀" and service.team_of("다른 플랜") == ""
+    empty = service.status(db)
+    assert [t["team"] for t in empty["teams"]] == list(service.TEAMS) and all(t["plan"] is None for t in empty["teams"])
+    service.import_file(db, storage, xlsx([task("T1", "A", "김윤환")], plan_id="P-SYS"), "s", "A1")
+    service.import_file(db, storage, xlsx([task("L1", "하중", "권혁민")], plan_id="P-LOAD", plan_name="하중구조솔루션팀"), "l", "A1")
+    service.import_file(db, storage, xlsx([task("X1", "기타", "권혁민")], plan_id="P-X", plan_name="연구실 공통"), "x", "A1")
+    st = service.status(db)
+    assert [t["team"] for t in st["teams"]] == ["구조솔루션팀", "시스템솔루션팀", "하중구조솔루션팀", "연구실 공통"]
+    assert st["teams"][0]["plan"] is None
+    assert [x["id"] for x in team(st, "하중구조솔루션팀")["tasks"]] == ["L1"]
+    assert [x["id"] for x in team(st)["tasks"]] == ["T1"]
+
+
+def test_week_view_rebuilds_that_week(db, storage):
+    service.import_file(db, storage, xlsx([task("T1", "A", "김윤환", note="1주"), task("T2", "B", "권혁민", note="x")],
+                                          exported="2026-11-06"), "w1", "A1")
+    service.import_file(db, storage, xlsx([task("T1", "A", "김윤환", note="1주\n2주", status="완료", done="2026-11-12"),
+                                           task("T3", "C", "김윤환", note="새")], exported="2026-11-13"), "w2", "A1")
+    service.import_file(db, storage, xlsx([task("L1", "하중", "권혁민")], plan_id="P-LOAD", plan_name="하중구조솔루션팀",
+                                          exported="2026-11-06"), "l1", "A1")
+    st = service.status(db)
+    assert st["week"] == "2026-11-09" and [w["label"] for w in st["weeks"]] == ["11월 2주", "11월 1주"]
+    now = team(st)
+    by = {t["id"]: t for t in now["tasks"]}
+    assert set(by) == {"T1", "T3"} and by["T1"]["status"] == "완료" and by["T1"]["completed_on"] == "2026-11-12"
+    assert by["T1"]["changed_latest"] and now["is_newest"] and not now["stale"]
+    assert team(st, "하중구조솔루션팀")["stale"]                              # 이번 주 파일이 없어 지난 파일로 보인다
+
+    past = service.status(db, "2026-11-04")                                # 그 주 아무 날이나
+    assert past["week"] == "2026-11-02"
+    old = team(past)
+    by = {t["id"]: t for t in old["tasks"]}
+    assert set(by) == {"T1", "T2"} and by["T1"]["note"] == "1주" and by["T1"]["status"] == "진행 중"
+    assert by["T1"]["completed_on"] is None and by["T1"]["history_n"] == 1 and old["previous"] is None
+    assert not old["is_newest"] and not any(t["changed_latest"] or t["new_latest"] for t in old["tasks"])
+    assert not team(past, "하중구조솔루션팀")["stale"]
+    assert [h["note"] for h in service.history(db, "T1", "2026-11-06")] == ["1주"]
+    assert service.status(db, "2025-01-01")["week"] == "2026-11-09"        # 파일 없는 주는 최근 주로
 
 
 # ---- API 와 권한 ----
@@ -171,7 +217,7 @@ def test_api_member_views_editor_uploads(client, wb, lab_cfg):
     assert me["name"] == "연구원" and me["can_edit"] is False
     r = client.post("/api/lab-ops/imports", files={"file": ("w.xlsx", data)})
     assert r.status_code == 403 and r.json()["detail"] == "lab_editor_only"
-    assert client.get("/api/lab-ops/status").json()["plan"] is None
+    assert client.get("/api/lab-ops/status").json()["week"] is None
 
     _login(client, "A1")
     assert client.get("/api/lab-ops/me").json()["can_edit"] is True
@@ -182,7 +228,7 @@ def test_api_member_views_editor_uploads(client, wb, lab_cfg):
 
     _login(client, "A2")
     st = client.get("/api/lab-ops/status").json()
-    assert st["plan"]["plan_name"] == "시스템솔루션팀" and st["tasks"][0]["note"] == "검토"
+    assert team(st)["plan"]["plan_name"] == "시스템솔루션팀" and team(st)["tasks"][0]["note"] == "검토"
     assert client.get("/api/lab-ops/tasks/T1/history").json()["items"][0]["note"] == "검토"
     assert client.get("/api/lab-ops/tasks/T9/history").status_code == 404
     assert client.get("/api/lab-ops/imports").json()["items"][0]["uploaded_by"] == "A1"

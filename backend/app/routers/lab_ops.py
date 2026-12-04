@@ -17,9 +17,9 @@ def me(user: LabUser = Depends(require_lab_user)):
 
 
 @router.get("/status")
-def status(plan: str | None = Query(default=None, max_length=64), _user: LabUser = Depends(require_lab_user),
+def status(week: str | None = Query(default=None, max_length=10), _user: LabUser = Depends(require_lab_user),
            db: Session = Depends(get_db)):
-    return service.status(db, plan)
+    return service.status(db, week)
 
 
 @router.get("/imports")
@@ -39,8 +39,9 @@ async def upload(file: UploadFile = File(...), user: LabUser = Depends(require_l
 
 
 @router.get("/tasks/{task_id}/history")
-def task_history(task_id: str, _user: LabUser = Depends(require_lab_user), db: Session = Depends(get_db)):
-    rows = service.history(db, task_id)
+def task_history(task_id: str, upto: str | None = Query(default=None, max_length=10),
+                 _user: LabUser = Depends(require_lab_user), db: Session = Depends(get_db)):
+    rows = service.history(db, task_id, upto)
     if rows is None:
         raise HTTPException(status_code=404, detail="task_not_found")
     return {"items": rows}

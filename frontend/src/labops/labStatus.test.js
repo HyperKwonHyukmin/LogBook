@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupBySection, isStalled, people, period, sectionOf, summarize, weekStart, weeklyText } from './labStatus.js';
+import { addSums, groupBySection, isStalled, people, period, sectionOf, summarize, weekRange, weekSchedule, weekStart, weeklyText } from './labStatus.js';
 
 const REF = '2026-12-04';   // 목요일
 const base = { name: '작업', bucket: '김윤환', status: '진행 중', category: '', note: '', changed_latest: false, new_latest: false };
@@ -57,6 +57,16 @@ describe('labStatus', () => {
     expect(text).toContain('  - A\n      1줄\n      2줄');
     expect(text).toContain('[지연]');
     expect(text).toContain('■ 권혁민\n  [이번 주 완료]\n  - C');
+  });
+
+  it('주 범위, 팀 숫자 더하기, 주간 보고의 휴가와 출장', () => {
+    expect(weekRange('2026-11-30')).toBe('11/30 ~ 12/6');
+    const s = addSums([{ late: 1, changed: 2, doing: 3, done: 0, todo: 0, stalled: 1, lastChanged: '2026-11-27' },
+      { late: 0, changed: 1, doing: 1, done: 2, todo: 1, stalled: 0, lastChanged: '2026-12-04' }]);
+    expect([s.late, s.changed, s.doing, s.done, s.stalled, s.lastChanged]).toEqual([1, 3, 4, 2, 1, '2026-12-04']);
+    const trips = [t({ name: '[연차/출장/기타]', changed_latest: true }), t({ name: '[연차/출장/기타] 예전', id: 2 })];
+    expect(weekSchedule(trips, REF, true).map((x) => x.name)).toEqual(['[연차/출장/기타]']);
+    expect(weekSchedule(trips, REF, false)).toHaveLength(2);       // 처음 올린 파일이면 끝나지 않은 것 전부
   });
 
   it('기간 표기', () => {

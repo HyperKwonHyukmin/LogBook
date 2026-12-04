@@ -112,6 +112,44 @@ export function weeklyText(plan, members, tasks, ref) {
   return lines.join('\n').trimEnd() + '\n';
 }
 
+export function addDays(s, n) {
+  const d = parseDay(s);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+// 주 머리 '2026-11-30' → '11/30 ~ 12/6'
+export function weekRange(week) {
+  return `${shortDate(week)} ~ ${shortDate(addDays(week, 6))}`;
+}
+
+// 팀 하나(서버 status 의 teams 한 칸) → 사람별 요약. 기준일은 그 팀이 그 주에 올린 마지막 파일의 내보낸 날짜.
+export function teamSummary(team) {
+  const ref = team.latest.exported_on;
+  const list = people(team.members, team.tasks);
+  return {
+    team,
+    ref,
+    rows: list.map((p) => ({ p, sum: summarize(tasksOf(team.tasks, p.name), ref) })),
+    total: summarize(team.tasks, ref),
+  };
+}
+
+// 여러 팀의 요약 숫자를 더한다(연구실 전체). 마지막으로 글 고친 날은 가장 늦은 날.
+export function addSums(sums) {
+  const out = { late: 0, changed: 0, doing: 0, done: 0, todo: 0, stalled: 0, lastChanged: '' };
+  for (const s of sums) {
+    for (const k of ['late', 'changed', 'doing', 'done', 'todo', 'stalled']) out[k] += s[k];
+    if (s.lastChanged > out.lastChanged) out.lastChanged = s.lastChanged;
+  }
+  return out;
+}
+
+// 주간 보고 표의 휴가와 출장 칸: 이번 주에 글이 바뀌었거나 새로 생긴 것(처음 올린 파일이면 끝나지 않은 것 전부)
+export function weekSchedule(tasks, ref, compared) {
+  return groupBySection(tasks, ref).schedule.filter((t) => !compared || t.changed_latest || t.new_latest);
+}
+
 export function shortDate(s) {
   if (!s) return '';
   const [, m, d] = s.split('-');
@@ -129,6 +167,7 @@ export function period(t) {
 }
 
 export const IMPORT_ERRORS = {
+  upload_failed: '올리지 못했습니다.',
   not_xlsx: 'xlsx 파일이 아닙니다.',
   not_planner_export: 'Teams Planner 에서 내보낸 파일이 아닙니다. Planner 의 플랜 내보내기 파일을 올려 주세요.',
   older_export: '이미 올린 파일보다 내보낸 날짜가 앞선 파일입니다.',

@@ -84,7 +84,6 @@ export default function LabOpsApp() {
   const [me, setMe] = useState(null);
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
-  const [plan, setPlan] = useState(null);
   const [tab, setTab] = useState(tabFromHash);
   const [access, setAccess] = useState(null);           // 운영 기록 GET /board/access
   const [accessError, setAccessError] = useState(null);
@@ -94,9 +93,9 @@ export default function LabOpsApp() {
   const [version, setVersion] = useState(0);
   const fileRef = useRef(null);
 
-  const load = useCallback(async (p) => {
+  const load = useCallback(async (w) => {
     try {
-      setData(await labApi.status(p));
+      setData(await labApi.status(w));
     } catch (e) {
       setError(e);
     }
@@ -154,28 +153,39 @@ export default function LabOpsApp() {
     { key: 'imports', label: '올린 파일', onClick: () => choose('imports') },
   ];
 
-  async function upload(file) {
-    if (!file) return;
+  // 세 팀 파일을 한 번에 골라 올릴 수 있다. 한 파일씩 차례로 올리고 결과를 파일마다 한 줄로 보인다.
+  async function upload(files) {
+    const list = Array.from(files || []);
+    if (!list.length) return;
     setBusy(true);
     setToast(null);
-    try {
-      const r = await labApi.upload(file);
-      const i = r.import;
-      setToast(r.duplicate
-        ? { tone: 'plain', text: `이미 올린 파일입니다(${i.exported_on} 내보내기).` }
-        : { tone: 'ok', text: `${i.exported_on} 내보내기를 올렸습니다. 작업 ${i.rows_total}건 중 새 작업 ${i.rows_new}, 바뀐 작업 ${i.rows_changed}, 빠진 작업 ${i.rows_missing}.` });
-      setVersion((v) => v + 1);
-      if (BOARD_KEYS.includes(tab)) choose('status');     // 결과 알림은 연구원 현황 화면에 보인다
-      await load(plan);
-    } catch (e) {
-      const reason = typeof e.detail === 'object' && e.detail ? e.detail.reason : e.detail;
-      let text = IMPORT_ERRORS[reason] || '올리지 못했습니다.';
-      if (reason === 'older_export' && e.detail?.detail) text += `(마지막으로 올린 파일: ${e.detail.detail})`;
-      setToast({ tone: 'err', text });
-    } finally {
-      setBusy(false);
-      if (fileRef.current) fileRef.current.value = '';
+    const lines = [];
+    let failed = 0;
+    let added = 0;
+    for (const file of list) {
+      try {
+        const r = await labApi.upload(file);
+        const i = r.import;
+        if (r.duplicate) {
+          lines.push(`${i.plan_name}: 이미 올린 파일입니다(${i.exported_on} 내보내기).`);
+        } else {
+          added += 1;
+          lines.push(`${i.plan_name}: ${i.exported_on} 내보내기를 올렸습니다. 작업 ${i.rows_total}건 중 새 작업 ${i.rows_new}, 바뀐 작업 ${i.rows_changed}, 빠진 작업 ${i.rows_missing}.`);
+        }
+      } catch (e) {
+        failed += 1;
+        const reason = typeof e.detail === 'object' && e.detail ? e.detail.reason : e.detail;
+        let text = IMPORT_ERRORS[reason] || IMPORT_ERRORS.upload_failed;
+        if (reason === 'older_export' && e.detail?.detail) text += `(마지막으로 올린 파일: ${e.detail.detail})`;
+        lines.push(`${file.name}: ${text}`);
+      }
     }
+    setToast({ tone: failed ? 'err' : added ? 'ok' : 'plain', lines });
+    setVersion((v) => v + 1);
+    if (BOARD_KEYS.includes(tab)) choose('status');     // 결과 알림은 연구원 현황 화면에 보인다
+    await load(null);                                    // 올린 뒤에는 가장 최근 주를 본다
+    setBusy(false);
+    if (fileRef.current) fileRef.current.value = '';
   }
 
   if (error && !me) {
@@ -219,7 +229,7 @@ export default function LabOpsApp() {
           <div className="ml-auto flex items-center gap-4">
             {me?.can_edit && (
               <>
-                <input ref={fileRef} type="file" accept=".xlsx" className="sr-only" id="lab-upload" onChange={(e) => upload(e.target.files?.[0])} />
+                <input ref={fileRef} type="file" accept=".xlsx" multiple className="sr-only" id="lab-upload" onChange={(e) => upload(e.target.files)} />
                 <label
                   htmlFor="lab-upload"
                   aria-disabled={busy}
@@ -239,30 +249,29 @@ export default function LabOpsApp() {
         <main className="mx-auto max-w-[1440px] px-6 py-6">
           {toast && (
             <p role="status" className={`mb-4 rounded-md border px-3 py-2 text-ui ${toast.tone === 'err' ? 'border-err-line bg-err-bg text-err' : toast.tone === 'ok' ? 'border-n-200 bg-ok-bg text-ok' : 'border-n-200 bg-n-50 text-n-700'}`}>
-              {toast.text}
+              {toast.lines.map((line, i) => (
+                <span key={i} className="block">{line}</span>
+              ))}
             </p>
           )}
           {error && me && <p className="text-ui text-err">{deniedText(error)}</p>}
           {tab === 'imports' && <ImportsView version={version} />}
           {tab === 'status' && <h1 className="sr-only">연구원 현황</h1>}
           {tab === 'status' && !data && !error && <p className="text-ui text-n-500">읽는 중</p>}
-          {tab === 'status' && data && !data.plan && (
+          {tab === 'status' && data && !data.week && (
             <div className="mx-auto mt-16 max-w-lg text-center">
               <h2 className="text-body font-semibold text-n-900">아직 올린 주간업무보고가 없습니다</h2>
               <p className="mt-2 text-ui text-n-600">
                 {me?.can_edit
-                  ? 'Teams Planner 에서 플랜을 내보낸 xlsx 파일을 위쪽 [주간업무보고 올리기]로 올려 주세요.'
+                  ? 'Teams Planner 에서 팀마다 플랜을 내보낸 xlsx 파일을 위쪽 [주간업무보고 올리기]로 올려 주세요. 세 팀 파일을 한 번에 골라도 됩니다.'
                   : '올리는 사람이 Teams 주간업무보고 파일을 올리면 여기에 연구원 현황이 보입니다.'}
               </p>
             </div>
           )}
-          {tab === 'status' && data?.plan && (
+          {tab === 'status' && data?.week && (
             <StatusView
               data={data}
-              onPlan={(p) => {
-                setPlan(p);
-                load(p);
-              }}
+              onWeek={(w) => load(w)}
             />
           )}
         </main>

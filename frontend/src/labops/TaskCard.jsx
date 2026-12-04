@@ -42,7 +42,7 @@ export default function TaskCard({ task, refDate, showOwner = false }) {
     }
     setHistErr('');
     try {
-      setHist((await labApi.history(task.id)).items);
+      setHist((await labApi.history(task.id, refDate)).items);
     } catch {
       setHistErr('이력을 읽지 못했습니다.');
     }

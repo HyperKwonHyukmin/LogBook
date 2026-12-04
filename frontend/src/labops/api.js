@@ -39,9 +39,10 @@ const json = (method, body) => ({ method, headers: { 'Content-Type': 'applicatio
 
 export const labApi = {
   me: () => call('/me'),
-  status: (plan) => call('/status' + (plan ? `?plan=${encodeURIComponent(plan)}` : '')),
+  status: (week) => call('/status' + (week ? `?week=${encodeURIComponent(week)}` : '')),
   imports: () => call('/imports'),
-  history: (taskId) => call(`/tasks/${encodeURIComponent(taskId)}/history`),
+  /** upto = 보는 주의 기준일. 그날까지 내보낸 파일의 이력만(지난 주를 볼 때 그 뒤의 글이 섞이지 않게) */
+  history: (taskId, upto) => call(`/tasks/${encodeURIComponent(taskId)}/history` + (upto ? `?upto=${encodeURIComponent(upto)}` : '')),
   upload: (file) => {
     const form = new FormData();
     form.append('file', file);

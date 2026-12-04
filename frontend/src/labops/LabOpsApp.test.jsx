@@ -7,11 +7,13 @@ function reply(status, body) {
   return Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
 }
 
-const STATUS = {
-  plans: [{ plan_id: 'P', plan_name: '시스템솔루션팀', exported_on: '2026-12-04' }],
+const SYS = {
+  team: '시스템솔루션팀',
   plan: { plan_id: 'P', plan_name: '시스템솔루션팀' },
   latest: { id: 2, exported_on: '2026-12-04' },
   previous: { id: 1, exported_on: '2026-11-27' },
+  is_newest: true,
+  stale: false,
   members: [{ name: '김윤환', title: '책임연구원' }, { name: '권혁민', title: '책임연구원' }],
   tasks: [
     { id: 'T1', name: '풍저항 저감 구조 개발', bucket: '김윤환', status: '진행 중', assignees: ['김윤환'], category: "'26 기술개발과제",
@@ -20,6 +22,11 @@ const STATUS = {
     { id: 'T2', name: 'Side P/W 권상', bucket: '김윤환', status: '진행 중', assignees: ['김윤환'], category: '', request_depts: ['기장설계부'],
       note: '', note_changed_on: '2026-11-01', changed_latest: false, new_latest: false, due_on: '2026-11-20', history_n: 1 },
   ],
+};
+const STATUS = {
+  weeks: [{ week: '2026-11-30', label: '12월 1주' }, { week: '2026-11-23', label: '11월 4주' }],
+  week: '2026-11-30',
+  teams: [{ team: '구조솔루션팀', plan: null }, SYS, { team: '하중구조솔루션팀', plan: null }],
 };
 
 function stub(routes) {
@@ -31,6 +38,7 @@ function stub(routes) {
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
+  localStorage.clear();
   Element.prototype.scrollIntoView = vi.fn();
 });
 
@@ -48,17 +56,21 @@ describe('LabOpsApp', () => {
     expect(await screen.findByText('구조시스템연구실 구성원만 볼 수 있습니다.')).toBeInTheDocument();
   });
 
-  it('팀 표에서 연구원을 고르면 구역별 작업이 보인다', async () => {
+  it('연구실 전체 현황표는 팀별로 묶고, 연구원을 고르면 그 팀의 구역별 작업이 보인다', async () => {
     stub({
       '/api/lab-ops/me': () => reply(200, { name: '연구원', can_edit: false }),
       '/api/lab-ops/status': () => reply(200, STATUS),
     });
     render(<LabOpsApp />);
     const table = await screen.findByRole('table');
+    expect(within(table).getByRole('button', { name: '시스템솔루션팀' })).toBeInTheDocument();
+    expect(within(table).getByRole('row', { name: /^구조솔루션팀 이 주까지 올린 파일이 없습니다/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /하중구조솔루션팀/, pressed: false })).toHaveTextContent('파일 없음');
     const row = within(table).getByRole('row', { name: /김윤환/ });
     expect(within(row).getAllByRole('cell')[0]).toHaveTextContent('1');          // 지연 1
     expect(screen.queryByText('주간업무보고 올리기')).not.toBeInTheDocument();     // 올리기는 편집자만
     await userEvent.click(within(table).getByRole('button', { name: '김윤환' }));
+    expect(screen.getByRole('button', { name: '시스템솔루션팀', pressed: true })).toBeInTheDocument();   // 그 팀 현황판으로
     expect(screen.getByRole('heading', { name: /이번 주 고친 글/ })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /^지연/ })).toBeInTheDocument();
     expect(screen.getByText('이번 주 진행')).toBeInTheDocument();
@@ -66,10 +78,40 @@ describe('LabOpsApp', () => {
     expect(screen.getByRole('button', { name: '지난 글 1건' })).toBeInTheDocument();
   });
 
+  it('팀 현황판은 사람마다 이번 주 볼 것을 묶고, 주간 보고 표와 주차 고르기가 있다', async () => {
+    const fetch = vi.fn((url) => {
+      if (url.startsWith('/api/lab-ops/me')) return reply(200, { name: '연구원', can_edit: false });
+      if (url.startsWith('/api/lab-ops/status')) return reply(200, STATUS);
+      return reply(404, { detail: 'not_found' });
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<LabOpsApp />);
+    await screen.findByRole('table');
+    await userEvent.click(screen.getByRole('button', { name: '시스템솔루션팀', pressed: false }));
+    const people = screen.getByRole('navigation', { name: '연구원' });
+    expect(within(people).getByRole('button', { name: /팀 전체/ })).toHaveAttribute('aria-current', 'true');
+    const kim = screen.getByRole('region', { name: '김윤환' });
+    expect(within(kim).getByText('Side P/W 권상')).toBeInTheDocument();          // 지연
+    expect(within(kim).getByText('풍저항 저감 구조 개발')).toBeInTheDocument();   // 이번 주 고친 글
+    expect(screen.getByRole('region', { name: '권혁민' })).toHaveTextContent('이번 주에 고친 글이 없습니다');
+    // 요약 숫자 '지연' 을 누르면 지연 작업만
+    await userEvent.click(screen.getByRole('button', { name: /^지연 1/ }));
+    expect(screen.getByText('작업만 보는 중', { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText('풍저항 저감 구조 개발')).not.toBeInTheDocument();
+    // 주간 보고 표
+    await userEvent.click(screen.getByRole('button', { name: '주간 보고' }));
+    const weekly = screen.getByRole('table');
+    expect(within(weekly).getByRole('columnheader', { name: '휴가와 출장' })).toBeInTheDocument();
+    expect(within(weekly).getByText('이번 주 진행')).toBeInTheDocument();         // 고친 글의 참고
+    // 지난 주를 고르면 그 주로 다시 읽는다
+    await userEvent.click(screen.getByRole('button', { name: '지난 주' }));
+    await waitFor(() => expect(fetch.mock.calls.some(([u]) => u === '/api/lab-ops/status?week=2026-11-23')).toBe(true));
+  });
+
   it('편집자는 올리기 단추를 보고, 빈 상태 안내를 받는다', async () => {
     stub({
       '/api/lab-ops/me': () => reply(200, { name: '편집자', can_edit: true }),
-      '/api/lab-ops/status': () => reply(200, { plans: [], plan: null, members: [], tasks: [] }),
+      '/api/lab-ops/status': () => reply(200, { weeks: [], week: null, teams: [] }),
     });
     render(<LabOpsApp />);
     expect(await screen.findByText('아직 올린 주간업무보고가 없습니다')).toBeInTheDocument();
