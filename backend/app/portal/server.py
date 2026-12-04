@@ -499,7 +499,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _note_choices(self) -> dict[str, list[dict]]:
         """고를 수 있는 안내 {출처: [{id, date, title}]}. WorkBench 는 9091 에서 읽어 둔 목록(꺼져 있으면 빈 목록)."""
-        wb = self.page.updates.get(self.config.get().updates_url).get("choices") or []
+        url = self.config.get().updates_url
+        if url:
+            # 연결 칸은 지정한 사람만 가끔 연다. 10분 캐시를 기다리지 않고 지금 읽는다(2026-12-04: WorkBench Update 직후 새 안내가 목록에 없던 신고)
+            self.page.updates.refresh(url)
+        wb = self.page.updates.get(url).get("choices") or []
         return {"wb": list(wb), "lb": load_lb_notes()}
 
     def _mail_state(self, user: dict):
