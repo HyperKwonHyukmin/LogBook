@@ -401,6 +401,6 @@ def run(db, store, draft_store, *, limit=20, entry_codes=None, force=False, chat
             result["stopped"] = "repeated_failures"
             print("  연달아 3건 실패해 멈춥니다.", file=out)
             break
-    print(f"끝: 초안 {result['made']} · 결론 없음 {result['empty']} · 실패 {result['failed']}."
+    print(f"끝: 초안 {result['made']}, 결론 없음 {result['empty']}, 실패 {result['failed']}."
           " 관리 › 결론 초안 화면에서 채택하거나 버립니다.", file=out)
     return result

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import { api } from '../../api/client.js';
@@ -27,6 +27,21 @@ export function summaryText(s) {
   if (s.median_review_seconds != null) parts.push(`검토 시간 중앙값 ${Math.round(s.median_review_seconds)}초`);
   if (c.empty) parts.push(`근거 부족 ${c.empty}건`);
   return parts.join(', ');
+}
+
+/** 글 길이에 맞춰 늘어나는 입력 칸(고정 높이 h-8 이면 두 줄째부터 가려졌다, 2026-12-04 사용자 신고) */
+function GrowArea({ value, onChange, minRows }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight + 2}px`;
+  }, [value]);
+  return (
+    <textarea ref={ref} rows={minRows} value={value} onChange={(e) => onChange(e.target.value)}
+      className={inputClass('mt-1 h-auto w-full resize-y py-1.5 text-body leading-relaxed')} />
+  );
 }
 
 function Missing({ values }) {
@@ -83,15 +98,14 @@ function DraftCard({ item, onDone }) {
           <label className="block">
             <span className="text-meta font-medium text-n-700">결론 한 줄</span>
             {item.status === 'empty' && <span className="ml-2 text-meta text-n-500">AI 가 근거에서 결론을 찾지 못했습니다. 직접 쓰거나 버리세요.</span>}
-            <textarea rows={2} value={conclusion} onChange={(e) => setConclusion(e.target.value)}
-              className={inputClass('mt-1 w-full')} />
+            <GrowArea minRows={2} value={conclusion} onChange={setConclusion} />
             <span className={`text-meta ${tooLong ? 'text-err' : 'text-n-500'}`}>{conclusion.length}/{MAX}{tooLong ? ' 넘습니다. 줄여야 저장됩니다' : ''}</span>
             <Missing values={checks[0]} />
           </label>
           <label className="block">
             <span className="text-meta font-medium text-n-700">주의점</span>
             {item.current_caveats && <span className="ml-2 text-meta text-n-500">자료에 있던 주의점을 그대로 두었습니다. AI 초안은 아래 발췌 옆에 있습니다.</span>}
-            <textarea rows={3} value={caveats} onChange={(e) => setCaveats(e.target.value)} className={inputClass('mt-1 w-full')} />
+            <GrowArea minRows={3} value={caveats} onChange={setCaveats} />
             <Missing values={caveatMissing} />
           </label>
           {item.current_caveats && item.caveats_text?.length > 0 && (
@@ -107,8 +121,8 @@ function DraftCard({ item, onDone }) {
         <div className="mt-2 text-ui text-n-800">
           {item.final_conclusion && <p>{item.final_conclusion}</p>}
           <p className="mt-1 text-meta text-n-500">
-            {item.decided_by} · {item.review_seconds != null ? `검토 ${Math.round(item.review_seconds)}초` : '검토 시간 없음'}
-            {item.similarity != null && item.status === 'edited' ? ` · 초안과 닮은 정도 ${Math.round(item.similarity * 100)}%` : ''}
+            {item.decided_by}, {item.review_seconds != null ? `검토 ${Math.round(item.review_seconds)}초` : '검토 시간 없음'}
+            {item.similarity != null && item.status === 'edited' ? `, 초안과 닮은 정도 ${Math.round(item.similarity * 100)}%` : ''}
           </p>
           {item.status === 'edited' && <p className="mt-1 text-meta text-n-500">AI 초안: {item.conclusion_text}</p>}
         </div>
@@ -118,7 +132,7 @@ function DraftCard({ item, onDone }) {
         <ol className="mt-2 space-y-2">
           {item.excerpts.map((x) => (
             <li key={x.id} className={`rounded border p-2 text-meta ${x.cited ? 'border-brand/40' : 'border-n-200 text-n-500'}`}>
-              <div className="font-medium text-n-700">[{x.id}] {x.name} · {reportLocatorLabel(x.locator)}{x.cited ? '' : ' (인용 안 함)'}</div>
+              <div className="font-medium text-n-700">[{x.id}] {x.name}, {reportLocatorLabel(x.locator)}{x.cited ? '' : ' (인용 안 함)'}</div>
               <p className="mt-1 whitespace-pre-wrap">{x.text}</p>
             </li>
           ))}
