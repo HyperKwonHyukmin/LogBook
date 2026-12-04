@@ -6,6 +6,7 @@ import {
 } from './opsFilters.js';
 import { clipText, fmtD } from './format';
 import FilesDrop from './FilesDrop';
+import PlannerPick from './PlannerPick';
 
 const opt = (list) => list.map((v) => ({ value: v, label: v }));
 export const WORK_STATUSES = ['미착수', '진행', '조치 완료'];
@@ -176,7 +177,7 @@ const HELP = {
   ],
   symptom: [
    "예: 해석 시작하자마자 FATAL 4296, 요소 12개",
-   "받은 그대로의 증상이나 요청."
+   "받은 요청이나 증상의 핵심."
   ],
   due: [
    null,
@@ -280,15 +281,14 @@ const SPECS = {
     { name: 'work_status', label: '상태', type: 'select', options: () => opt(WORK_STATUSES), default: '미착수', savedOnly: true },
     { name: 'evidence', label: '근거와 결과', type: 'textarea', more: true },
   ],
+  // 2026-12-04 사용자 결정: 핵심만. 업무영역, 다음 고도화 목표, 걸림돌 칸은 뺐다(옛 값은 남고 기술 페이지에 있을 때만 보인다).
   task: [
-    { name: 'title', label: '기술', type: 'text', required: true, hint: '앱 이름보다 역량 이름으로. 예: FE 모델 자동 생성, 권상 해석 판정' },
-    { name: 'status', label: '성숙도', type: 'select', options: () => opt(TASK_STATUSES), default: TASK_STAGES[0] },
-    { name: 'purpose', label: '무엇을 하는 기술인가', type: 'textarea' },
-    { name: 'area_ids', label: '적용한 앱과 과제(업무영역)', type: 'multi', options: (db) => db.areas.map((a) => ({ value: a.id, label: a.name })) },
+    { name: 'planner', label: '연구원 현황에서 가져오기', type: 'planner', pick: 'task' },
+    { name: 'title', label: '기술', type: 'text', required: true },
+    { name: 'purpose', label: '하는 일', type: 'textarea' },
     { name: 'owner_person_id', label: '담당', type: 'select', options: people },
-    { name: 'next_milestone', label: '다음 고도화 목표', type: 'text' },
+    { name: 'status', label: '성숙도', type: 'select', options: () => opt(TASK_STATUSES), default: TASK_STAGES[0] },
     { name: 'milestone_due', label: '목표 기한', type: 'date' },
-    { name: 'blocker', label: '걸림돌', type: 'textarea', more: true },
   ],
   area: [
     { name: 'name', label: '업무영역', type: 'text', required: true, hint: '앱이나 과제 하나 크기. 예: Model Builder, 권상, LogBook 자료관리' },
@@ -319,23 +319,19 @@ const SPECS = {
     { name: 'source', label: '출처(자료, 회의, 면담)', type: 'text', more: true },
     { name: 'checked_on', label: '확인일', type: 'date', default: () => todayKst(), more: true },
   ],
+  // 2026-12-04 사용자 결정: 핵심만. 요청한 사람, 호선과 대상, 원인, 다시 볼 날, 업무영역 칸은 뺐다(옛 값은 남고 상세에 있을 때만 보인다).
   issue: [
+    { name: 'planner', label: '연구원 현황에서 가져오기', type: 'planner', pick: 'issue' },
     { name: 'title', label: '문제', type: 'text', required: true },
     { name: 'org_id', label: '요청한 곳', type: 'select', create: { label: '+ 새 조직 만들기', ph: '새 조직 이름 (예: ○○설계부)' },
       options: (db) => [{ value: '', label: '없음(내부에서 찾음)' }, ...[...db.orgs].sort((a, b) => orgLabel(a).localeCompare(orgLabel(b), 'ko')).map((o) => ({ value: o.id, label: orgLabel(o) }))] },
-    { name: 'requester', label: '요청한 사람', type: 'text' },
-    { name: 'target', label: '호선과 대상', type: 'text' },
-    { name: 'symptom', label: '증상과 요청 내용', type: 'textarea' },
+    { name: 'symptom', label: '내용', type: 'textarea' },
     { name: 'owner_person_id', label: '담당', type: 'select', options: people },
     { name: 'due', label: '답할 기한', type: 'date' },
+    { name: 'task_ids', label: '관련 기술', type: 'multi', options: (db) => db.tasks.map((t) => ({ value: t.id, label: t.title })), when: (v, db) => db.tasks.length > 0 },
     { name: 'status', label: '상태', type: 'select', options: () => opt(ISSUE_STATUSES), default: '접수', savedOnly: true },
-    { name: 'cause', label: '원인', type: 'textarea', more: true },
-    { name: 'resolution', label: '해결 방법', type: 'textarea', more: true },
-    { name: 'follow_on', label: '다시 볼 날', type: 'date', more: true },
-    { name: 'follow_note', label: '다시 볼 것', type: 'text', more: true },
-    { name: 'task_ids', label: '관련 기술', type: 'multi', options: (db) => db.tasks.map((t) => ({ value: t.id, label: t.title })), more: true },
-    { name: 'received_on', label: '접수일', type: 'date', default: () => todayKst(), more: true },
-    { ...areaField, more: true },
+    { name: 'resolution', label: '해결 방법', type: 'textarea', savedOnly: true },
+    { name: 'received_on', label: '접수일', type: 'date', default: () => todayKst(), hidden: true },
   ],
   tactic: [
     { name: 'text', label: '전술(실행 경로)', type: 'textarea', required: true, hint: '예: 같은 블록으로 두 조직 산출물 비교' },
@@ -404,6 +400,7 @@ function Input({ f, value, set, setAll, db, all, autoFocus }) {
   }
   let control;
   if (f.type === 'textarea') control = <textarea {...common} rows={f.rows || 3} value={value || ''} onChange={(e) => set(e.target.value)} />;
+  else if (f.type === 'planner') control = <PlannerPick id={id} kind={f.pick} db={db} all={all} setAll={setAll} />;
   else if (f.type === 'files') control = <FilesDrop id={id} files={value || []} onChange={set} existing={f.existing ? f.existing(db, all) : 0} />;
   else if (f.type === 'select') {
     const options = f.options(db, all);
@@ -454,7 +451,7 @@ export function RecordForm({ initial, db, focus, onSave, onCancel, onDelete, tit
   const [busy, setBusy] = useState(false);
   const box = useRef(null);
   const saved = !!db.byId.get(initial.id);
-  const fields = useMemo(() => (SPECS[initial.kind] || []).filter((f) => (!f.when || f.when(v)) && (!f.savedOnly || saved)), [initial.kind, v, saved]);
+  const fields = useMemo(() => (SPECS[initial.kind] || []).filter((f) => !f.hidden && (!f.when || f.when(v, db)) && (!f.savedOnly || saved)), [initial.kind, v, saved, db]);
   const filled = (f) => { const x = initial[f.name]; return Array.isArray(x) ? x.length > 0 : x != null && x !== '' && x !== false; };
   // 덜 쓰는 칸은 접어 둔다. 고칠 칸으로 불렀거나 이미 적힌 값이 있으면 펼친다.
   // 새 기록은 기본값(오늘 날짜 등)이 들어 있어도 접어 둔다.
@@ -489,7 +486,7 @@ export function RecordForm({ initial, db, focus, onSave, onCancel, onDelete, tit
           {notice && <p className="notice" role="alert">{notice}</p>}
           {(showMore ? [...main, ...extra] : main).map((f) => (
             <div className={'frow' + (f.more ? ' extra' : '')} key={f.name}>
-              <Input f={f} value={v[f.name]} all={v} db={db} autoFocus={focus ? focus === f.name : f === fields[0]}
+              <Input f={f} value={v[f.name]} all={v} db={db} autoFocus={focus ? focus === f.name : f === fields.find((x) => x.type !== 'planner')}
                 set={(x) => setV((p) => ({ ...p, [f.name]: x }))} setAll={(patch) => setV((p) => ({ ...p, ...patch }))} />
             </div>
           ))}

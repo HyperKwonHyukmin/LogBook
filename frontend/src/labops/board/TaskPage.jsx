@@ -34,7 +34,7 @@ function TaskList({ ctx }) {
     <>
       <div className="pagehead"><h1>기술<small>{all.length}건</small></h1><button type="button" className="btn primary" onClick={() => ctx.add('task')}>기술 추가</button></div>
       <TechTabs ctx={ctx} on="task" />
-      <p className="pagesub">연구실이 계속 관리해 나갈 원천 기술입니다. 줄을 누르면 그 기술 페이지가 열립니다. 현업 문제에서 '관련 기술'로 고르면 그 기술에 문제가 쌓입니다.</p>
+      <p className="pagesub">연구실이 계속 관리해 나갈 기술입니다. 줄을 누르면 그 기술 페이지가 열립니다. 연구원 현황의 Teams 작업을 골라 바로 가져올 수 있고, 현업 문제에서 '관련 기술'로 고르면 그 기술에 문제가 쌓입니다.</p>
       <div className="filters">
         <div className="chips stagechips" role="group" aria-label="성숙도로 거르기">
           <button type="button" className="chip" aria-pressed={!stage} onClick={() => setUi({ taskStage: '' })}>전체<b>{all.length}</b></button>
@@ -44,24 +44,20 @@ function TaskList({ ctx }) {
         </div>
       </div>
       <section className="panel tablep"><table className="techlist">
-        <colgroup><col className="c-title" /><col className="c-stage" /><col className="c-who" /><col className="c-goal" /><col className="c-apps" /><col className="c-iss" /><col className="c-block" /></colgroup>
-        <thead><tr><th>기술</th><th>성숙도</th><th>담당</th><th>다음 고도화 목표와 기한</th><th>적용한 앱과 과제</th><th className="num">현업 문제</th><th>걸림돌</th></tr></thead>
+        <colgroup><col className="c-title" /><col className="c-stage" /><col className="c-who" /><col className="c-goal" /><col className="c-iss" /></colgroup>
+        <thead><tr><th>기술</th><th>성숙도</th><th>담당</th><th>목표 기한</th><th className="num">현업 문제</th></tr></thead>
         <tbody>{list.length ? list.map((t, i) => {
           const off = taskStage(t) === TASK_STOPPED;
           const c = issueCount(db, t);
-          const apps = areasOf(db, t);
           return (
             <tr key={t.id} className={'click' + (off ? ' off' : '')} onClick={() => ctx.openTask(t.id)}>
               <td><button type="button" className="rowbtn" onClick={(e) => { e.stopPropagation(); ctx.openTask(t.id); }}>{t.title}</button>{t.purpose && <div className="m">{t.purpose}</div>}</td>
               <td><TaskDot status={t.status} /></td>
               <td><Who db={db} id={t.owner_person_id} onMissing={() => ctx.edit(t, 'owner_person_id')} /></td>
-              <td>{t.next_milestone ? <>{t.next_milestone}<div className="under"><Due s={t.milestone_due} done={off} today={today} onMissing={() => ctx.edit(t, 'milestone_due')} /></div></>
-                : off ? <span className="na">-</span> : <Missing label="목표 미정" hint="눌러서 다음 고도화 목표 입력" onClick={() => ctx.edit(t, 'next_milestone')} />}</td>
-              <td>{apps.length ? apps.map((a) => a.name).join(', ') : <span className="na">-</span>}</td>
+              <td>{t.milestone_due ? <Due s={t.milestone_due} done={off} today={today} /> : <span className="na">-</span>}</td>
               <td className="num">{c.all ? <>{c.all}{c.open > 0 && <div className="m">열림 {c.open}</div>}</> : <span className="na">-</span>}</td>
-              <td>{t.blocker ? <span className="flag">{t.blocker}</span> : <span className="na">-</span>}</td>
             </tr>);
-        }) : <tr><td colSpan={7} className="empty">{stage ? stage + ' 단계의 기술이 없습니다.' : '기술이 없습니다. 기술 추가로 첫 기술을 적습니다.'}</td></tr>}</tbody>
+        }) : <tr><td colSpan={5} className="empty">{stage ? stage + ' 단계의 기술이 없습니다.' : '기술이 없습니다. 기술 추가로 첫 기술을 적습니다.'}</td></tr>}</tbody>
       </table></section>
     </>
   );
@@ -104,22 +100,21 @@ function TaskPage({ ctx, t }) {
       </div>
       {stopped ? <p className="note">이 기술은 중단 상태입니다. 다시 시작하면 연구 단계부터 이어 갑니다.</p> : <StageBar ctx={ctx} t={t} />}
 
-      <div className="techgrid">
+      <div className={'techgrid' + (apps.length ? '' : ' one')}>
         <section className="panel techcore">
           <div className="ph"><h2>기술 개요</h2></div>
           <dl className="kv wide">
             {line('하는 일', t.purpose, 'purpose', '미입력')}
-            <dt>다음 고도화</dt><dd>{t.next_milestone ? <>{t.next_milestone}<div className="m"><Due s={t.milestone_due} done={stopped} today={today} onMissing={() => ctx.edit(t, 'milestone_due')} /></div></>
-              : <Missing label="목표 미정" hint="눌러서 다음 고도화 목표 입력" onClick={() => ctx.edit(t, 'next_milestone')} />}</dd>
-            <dt>걸림돌</dt><dd>{t.blocker ? <span className="flag">{t.blocker}</span> : <span className="na">없음</span>}</dd>
+            <dt>목표 기한</dt><dd>{t.milestone_due ? <Due s={t.milestone_due} done={stopped} today={today} /> : <span className="na">없음</span>}</dd>
+            {t.next_milestone && <><dt>다음 고도화</dt><dd>{t.next_milestone}</dd></>}
+            {t.blocker && <><dt>걸림돌</dt><dd><span className="flag">{t.blocker}</span></dd></>}
             {t.planner && <><dt>Teams 작업</dt><dd>{t.planner.name}<div className="m">{[t.planner.team, t.planner.bucket].filter(Boolean).join(', ')}{t.planner.linked_on && ', ' + fmtD(t.planner.linked_on) + ' 연구원 현황에서 넣음'}</div></dd></>}
           </dl>
         </section>
-        <section className="panel techside">
+        {apps.length > 0 && <section className="panel techside">
           <div className="ph"><h2>적용한 앱과 과제</h2></div>
-          {apps.length ? <ul className="applist">{apps.map((a) => <li key={a.id}><button type="button" className="link" onClick={() => ctx.openArea(a.id)}>{a.name}</button>{a.category && <span className="m"> · {a.category}</span>}</li>)}</ul>
-            : <p className="empty"><Missing label="아직 고르지 않음" hint="눌러서 적용한 업무영역 고르기" onClick={() => ctx.edit(t, 'area_ids')} /></p>}
-        </section>
+          <ul className="applist">{apps.map((a) => <li key={a.id}><button type="button" className="link" onClick={() => ctx.openArea(a.id)}>{a.name}</button>{a.category && <span className="m"> · {a.category}</span>}</li>)}</ul>
+        </section>}
       </div>
 
       <section className="panel tablep techissues">

@@ -18,7 +18,7 @@ export function issueWhere(db, x) {
 function NextDate({ x, today, edit }) {
   if (isIssueOpen(x)) return x.due ? <><Due s={x.due} today={today} /><div className="m">답할 기한</div></> : <span className="na">기한 없음</span>;
   if (x.follow_on) return <><Due s={x.follow_on} today={today} /><div className="m">다시 볼 날</div></>;
-  return <Missing label="다시 볼 날 없음" hint="눌러서 다시 확인할 날 정하기" onClick={() => edit(x, 'follow_on')} />;
+  return <span className="na">-</span>;
 }
 
 /** 대시보드의 한 줄. */
@@ -43,14 +43,14 @@ export function IssueView({ ctx }) {
   return (
     <div className="limit">
       <div className="pagehead"><h1>현업</h1><button type="button" className="btn primary" onClick={() => ctx.add('issue')}>문제 적기</button></div>
-      <p className="pagesub">설계부 요청이나 실무에서 생긴 문제를 접수부터 해결까지 적습니다. 해결해도 기록은 남고, '다시 볼 날'을 정하면 그날 다시 떠오릅니다.</p>
+      <p className="pagesub">설계부 요청이나 실무에서 생긴 문제를 접수부터 해결까지 적습니다. 연구원 현황의 Teams 작업을 골라 바로 가져올 수 있습니다.</p>
       <div className="filters">
         <div className="chips" role="group" aria-label="거르기">
           {Object.keys(ISSUE_KINDS).map((k) => (
             <button type="button" key={k} className="chip" aria-pressed={f.kind === k} onClick={() => set({ kind: k })}>{ISSUE_KINDS[k].label}<b>{counts[k]}</b></button>))}
         </div>
         <div className="tools">
-          <input type="search" className="search" aria-label="현업 찾기" placeholder="찾기: 증상, 원인, 호선, 조직" value={f.q} onChange={(e) => set({ q: e.target.value })} />
+          <input type="search" className="search" aria-label="현업 찾기" placeholder="찾기: 문제, 내용, 조직" value={f.q} onChange={(e) => set({ q: e.target.value })} />
           {f.kind === 'follow' && <RangeSelect ctx={ctx} label="다시 볼 날 기준" />}
         </div>
       </div>
@@ -106,18 +106,17 @@ export function IssueDetail({ ctx, x }) {
     <>
       <dl className="kv">
         <dt>요청</dt><dd>{db.byId.get(x.org_id)?.name || <span className="na">요청처 없음</span>}{x.requester && ' · ' + x.requester}</dd>
-        <dt>대상</dt><dd>{x.target || <span className="na">-</span>}</dd>
+        {x.target && <><dt>대상</dt><dd>{x.target}</dd></>}
         <dt>담당</dt><dd><Who db={db} id={x.owner_person_id} onMissing={() => ctx.edit(x, 'owner_person_id')} /></dd>
         <dt>접수일</dt><dd>{x.received_on ? fmtD(x.received_on) : <span className="na">-</span>}</dd>
         {x.planner && <><dt>Teams 작업</dt><dd>{x.planner.name}<div className="m">{[x.planner.team, x.planner.bucket].filter(Boolean).join(', ')}{x.planner.linked_on && ', ' + fmtD(x.planner.linked_on) + ' 연구원 현황에서 넣음'}</div></dd></>}
         {isIssueOpen(x) && <><dt>답할 기한</dt><dd>{x.due ? <Due s={x.due} today={today} /> : <span className="na">없음</span>}</dd></>}
-        <dt>다시 볼 날</dt><dd>{x.follow_on ? <><Due s={x.follow_on} today={today} />{x.follow_note && <div className="m">{x.follow_note}</div>}</>
-          : <Missing label="정하지 않음" hint="눌러서 다시 확인할 날 정하기" onClick={() => ctx.edit(x, 'follow_on')} />}</dd>
+        {x.follow_on && <><dt>다시 볼 날</dt><dd><Due s={x.follow_on} today={today} />{x.follow_note && <div className="m">{x.follow_note}</div>}</dd></>}
         {tasks.length > 0 && <><dt>관련 기술</dt><dd>{tasks.map((t, i) => <span key={t.id}>{i > 0 && ', '}<button type="button" className="link" onClick={() => ctx.openTask(t.id)}>{t.title}</button></span>)}</dd></>}
       </dl>
-      <Sec title="증상과 요청"><Para text={x.symptom} label="증상 미입력" hint="눌러서 증상 적기" onMissing={() => ctx.edit(x, 'symptom')} /></Sec>
-      <Sec title="원인"><Para text={x.cause} label="원인 미입력" hint="눌러서 원인 적기" onMissing={() => ctx.edit(x, 'cause')} /></Sec>
-      <Sec title="해결 방법"><Para text={x.resolution} label="해결 방법 미입력" hint="눌러서 해결 방법 적기" onMissing={() => ctx.edit(x, 'resolution')} /></Sec>
+      <Sec title="내용"><Para text={x.symptom} label="내용 미입력" hint="눌러서 내용 적기" onMissing={() => ctx.edit(x, 'symptom')} /></Sec>
+      {x.cause && <Sec title="원인"><p className="para">{x.cause}</p></Sec>}
+      {(x.resolution || x.status === '해결') && <Sec title="해결 방법"><Para text={x.resolution} label="해결 방법 미입력" hint="눌러서 해결 방법 적기" onMissing={() => ctx.edit(x, 'resolution')} /></Sec>}
       <Sec title="경과" count={line.length ? line.length + '건' : ''}>
         <ol className="timeline">{line.length ? line.map((r, i) => (
           <li key={i} className={r.type}><span className="d">{fmtD(r.on)}</span><span className="t">{r.text}</span></li>))
