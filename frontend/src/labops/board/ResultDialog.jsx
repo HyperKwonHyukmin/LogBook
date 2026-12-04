@@ -6,6 +6,7 @@ import { agendasOf, currentDecisions } from './opsFilters.js';
 import { fmtD } from './format';
 import { meetingName } from './parts';
 import { newId } from './uuid.js';
+import FileDrop from './FileDrop';
 
 const newRow = () => ({ key: newId(), text: '', owner: '', due: '' });
 
@@ -18,7 +19,6 @@ export default function ResultDialog({ db, meeting, onClose, onSave }) {
   })));
   const [summary, setSummary] = useState(meeting.summary || '');
   const [file, setFile] = useState(null);
-  const [fileKey, setFileKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const progressed = useRef(false);
@@ -47,7 +47,7 @@ export default function ResultDialog({ db, meeting, onClose, onSave }) {
     agenda: (i, a) => { mark(); setBlock(i, { agenda: a, title: a.title || '' }); },
     decision: (i, d) => { mark(); setBlock(i, { decision: '', reason: '' }); setBlocks((bs) => bs.map((b, k) => (k === i ? { ...b, existing: [...b.existing, d] } : b))); },
     row: (i, key) => { mark(); setBlocks((bs) => bs.map((b, k) => { if (k !== i) return b; const rest = b.rows.filter((r) => r.key !== key); return { ...b, rows: rest.length ? rest : [newRow()] }; })); },
-    file: () => { mark(); setFile(null); setFileKey((n) => n + 1); },
+    file: () => { mark(); setFile(null); },
   };
 
   const submit = async (e) => {
@@ -101,7 +101,7 @@ export default function ResultDialog({ db, meeting, onClose, onSave }) {
           <div className="frow"><label htmlFor="res-sum">회의 요약</label>
             <textarea id="res-sum" rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} /></div>
           <div className="frow"><label htmlFor="res-file">실제로 발표한 자료(제출본)</label>
-            <input id="res-file" key={fileKey} type="file" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+            <FileDrop id="res-file" file={file} onFile={setFile} />
             <p className="hint">선택. 이 회차에 고정되어, 나중에 최신본을 바꿔도 지난 회의에서는 이 파일이 열립니다. 50MB까지.</p></div>
           <p className="hint">저장하면 이 회의는 '완료'가 됩니다. 담당이나 기한을 비운 할 일은 회의 할 일 목록에 '미정'으로 보입니다.</p>
         </div>

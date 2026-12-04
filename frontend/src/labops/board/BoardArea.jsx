@@ -25,7 +25,7 @@ export function boardChoices(access) {
  * access = GET /board/access 결과(없으면 읽는 중), accessError = 그 오류.
  * choice = 고른 기록(undefined = 아직 안 고름, null = 내 기록, 사번 = 그 사람의 예제). 탭을 오가도 유지되게 LabOpsApp 이 들고 있다.
  */
-export default function BoardArea({ access, accessError, choice, onChoose }) {
+export default function BoardArea({ access, accessError, choice, onChoose, pending = null, onPending = null }) {
   const options = boardChoices(access);
   const picked = choice !== undefined ? choice : options.length === 1 ? options[0].owner : undefined;
   const source = useMemo(() => (picked ? sharedSource(picked) : null), [picked]);
@@ -57,5 +57,5 @@ export default function BoardArea({ access, accessError, choice, onChoose }) {
     const owner = access.shared.find((s) => s.employee_id === picked);
     return <OpsWorkspace key={'view-' + picked} source={source} readOnly viewOwner={owner?.name || picked} onSwitch={onSwitch} who={access.employee_id} />;
   }
-  return <OpsWorkspace key="own" onSwitch={onSwitch} who={access.employee_id} />;
+  return <OpsWorkspace key="own" onSwitch={onSwitch} who={access.employee_id} pending={pending} onPending={onPending} />;
 }

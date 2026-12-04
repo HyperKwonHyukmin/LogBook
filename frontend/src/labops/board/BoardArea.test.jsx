@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import BoardArea from './BoardArea.jsx';
 import { BOARD_KEYS } from './tabs.js';
@@ -59,6 +59,40 @@ describe('운영 기록 화면(평문 기록)', () => {
     expect(JSON.parse(put[1].body)).toEqual({ viewers: ['B1'] });
     expect(await screen.findByText(/볼 수 있는 사람 1명/)).toBeInTheDocument();
     expect(document.querySelector('input[type=password]')).toBeNull();
+  });
+
+  it('회차 화면에 파일을 끌어 놓으면 그 파일을 고른 채로 발표본 올리기 창이 열린다', async () => {
+    window.history.replaceState(null, '', '/#meet/m1');
+    const meeting = { id: 'm1', rev: 1, data: { kind: 'meeting', series_id: 's1', starts_at: '2026-12-10T09:00', status: '예정' } };
+    const fetch = vi.fn((url, opt) => {
+      if (url.startsWith('/api/lab-ops/board/files/') && opt?.method === 'POST') return reply(200, { id: 'f', size: 3, sha256: 'ab'.repeat(32) });
+      if (url.startsWith('/api/lab-ops/board/records/') && opt?.method === 'PUT') return reply(200, { id: url.split('/').pop(), rev: 1, data: JSON.parse(opt.body).data });
+      if (url.startsWith('/api/lab-ops/board/records')) return reply(200, { records: [...RECORDS, meeting] });
+      return reply(404, {});
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<BoardArea access={OWNER} choice={undefined} onChoose={() => {}} />);
+    await screen.findByRole('button', { name: '발표본 올리기' });
+    const file = new File(['abc'], '발표.pptx');
+    fireEvent.dragOver(document.body, { dataTransfer: { types: ['Files'], files: [file] } });
+    expect(await screen.findByText('놓으면 이 회차의 발표본으로 올립니다.')).toBeInTheDocument();
+    fireEvent.drop(document.body, { dataTransfer: { types: ['Files'], files: [file] } });
+    const dialog = await screen.findByRole('dialog', { name: '발표본 올리기' });
+    expect(dialog).toHaveTextContent('고른 파일: 발표.pptx (3 B)');
+    await userEvent.click(screen.getByRole('button', { name: '올리기' }));
+    await waitFor(() => expect(fetch.mock.calls.some(([u, o]) => u.startsWith('/api/lab-ops/board/files/') && o?.method === 'POST')).toBe(true));
+  });
+
+  it('회차 화면에서 캡처 그림을 Ctrl+V 로 붙여 넣으면 그 그림을 고른 채로 발표본 올리기 창이 열린다', async () => {
+    window.history.replaceState(null, '', '/#meet/m1');
+    const meeting = { id: 'm1', rev: 1, data: { kind: 'meeting', series_id: 's1', starts_at: '2026-12-10T09:00', status: '예정' } };
+    vi.stubGlobal('fetch', vi.fn((url) => (url.startsWith('/api/lab-ops/board/records') ? reply(200, { records: [...RECORDS, meeting] }) : reply(404, {}))));
+    render(<BoardArea access={OWNER} choice={undefined} onChoose={() => {}} />);
+    await screen.findByRole('button', { name: '발표본 올리기' });
+    const shot = new File(['png'], 'image.png', { type: 'image/png' });
+    fireEvent.paste(document.body, { clipboardData: { items: [{ kind: 'file', getAsFile: () => shot }] } });
+    const dialog = await screen.findByRole('dialog', { name: '발표본 올리기' });
+    expect(dialog).toHaveTextContent(/고른 파일: 캡처-\d{8}-\d{6}\.png/);
   });
 
   it('보기 전용에서 고치기를 누르면 막혔다고 알리고 서버에 쓰지 않는다', async () => {

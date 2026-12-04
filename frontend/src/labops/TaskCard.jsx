@@ -1,7 +1,29 @@
 // 80 — Planner 작업 한 장. 참고 글은 길면 6줄까지 보이고 펼친다. 이력은 누를 때 읽는다.
-import { useState } from 'react';
-import { isStalled, period, shortDate } from './labStatus.js';
+import { useContext, useState } from 'react';
+import { isSchedule, isStalled, period, shortDate } from './labStatus.js';
 import { labApi } from './api.js';
+import { BoardLinkContext } from './boardLink.js';
+
+// 운영 기록으로 넣기. 이미 넣었으면 그 기록을 연다.
+const SEND = [['issue', '현업'], ['task', '기술']];
+
+function SendButtons({ task, link }) {
+  const mine = link.links?.get(task.id) || [];
+  return (
+    <span className="ml-auto flex items-center gap-3" role="group" aria-label="운영 기록에 넣기">
+      {SEND.map(([kind, label]) => {
+        const hit = mine.find((x) => x.kind === kind);
+        return (
+          <button key={kind} type="button" onClick={() => link.send(kind, task)}
+            title={hit ? `이미 ${label}에 넣은 작업입니다. 누르면 그 기록을 엽니다.` : `이 작업으로 ${label} 기록을 만듭니다(저장 전에 칸을 확인합니다).`}
+            className="font-medium text-brand hover:underline">
+            {hit ? `${label}에서 보기` : `${label}에 넣기`}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
 
 const STATUS_STYLE = {
   '진행 중': 'bg-brand',
@@ -25,6 +47,7 @@ function Tag({ tone = 'plain', children, title }) {
 }
 
 export default function TaskCard({ task, refDate, showOwner = false }) {
+  const link = useContext(BoardLinkContext);
   const [open, setOpen] = useState(false);
   const [hist, setHist] = useState(null);
   const [histErr, setHistErr] = useState('');
@@ -90,6 +113,7 @@ export default function TaskCard({ task, refDate, showOwner = false }) {
           </button>
         )}
         {histErr && <span className="text-err">{histErr}</span>}
+        {link?.canWrite && !isSchedule(task) && <SendButtons task={task} link={link} />}
       </footer>
       {hist && (
         <ol className="mt-2 space-y-2 border-l-2 border-n-200 pl-3" aria-label="이 작업의 이력">

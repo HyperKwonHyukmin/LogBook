@@ -112,6 +112,7 @@ function TaskPage({ ctx, t }) {
             <dt>다음 고도화</dt><dd>{t.next_milestone ? <>{t.next_milestone}<div className="m"><Due s={t.milestone_due} done={stopped} today={today} onMissing={() => ctx.edit(t, 'milestone_due')} /></div></>
               : <Missing label="목표 미정" hint="눌러서 다음 고도화 목표 입력" onClick={() => ctx.edit(t, 'next_milestone')} />}</dd>
             <dt>걸림돌</dt><dd>{t.blocker ? <span className="flag">{t.blocker}</span> : <span className="na">없음</span>}</dd>
+            {t.planner && <><dt>Teams 작업</dt><dd>{t.planner.name}<div className="m">{[t.planner.team, t.planner.bucket].filter(Boolean).join(', ')}{t.planner.linked_on && ', ' + fmtD(t.planner.linked_on) + ' 연구원 현황에서 넣음'}</div></dd></>}
           </dl>
         </section>
         <section className="panel techside">

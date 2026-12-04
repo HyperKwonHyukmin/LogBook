@@ -448,7 +448,7 @@ export default function StatusView({ data, onWeek }) {
 
       {scope !== ALL && !current ? (
         <Notice>
-          {scope}은 {week?.label}까지 올린 파일이 없습니다. 이 팀의 Teams 플랜을 내보내 위쪽 [주간업무보고 올리기]로 올리면 보입니다.
+          {scope}은 {week?.label}까지 올린 파일이 없습니다. 이 팀의 Teams 플랜을 내보내 위쪽 [주간업무보고 올리기]로 올리거나 이 화면에 끌어 놓으면 보입니다.
         </Notice>
       ) : (
         <>

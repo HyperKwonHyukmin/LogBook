@@ -109,6 +109,7 @@ export function IssueDetail({ ctx, x }) {
         <dt>대상</dt><dd>{x.target || <span className="na">-</span>}</dd>
         <dt>담당</dt><dd><Who db={db} id={x.owner_person_id} onMissing={() => ctx.edit(x, 'owner_person_id')} /></dd>
         <dt>접수일</dt><dd>{x.received_on ? fmtD(x.received_on) : <span className="na">-</span>}</dd>
+        {x.planner && <><dt>Teams 작업</dt><dd>{x.planner.name}<div className="m">{[x.planner.team, x.planner.bucket].filter(Boolean).join(', ')}{x.planner.linked_on && ', ' + fmtD(x.planner.linked_on) + ' 연구원 현황에서 넣음'}</div></dd></>}
         {isIssueOpen(x) && <><dt>답할 기한</dt><dd>{x.due ? <Due s={x.due} today={today} /> : <span className="na">없음</span>}</dd></>}
         <dt>다시 볼 날</dt><dd>{x.follow_on ? <><Due s={x.follow_on} today={today} />{x.follow_note && <div className="m">{x.follow_note}</div>}</>
           : <Missing label="정하지 않음" hint="눌러서 다시 확인할 날 정하기" onClick={() => ctx.edit(x, 'follow_on')} />}</dd>

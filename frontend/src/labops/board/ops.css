@@ -513,3 +513,11 @@
 
 /* 보기 공유: 사람이 많을 때 찾기 칸 */
 .lb-root .lb-share-q{flex:1 0 100%;height:32px;padding:0 10px;border:1px solid var(--control);border-radius:8px;font-size:13px;color:var(--ink);max-width:320px}
+
+/* 파일 끌어 놓기(80): 발표본 창의 파일 칸, 회차 화면에 끌고 있을 때 발표본 칸 안내 */
+.lb-root .filedrop{border:1px dashed var(--control);border-radius:10px;padding:10px 12px;background:#fff;transition:background .15s,border-color .15s}
+.lb-root .filedrop.over{border-color:var(--navy);border-style:solid;background:var(--navy-tint)}
+.lb-root .frow .filedrop input[type=file]{border:0;padding:0;min-height:32px}
+.lb-root .filedrop .hint{margin-top:4px}
+.lb-root .filedrop .fdpreview{display:block;max-width:100%;max-height:180px;margin-top:8px;border:1px solid var(--line);border-radius:6px;object-fit:contain;background:var(--bg)}
+.lb-root .dropnote{margin:4px 0 8px;padding:12px;border:2px dashed var(--navy);border-radius:10px;background:var(--navy-tint);color:var(--navy);font-weight:600;font-size:14px;text-align:center}

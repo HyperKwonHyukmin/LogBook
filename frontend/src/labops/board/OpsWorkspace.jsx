@@ -14,8 +14,10 @@ import { IssueDetail, IssueDot, IssueView } from './IssueView';
 import GuideView from './GuideView';
 import StrategyView from './StrategyView';
 import ResultDialog from './ResultDialog';
+import FileDrop from './FileDrop';
 import { blank as blankRecord } from './editors';
 import { newId } from './uuid.js';
+import { fromPlanner, linkedRecord } from './fromPlanner.js';
 import { BOARD_TABS } from './tabs.js';
 
 const api = { ...boardApi, errorText, ReadOnlyError };
@@ -72,8 +74,8 @@ function SmallDialog({ title, children, onClose, onSubmit, submitLabel, busy, er
   );
 }
 
-function UploadDialog({ db, meeting, onClose, onDone }) {
-  const [file, setFile] = useState(null);
+function UploadDialog({ db, meeting, initialFile, onClose, onDone }) {
+  const [file, setFile] = useState(initialFile || null);
   const [role, setRole] = useState('제출본');
   const [agenda, setAgenda] = useState('');
   const [busy, setBusy] = useState(false);
@@ -87,7 +89,7 @@ function UploadDialog({ db, meeting, onClose, onDone }) {
         try { await onDone(file, { meeting_id: meeting.id, agenda_id: agenda || null, role, submitted_on: role === '제출본' ? ((meeting.starts_at || '').slice(0, 10) < todayKst() ? meeting.starts_at.slice(0, 10) : todayKst()) : null }); } catch (e) { setErr(api.errorText(e, e?.message || '올리지 못했습니다.')); setBusy(false); }
       }}>
       <p className="m">파일은 서버 폴더에 그대로 올라갑니다. 50MB까지.</p>
-      <div className="frow"><label htmlFor="up-f">파일</label><input id="up-f" type="file" onChange={(e) => setFile(e.target.files?.[0] || null)} autoFocus /></div>
+      <div className="frow"><label htmlFor="up-f">파일</label><FileDrop id="up-f" file={file} onFile={(f) => { setFile(f); setErr(''); }} autoFocus={!initialFile} /></div>
       <div className="frow"><label htmlFor="up-r">구분</label>
         <select id="up-r" value={role} onChange={(e) => setRole(e.target.value)}><option value="제출본">제출본(이 회차에 고정)</option><option value="참고">참고</option></select></div>
       {ags.length > 0 && <div className="frow"><label htmlFor="up-a">안건</label>
@@ -169,7 +171,7 @@ function SettingsView({ ctx, notify }) {
 }
 
 /** source/readOnly/viewOwner = 남의 기록을 볼 때(보기 전용). who = 보고 있는 사람 사번. */
-export default function OpsWorkspace({ onSwitch = null, who = '', source = null, readOnly = false, viewOwner = null }) {
+export default function OpsWorkspace({ onSwitch = null, who = '', source = null, readOnly = false, viewOwner = null, pending = null, onPending = null }) {
   const data = useOpsData(source);
   const { db } = data;
   const [loadErr, setLoadErr] = useState('');
@@ -395,11 +397,28 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
       try { await saveRecord({ ...cur, log: [...(cur.log || []), { id: newId(), ...entry }] }, data.rev(x.id)); notify('경과를 적었습니다.'); } catch (e) { fail(e); throw e; }
     },
     openArea: (id) => { setUi({ strat: { tab: 'map', area: id } }); go('strat'); },
-    upload: (m) => { if (readOnly) { viewOnly(); return; } remember(); setDialog({ type: 'upload', meeting: m }); },
+    // file: 회차 화면에 끌어 놓은 파일(고른 채로 창을 연다).
+    upload: (m, file) => { if (readOnly) { viewOnly(); return; } remember(); setDialog({ type: 'upload', meeting: m, file: file || null }); },
+    overlay,
     finishMeeting: (m) => { if (readOnly) { viewOnly(); return; } remember(); setDialog({ type: 'result', meeting: m }); },
     readOnly,
     openFile: async (f) => { try { notify('받는 중…'); await data.openMaterial(f); notify('내려받았습니다: ' + f.file_name); } catch (e) { fail(e); } },
   };
+
+  // 연구원 현황에서 [현업에 넣기], [기술에 넣기]로 온 작업: 기록을 다 받은 뒤 미리 채운 고치기 창을 연다.
+  // 같은 Planner 작업을 이미 넣었으면 새로 만들지 않고 그 기록을 연다.
+  useEffect(() => {
+    if (!pending || !loaded || readOnly) return;
+    onPending?.();
+    const { kind, task, team } = pending;
+    const hit = linkedRecord(db, kind, task.id);
+    if (hit) {
+      if (kind === 'issue') openIssue(hit.id); else openTask(hit.id);
+      notify('연구원 현황에서 이미 넣은 작업이라 그 기록을 열었습니다.');
+      return;
+    }
+    add(kind, fromPlanner(kind, task, team, db, today), (kind === 'issue' ? '현업에 넣기: ' : '기술에 넣기: ') + task.name);
+  }, [pending, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const deleteRecord = async (record) => {
     const label = KIND_LABEL[record.kind] || '기록';
@@ -533,7 +552,7 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
           notify('회의 결과를 저장했습니다. 결정 ' + decisions + '건, 할 일 ' + actions + '건' + (file ? ', 발표본 1개' : '') + '.');
         }} />}
 
-      {dialog?.type === 'upload' && <UploadDialog db={db} meeting={dialog.meeting} onClose={() => { setDialog(null); restore(); }}
+      {dialog?.type === 'upload' && <UploadDialog db={db} meeting={dialog.meeting} initialFile={dialog.file} onClose={() => { setDialog(null); restore(); }}
         onDone={async (file, meta) => { await data.uploadMaterial(file, meta); setDialog(null); restore(); notify('발표본을 올렸습니다.'); }} />}
 
 

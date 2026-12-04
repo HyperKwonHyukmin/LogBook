@@ -7,6 +7,7 @@ import { addDays } from './opsFilters.js';
 import { fmtD, fmtSize, rel } from './format';
 import { ActionRow, Dot, Due, Missing, Sec, TaskDot, Who, WorkDot, meetingName, sourceText } from './parts';
 import { IssueRow } from './IssueView';
+import { useFileDrop, usePasteFile } from '../useFileDrop.js';
 
 const EMPTY = {
   open: '열린 할 일이 없습니다.',
@@ -278,6 +279,10 @@ function MeetingDetail({ ctx, m }) {
   const born = db.actions.filter((x) => agIds.has(x.source_agenda_id)).sort(byDue);
   const up = m.status === '예정';
   const reached = daysFrom(m.starts_at, today) <= 0;
+  // 회차 화면에 파일을 끌어 놓으면 그 파일을 고른 채로 발표본 올리기 창을 연다(창, 서랍이 열려 있으면 그쪽이 받는다).
+  const dropping = useFileDrop((files) => ctx.upload(m, files[0]), !ctx.readOnly && !ctx.overlay);
+  // 캡처한 그림을 Ctrl+V 로 붙여 넣어도 같은 창이 열린다.
+  usePasteFile((file) => ctx.upload(m, file), !ctx.readOnly && !ctx.overlay);
   const live = new Set(currentDecisions(db).map((d) => d.id));
   const rows = (list) => <ul className="rows">{list.map((x) => <ActionRow key={x.id} db={db} x={x} today={today} own open={ctx.openAction} edit={ctx.edit} />)}</ul>;
   const nextOrder = ags.reduce((n, a) => Math.max(n, a.order ?? 0), 0) + 1;
@@ -339,6 +344,7 @@ function MeetingDetail({ ctx, m }) {
             </dl>
           </Sec>
           <Sec title="발표본" count={mats.all.length + '건'} tool={<button type="button" className="btn sm" onClick={() => ctx.upload(m)}>발표본 올리기</button>}>
+            {dropping && <p className="dropnote" role="status">놓으면 이 회차의 발표본으로 올립니다.</p>}
             {mats.all.length ? <div>{mats.all.map((f) => (
               <div className="file" key={f.id}>
                 <div><div className="n">{f.file_name}</div>
@@ -346,7 +352,7 @@ function MeetingDetail({ ctx, m }) {
                 <button type="button" className="btn sm" onClick={() => ctx.openFile(f)}>열기</button>
               </div>))}</div>
               : <p className="empty">{up ? '아직 올린 자료가 없습니다.' : '제출본이 없습니다. 실제 발표본을 올려 두면 이 회차에서 계속 열립니다.'}</p>}
-            <p className="note">제출본은 이 회차에 고정됩니다. 새 판은 다음 회차에 따로 올립니다.</p>
+            <p className="note">제출본은 이 회차에 고정됩니다. 새 판은 다음 회차에 따로 올립니다. 파일을 이 화면에 끌어 놓거나 캡처한 그림을 Ctrl+V 로 붙여 넣어도 올릴 수 있습니다.</p>
           </Sec>
         </div>
       </div>

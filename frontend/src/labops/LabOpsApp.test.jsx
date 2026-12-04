@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import LabOpsApp from './LabOpsApp.jsx';
 
@@ -139,6 +139,42 @@ describe('LabOpsApp', () => {
     render(<LabOpsApp />);
     expect(await screen.findByText('아직 올린 주간업무보고가 없습니다')).toBeInTheDocument();
     expect(screen.getByText('주간업무보고 올리기')).toBeInTheDocument();
+  });
+
+  it('편집자가 연구원 현황에 파일을 끌어 놓으면 xlsx 만 올리고 나머지는 건너뛰었다고 알린다', async () => {
+    const posts = [];
+    vi.stubGlobal('fetch', vi.fn((url, opts) => {
+      if (url.startsWith('/api/lab-ops/me')) return reply(200, { name: '편집자', can_edit: true });
+      if (url.startsWith('/api/lab-ops/status')) return reply(200, { weeks: [], week: null, teams: [] });
+      if (url.startsWith('/api/lab-ops/imports') && opts?.method === 'POST') {
+        posts.push(opts.body.get('file').name);
+        return reply(200, { duplicate: false, import: { plan_name: '시스템솔루션팀', exported_on: '2026-12-04', rows_total: 3, rows_new: 1, rows_changed: 0, rows_missing: 0 } });
+      }
+      return reply(404, { detail: 'not_found' });
+    }));
+    render(<LabOpsApp />);
+    expect(await screen.findByText(/이 화면에 끌어 놓아 주세요/)).toBeInTheDocument();
+    const files = [new File(['x'], '시스템.xlsx'), new File(['y'], '메모.txt')];
+    fireEvent.dragOver(document.body, { dataTransfer: { types: ['Files'], files } });
+    expect(await screen.findByText('놓으면 주간업무보고로 올립니다')).toBeInTheDocument();
+    fireEvent.drop(document.body, { dataTransfer: { types: ['Files'], files } });
+    expect(await screen.findByText(/시스템솔루션팀: 2026-12-04 내보내기를 올렸습니다/)).toBeInTheDocument();
+    expect(screen.getByText('메모.txt: xlsx 파일이 아니라 건너뛰었습니다.')).toBeInTheDocument();
+    expect(posts).toEqual(['시스템.xlsx']);
+    expect(screen.queryByText('놓으면 주간업무보고로 올립니다')).not.toBeInTheDocument();
+  });
+
+  it('보기만 하는 사람이 파일을 끌어 놓아도 올리지 않는다', async () => {
+    const fetch = vi.fn((url) => {
+      if (url.startsWith('/api/lab-ops/me')) return reply(200, { name: '연구원', can_edit: false });
+      if (url.startsWith('/api/lab-ops/status')) return reply(200, STATUS);
+      return reply(404, { detail: 'not_found' });
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<LabOpsApp />);
+    await screen.findByRole('table');
+    fireEvent.drop(document.body, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'a.xlsx')] } });
+    expect(fetch.mock.calls.some(([u, o]) => o?.method === 'POST')).toBe(false);
   });
 
   it('운영 기록을 쓸 수 없고 보기 허용도 없으면 운영 기록 탭을 보이지 않는다', async () => {

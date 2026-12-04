@@ -9,6 +9,9 @@ import StatusView from './StatusView.jsx';
 import ImportsView from './ImportsView.jsx';
 import BoardArea, { boardChoices } from './board/BoardArea.jsx';
 import { BOARD_KEYS, TOP_OF } from './board/tabs.js';
+import { SEND_KINDS, plannerLinks } from './board/fromPlanner.js';
+import { BoardLinkContext } from './boardLink.js';
+import { useFileDrop } from './useFileDrop.js';
 
 const STATUS_TAB = { key: 'status', label: '연구원 현황' };
 const BOARD_TOP = [['meet', '회의와 보고'], ['act', '현업'], ['task', '기술']].map(([key, label]) => ({ key, label }));
@@ -88,6 +91,8 @@ export default function LabOpsApp() {
   const [access, setAccess] = useState(null);           // 운영 기록 GET /board/access
   const [accessError, setAccessError] = useState(null);
   const [choice, setChoice] = useState(undefined);      // 운영 기록에서 고른 계정(undefined 아직, null 내 기록, 사번 예제)
+  const [pending, setPending] = useState(null);         // 연구원 현황에서 현업이나 기술로 넣으려고 고른 작업
+  const [links, setLinks] = useState(null);             // Planner 작업 ID → 넣은 운영 기록
   const [toast, setToast] = useState(null);
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
@@ -137,6 +142,24 @@ export default function LabOpsApp() {
 
   const showBoard = boardChoices(access).length > 0;
 
+  // 연구원 현황을 열 때마다 내 운영 기록에서 Planner 작업과 이어진 것을 다시 읽는다(넣은 뒤 돌아오면 '보기'로 바뀌게).
+  const canSend = !!access?.can_write;
+  useEffect(() => {
+    if (!canSend || tab !== 'status') return undefined;
+    let alive = true;
+    boardApi.listRecords().then((rows) => { if (alive) setLinks(plannerLinks(rows)); }, () => {});
+    return () => { alive = false; };
+  }, [canSend, tab]);
+
+  // 작업 카드의 [현업에 넣기], [기술에 넣기]: 내 운영 기록의 그 탭으로 가서 미리 채운 고치기 창을 연다(이미 넣었으면 그 기록을 연다).
+  function sendToBoard(kind, task) {
+    const team = data?.teams.find((t) => (t.tasks || []).some((x) => x.id === task.id))?.team || '';
+    setChoice(null);
+    setPending({ kind, task, team, n: Date.now() });
+    choose(SEND_KINDS[kind].tab);
+  }
+  const boardLink = canSend ? { canWrite: true, links, send: sendToBoard } : null;
+
   // 첫 화면은 대시보드(운영 기록을 볼 수 있는 사람). 주소에 # 가 있으면(링크로 온 경우) 그 화면을 그대로 연다.
   useEffect(() => {
     if (showBoard && !window.location.hash) {
@@ -154,12 +177,13 @@ export default function LabOpsApp() {
   ];
 
   // 세 팀 파일을 한 번에 골라 올릴 수 있다. 한 파일씩 차례로 올리고 결과를 파일마다 한 줄로 보인다.
-  async function upload(files) {
+  // skipped: 끌어 놓은 것 중 xlsx 가 아니라 뺀 파일 이름.
+  async function upload(files, skipped = []) {
     const list = Array.from(files || []);
     if (!list.length) return;
     setBusy(true);
     setToast(null);
-    const lines = [];
+    const lines = skipped.map((name) => `${name}: xlsx 파일이 아니라 건너뛰었습니다.`);
     let failed = 0;
     let added = 0;
     for (const file of list) {
@@ -188,6 +212,16 @@ export default function LabOpsApp() {
     if (fileRef.current) fileRef.current.value = '';
   }
 
+  // 연구원 현황(올린 파일 포함) 화면에 xlsx 를 끌어 놓으면 위쪽 [주간업무보고 올리기]와 같이 올린다. 운영 기록 탭은 회의 자료가 받는다.
+  const dragging = useFileDrop((files) => {
+    const xlsx = files.filter((f) => /\.xlsx$/i.test(f.name));
+    if (!xlsx.length) {
+      setToast({ tone: 'err', lines: ['xlsx 파일만 올릴 수 있습니다. Teams Planner 에서 내보낸 주간업무보고 파일을 끌어 놓아 주세요.'] });
+      return;
+    }
+    upload(xlsx, files.filter((f) => !xlsx.includes(f)).map((f) => f.name));
+  }, !!me?.can_edit && !isBoard && !busy);
+
   if (error && !me) {
     if (error.status === 401) {
       return (
@@ -209,6 +243,14 @@ export default function LabOpsApp() {
 
   return (
     <div className="min-h-screen bg-n-25">
+      {dragging && (
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-6" style={{ background: 'rgba(0, 37, 84, 0.18)' }}>
+          <div className="rounded-lg border-2 border-dashed border-brand bg-n-0 px-8 py-6 text-center shadow-md">
+            <p className="text-body font-semibold text-n-900">놓으면 주간업무보고로 올립니다</p>
+            <p className="mt-1 text-ui text-n-600">Teams Planner 에서 내보낸 xlsx 파일, 세 팀 파일을 한 번에 놓아도 됩니다.</p>
+          </div>
+        </div>
+      )}
       <header className="bg-navy-900 text-on-navy">
         <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-6 px-6">
           <a href={portalUrl('/lab')} className="text-ui text-on-navy-muted hover:text-on-navy">연구실 전용</a>
@@ -233,6 +275,7 @@ export default function LabOpsApp() {
                 <label
                   htmlFor="lab-upload"
                   aria-disabled={busy}
+                  title="xlsx 파일을 이 화면에 끌어 놓아도 올라갑니다"
                   className={`cursor-pointer rounded-md border border-navy-600 px-3 py-1.5 text-ui font-medium hover:bg-navy-800 ${busy ? 'pointer-events-none opacity-60' : ''}`}
                 >
                   {busy ? '올리는 중' : '주간업무보고 올리기'}
@@ -244,7 +287,7 @@ export default function LabOpsApp() {
         </div>
       </header>
       {isBoard ? (
-        <BoardArea access={access} accessError={accessError} choice={choice} onChoose={setChoice} />
+        <BoardArea access={access} accessError={accessError} choice={choice} onChoose={setChoice} pending={pending} onPending={() => setPending(null)} />
       ) : (
         <main className="mx-auto max-w-[1440px] px-6 py-6">
           {toast && (
@@ -263,16 +306,18 @@ export default function LabOpsApp() {
               <h2 className="text-body font-semibold text-n-900">아직 올린 주간업무보고가 없습니다</h2>
               <p className="mt-2 text-ui text-n-600">
                 {me?.can_edit
-                  ? 'Teams Planner 에서 팀마다 플랜을 내보낸 xlsx 파일을 위쪽 [주간업무보고 올리기]로 올려 주세요. 세 팀 파일을 한 번에 골라도 됩니다.'
+                  ? 'Teams Planner 에서 팀마다 플랜을 내보낸 xlsx 파일을 위쪽 [주간업무보고 올리기]로 올리거나 이 화면에 끌어 놓아 주세요. 세 팀 파일을 한 번에 골라도 됩니다.'
                   : '올리는 사람이 Teams 주간업무보고 파일을 올리면 여기에 연구원 현황이 보입니다.'}
               </p>
             </div>
           )}
           {tab === 'status' && data?.week && (
-            <StatusView
-              data={data}
-              onWeek={(w) => load(w)}
-            />
+            <BoardLinkContext.Provider value={boardLink}>
+              <StatusView
+                data={data}
+                onWeek={(w) => load(w)}
+              />
+            </BoardLinkContext.Provider>
           )}
         </main>
       )}
