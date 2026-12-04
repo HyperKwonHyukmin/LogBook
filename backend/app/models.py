@@ -775,6 +775,38 @@ class LabTaskHistory(Base):
     note = Column(Text().with_variant(mysql.MEDIUMTEXT(), "mysql"), nullable=True)
 
 
+class LabBoardRecord(Base):
+    """80(76 을 합침) — 연구실 운영 기록(옛 LeaderBoard) 하나. 주인만 쓰고, 주인이 고른 사번만 읽는다.
+    data = 화면이 만든 기록 JSON(종류 kind 도 안에). 동시 편집은 rev 로 막는다(어긋나면 409)."""
+    __tablename__ = "lab_board_records"
+    owner_employee_id = Column(String(20), primary_key=True)
+    id = Column(String(36), primary_key=True)
+    data = Column(Text().with_variant(mysql.MEDIUMTEXT(), "mysql"), nullable=True)   # 지우면 비운다
+    rev = Column(Integer, nullable=False, default=1)
+    created_at = Column(DateTime, nullable=False, default=_now)
+    updated_at = Column(DateTime, nullable=False, default=_now)
+    deleted_at = Column(DateTime, nullable=True)
+
+
+class LabBoardFile(Base):
+    """연구실 운영 기록의 첨부(발표본). 바이트는 저장소 90_System/lab_ops/board/<사번>/<번호>.bin, 이름은 기록(data) 안."""
+    __tablename__ = "lab_board_files"
+    owner_employee_id = Column(String(20), primary_key=True)
+    id = Column(String(36), primary_key=True)
+    size = Column(Integer, nullable=False)
+    sha256 = Column(String(64), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=_now)
+    deleted_at = Column(DateTime, nullable=True)
+
+
+class LabBoardShare(Base):
+    """보기 공유: 주인 사번 → 읽기 전용으로 볼 수 있는 사번."""
+    __tablename__ = "lab_board_shares"
+    owner_employee_id = Column(String(20), primary_key=True)
+    viewer_employee_id = Column(String(20), primary_key=True)
+    created_at = Column(DateTime, nullable=False, default=_now)
+
+
 class LabMember(Base):
     """80 — 플랜의 버킷(연구원)과 사용자 시트의 직급, 소속. 순서는 버킷 시트 순서(팀장이 정한 차례)."""
 

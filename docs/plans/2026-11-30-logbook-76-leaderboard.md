@@ -1,6 +1,6 @@
 # 76 — LeaderBoard 를 LogBook 안으로 옮기기
 
-작성 2026-11-30, 상태: **1단계 구현**(세션이 들어온 길 기록, 커밋 전), 관련: 15(로그인), 18(WorkBench 자동 로그인), 55(Windows 계정 로그인), 51(사이드 메뉴)
+작성 2026-11-30, 상태: **80 으로 합침**(2026-12-04, 1단계 login_method 는 배포됨. 2단계부터는 계획 80 '바로잡기' 절대로 연구실 운영 안에 만든다), 관련: 15(로그인), 18(WorkBench 자동 로그인), 55(Windows 계정 로그인), 51(사이드 메뉴)
 근거: LeaderBoard 저장소 `E:\LeaderBoard\docs\logbook-integration-plan.md`(LeaderBoard 세션에서 정함). 이 문서가 LogBook 쪽 기준이다.
 
 ## 왜

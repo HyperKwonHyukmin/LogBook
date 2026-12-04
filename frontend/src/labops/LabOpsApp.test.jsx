@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import LabOpsApp from './LabOpsApp.jsx';
@@ -28,6 +28,11 @@ function stub(routes) {
     return key ? routes[key]() : reply(404, { detail: 'not_found' });
   }));
 }
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+  Element.prototype.scrollIntoView = vi.fn();
+});
 
 describe('LabOpsApp', () => {
   it('쿠키가 없으면 Windows 계정 확인으로 안내한다', async () => {
@@ -69,5 +74,77 @@ describe('LabOpsApp', () => {
     render(<LabOpsApp />);
     expect(await screen.findByText('아직 올린 주간업무보고가 없습니다')).toBeInTheDocument();
     expect(screen.getByText('주간업무보고 올리기')).toBeInTheDocument();
+  });
+
+  it('운영 기록을 쓸 수 없고 보기 허용도 없으면 운영 기록 탭을 보이지 않는다', async () => {
+    stub({
+      '/api/lab-ops/me': () => reply(200, { name: '연구원', can_edit: false }),
+      '/api/lab-ops/status': () => reply(200, STATUS),
+      '/api/lab-ops/board/access': () => reply(200, { can_write: false, employee_id: 'B1', name: '연구원', shared: [] }),
+    });
+    render(<LabOpsApp />);
+    await screen.findByRole('table');
+    expect(screen.queryByRole('button', { name: '대시보드' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '올린 파일' })).toBeInTheDocument();
+  });
+
+  it('주소로 운영 기록을 열었는데 쓸 수 있는 기록이 없으면 안내한다', async () => {
+    window.history.replaceState(null, '', '/#home');
+    stub({
+      '/api/lab-ops/me': () => reply(200, { name: '연구원', can_edit: false }),
+      '/api/lab-ops/status': () => reply(200, STATUS),
+      '/api/lab-ops/board/access': () => reply(200, { can_write: false, employee_id: 'B1', name: '연구원', shared: [] }),
+    });
+    render(<LabOpsApp />);
+    expect(await screen.findByText('쓸 수 있는 기록이 없습니다')).toBeInTheDocument();
+  });
+
+  it('쓸 수 있는 사람은 운영 기록 탭으로 내 기록을 연다(회의와 보고 이름, 설정 단추)', async () => {
+    stub({
+      '/api/lab-ops/me': () => reply(200, { name: '실장', can_edit: false }),
+      '/api/lab-ops/status': () => reply(200, STATUS),
+      '/api/lab-ops/board/access': () => reply(200, { can_write: true, employee_id: 'A1', name: '실장', shared: [] }),
+      '/api/lab-ops/board/records': () => reply(200, { records: [] }),
+    });
+    render(<LabOpsApp />);
+    const tab = await screen.findByRole('button', { name: '대시보드' });
+    expect(screen.getByRole('button', { name: '회의와 보고' })).toBeInTheDocument();
+    await userEvent.click(tab);
+    expect(window.location.hash).toBe('#home');
+    expect(await screen.findByText('내 운영 기록')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '설정' })).toBeInTheDocument();
+    expect(screen.queryByText('주간업무보고 올리기')).not.toBeInTheDocument();
+  });
+
+  it('보기만 허용받은 사람은 그 기록을 보기 전용으로 바로 연다(설정 없음)', async () => {
+    window.history.replaceState(null, '', '/#home');
+    const fetch = vi.fn((url) => {
+      if (url.startsWith('/api/lab-ops/me')) return reply(200, { name: '연구원', can_edit: false });
+      if (url.startsWith('/api/lab-ops/status')) return reply(200, STATUS);
+      if (url.startsWith('/api/lab-ops/board/access')) return reply(200, { can_write: false, employee_id: 'B1', name: '연구원', shared: [{ employee_id: 'A1', name: '실장' }] });
+      if (url.startsWith('/api/lab-ops/board/shared/A1/records')) return reply(200, { records: [] });
+      return reply(404, { detail: 'not_found' });
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<LabOpsApp />);
+    expect(await screen.findByText('실장 님의 예제, 보기 전용')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '설정' })).not.toBeInTheDocument();
+    expect(fetch.mock.calls.some(([u]) => u === '/api/lab-ops/board/records')).toBe(false);
+  });
+
+  it('내 기록과 예제가 둘 다 있으면 어느 계정을 볼지 고른다', async () => {
+    window.history.replaceState(null, '', '/#home');
+    stub({
+      '/api/lab-ops/me': () => reply(200, { name: '실장', can_edit: false }),
+      '/api/lab-ops/status': () => reply(200, STATUS),
+      '/api/lab-ops/board/access': () => reply(200, { can_write: true, employee_id: 'A1', name: '실장', shared: [{ employee_id: 'C1', name: '팀장' }] }),
+      '/api/lab-ops/board/shared/C1/records': () => reply(200, { records: [] }),
+    });
+    render(<LabOpsApp />);
+    expect(await screen.findByText('어느 계정을 볼까요?')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /팀장 님의 예제/ }));
+    expect(await screen.findByText('팀장 님의 예제, 보기 전용')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '다른 기록 보기' }));
+    expect(screen.getByText('어느 계정을 볼까요?')).toBeInTheDocument();
   });
 });

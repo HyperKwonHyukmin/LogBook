@@ -1,15 +1,26 @@
 // 80 — 연구실 운영 화면 틀: 위쪽 바(탭, 올리기, 사용자), 본인 확인 실패 안내, 빈 상태.
 // 들어오는 길은 메인 페이지 연구실 전용(/lab/ops). 쿠키가 없으면 Windows 계정 확인(/portal/login?next=/lab/ops)으로 보낸다.
+// 76 — 운영 기록(옛 LeaderBoard) 탭은 쓸 수 있거나 보기를 허용받은 사람에게만 보인다(board/BoardArea.jsx). 탭은 주소 # 로 고른다.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { labApi } from './api.js';
+import { boardApi, LabApiError, labApi, setUnauthorizedHandler } from './api.js';
 import { IMPORT_ERRORS } from './labStatus.js';
 import StatusView from './StatusView.jsx';
 import ImportsView from './ImportsView.jsx';
+import BoardArea, { boardChoices } from './board/BoardArea.jsx';
+import { BOARD_KEYS, BOARD_TOP_TABS } from './board/tabs.js';
 
-const TABS = [
-  { key: 'status', label: '연구원 현황' },
-  { key: 'imports', label: '올린 파일' },
-];
+const BOARD_TABS = BOARD_TOP_TABS.map(([key, label]) => ({ key, label, board: true }));
+
+function visibleTabs(showBoard) {
+  return [{ key: 'status', label: '연구원 현황' }, ...(showBoard ? BOARD_TABS : []), { key: 'imports', label: '올린 파일' }];
+}
+
+/** 주소 # 의 앞 토막 → 탭. 운영 기록은 '#meet/번호' 처럼 뒤에 번호가 붙는다. */
+function tabFromHash() {
+  const head = window.location.hash.slice(1).split('/')[0];
+  if (head === 'imports' || BOARD_KEYS.includes(head)) return head;
+  return 'status';
+}
 
 export function portalUrl(path) {
   return `http://${window.location.hostname}${path}`;
@@ -37,7 +48,10 @@ export default function LabOpsApp() {
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
   const [plan, setPlan] = useState(null);
-  const [tab, setTab] = useState(() => (window.location.hash === '#imports' ? 'imports' : 'status'));
+  const [tab, setTab] = useState(tabFromHash);
+  const [access, setAccess] = useState(null);           // 운영 기록 GET /board/access
+  const [accessError, setAccessError] = useState(null);
+  const [choice, setChoice] = useState(undefined);      // 운영 기록에서 고른 계정(undefined 아직, null 내 기록, 사번 예제)
   const [toast, setToast] = useState(null);
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
@@ -52,19 +66,42 @@ export default function LabOpsApp() {
   }, []);
 
   useEffect(() => {
+    // 운영 기록을 쓰는 도중에 연구실 전용 확인이 끝나도(401) 같은 안내 화면으로.
+    setUnauthorizedHandler(() => {
+      setMe(null);
+      setError(new LabApiError(401, 'lab_login_required'));
+    });
     labApi.me().then(
       (m) => {
         setMe(m);
         load(null);
+        boardApi.access().then(setAccess, (e) => setAccessError(e));
       },
       (e) => setError(e),
     );
+    return () => setUnauthorizedHandler(null);
   }, [load]);
 
+  // 운영 기록 화면 안의 이동(대시보드에서 회의로 가기 등)도 주소 # 를 바꾸므로 따라간다.
+  useEffect(() => {
+    const onHash = () => setTab(tabFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
   function choose(key) {
+    if (BOARD_KEYS.includes(key)) {
+      window.location.hash = key;          // 운영 기록 화면도 이 주소를 읽는다
+      setTab(key);
+      return;
+    }
     setTab(key);
     window.history.replaceState(null, '', key === 'status' ? window.location.pathname : '#' + key);
   }
+
+  const showBoard = boardChoices(access).length > 0;
+  const isBoard = BOARD_KEYS.includes(tab);
+  const tabs = visibleTabs(showBoard);
 
   async function upload(file) {
     if (!file) return;
@@ -115,7 +152,7 @@ export default function LabOpsApp() {
           <a href={portalUrl('/lab')} className="text-ui text-on-navy-muted hover:text-on-navy">연구실 전용</a>
           <h1 className="text-body font-semibold">연구실 운영</h1>
           <nav aria-label="연구실 운영" className="flex h-full items-stretch gap-5">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <button
                 key={t.key}
                 type="button"
@@ -128,7 +165,7 @@ export default function LabOpsApp() {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-4">
-            {me?.can_edit && (
+            {me?.can_edit && !isBoard && (
               <>
                 <input ref={fileRef} type="file" accept=".xlsx" className="sr-only" id="lab-upload" onChange={(e) => upload(e.target.files?.[0])} />
                 <label
@@ -144,35 +181,39 @@ export default function LabOpsApp() {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-[1440px] px-6 py-6">
-        {toast && (
-          <p role="status" className={`mb-4 rounded-md border px-3 py-2 text-ui ${toast.tone === 'err' ? 'border-err-line bg-err-bg text-err' : toast.tone === 'ok' ? 'border-n-200 bg-ok-bg text-ok' : 'border-n-200 bg-n-50 text-n-700'}`}>
-            {toast.text}
-          </p>
-        )}
-        {error && me && <p className="text-ui text-err">{deniedText(error)}</p>}
-        {tab === 'imports' && <ImportsView version={version} />}
-        {tab === 'status' && !data && !error && <p className="text-ui text-n-500">읽는 중</p>}
-        {tab === 'status' && data && !data.plan && (
-          <div className="mx-auto mt-16 max-w-lg text-center">
-            <h2 className="text-body font-semibold text-n-900">아직 올린 주간업무보고가 없습니다</h2>
-            <p className="mt-2 text-ui text-n-600">
-              {me?.can_edit
-                ? 'Teams Planner 에서 플랜을 내보낸 xlsx 파일을 위쪽 [주간업무보고 올리기]로 올려 주세요.'
-                : '올리는 사람이 Teams 주간업무보고 파일을 올리면 여기에 연구원 현황이 보입니다.'}
+      {isBoard ? (
+        <BoardArea access={access} accessError={accessError} choice={choice} onChoose={setChoice} />
+      ) : (
+        <main className="mx-auto max-w-[1440px] px-6 py-6">
+          {toast && (
+            <p role="status" className={`mb-4 rounded-md border px-3 py-2 text-ui ${toast.tone === 'err' ? 'border-err-line bg-err-bg text-err' : toast.tone === 'ok' ? 'border-n-200 bg-ok-bg text-ok' : 'border-n-200 bg-n-50 text-n-700'}`}>
+              {toast.text}
             </p>
-          </div>
-        )}
-        {tab === 'status' && data?.plan && (
-          <StatusView
-            data={data}
-            onPlan={(p) => {
-              setPlan(p);
-              load(p);
-            }}
-          />
-        )}
-      </main>
+          )}
+          {error && me && <p className="text-ui text-err">{deniedText(error)}</p>}
+          {tab === 'imports' && <ImportsView version={version} />}
+          {tab === 'status' && !data && !error && <p className="text-ui text-n-500">읽는 중</p>}
+          {tab === 'status' && data && !data.plan && (
+            <div className="mx-auto mt-16 max-w-lg text-center">
+              <h2 className="text-body font-semibold text-n-900">아직 올린 주간업무보고가 없습니다</h2>
+              <p className="mt-2 text-ui text-n-600">
+                {me?.can_edit
+                  ? 'Teams Planner 에서 플랜을 내보낸 xlsx 파일을 위쪽 [주간업무보고 올리기]로 올려 주세요.'
+                  : '올리는 사람이 Teams 주간업무보고 파일을 올리면 여기에 연구원 현황이 보입니다.'}
+              </p>
+            </div>
+          )}
+          {tab === 'status' && data?.plan && (
+            <StatusView
+              data={data}
+              onPlan={(p) => {
+                setPlan(p);
+                load(p);
+              }}
+            />
+          )}
+        </main>
+      )}
     </div>
   );
 }
