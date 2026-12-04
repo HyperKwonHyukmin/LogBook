@@ -8,6 +8,7 @@ import { fmtD, fmtSize, rel } from './format';
 import { ActionRow, Dot, Due, Missing, Sec, TaskDot, Who, WorkDot, meetingName, sourceText } from './parts';
 import { IssueRow } from './IssueView';
 import { useFileDrop, usePasteFile } from '../useFileDrop.js';
+import AgendaFiles from './AgendaFiles';
 
 const EMPTY = {
   open: '열린 할 일이 없습니다.',
@@ -276,6 +277,7 @@ function MeetingDetail({ ctx, m }) {
   const ags = agendasOf(db, m);
   const mats = materialsOf(db, m);
   const agIds = new Set(ags.map((a) => a.id));
+  const meetingFiles = mats.all.filter((f) => !agIds.has(f.agenda_id));   // 안건에 붙은 첨부는 그 안건 아래에 보인다
   const born = db.actions.filter((x) => agIds.has(x.source_agenda_id)).sort(byDue);
   const up = m.status === '예정';
   const reached = daysFrom(m.starts_at, today) <= 0;
@@ -309,8 +311,10 @@ function MeetingDetail({ ctx, m }) {
             </div>
           );
         })}
+        <AgendaFiles ctx={ctx} files={mats.all.filter((f) => f.agenda_id === a.id)} />
         <div className="agtools">
           {!ds.some((d) => live.has(d.id)) && <button type="button" className="btn sm" onClick={() => ctx.add('decision', { agenda_id: a.id })}>+ 결정 기록</button>}
+          <button type="button" className="btn sm" onClick={() => ctx.upload(m, null, a.id)} title="파일이나 캡처 그림을 이 안건에 붙입니다(창에서 Ctrl+V 로 붙여 넣기)">+ 첨부</button>
           <button type="button" className="btn sm" onClick={() => ctx.add('action', { source_agenda_id: a.id })}>+ 할 일 추가</button>
         </div>
       </div></div>
@@ -343,9 +347,9 @@ function MeetingDetail({ ctx, m }) {
               {m.summary && <><dt>회의 요약</dt><dd>{m.summary}</dd></>}
             </dl>
           </Sec>
-          <Sec title="발표본" count={mats.all.length + '건'} tool={<button type="button" className="btn sm" onClick={() => ctx.upload(m)}>발표본 올리기</button>}>
+          <Sec title="발표본" count={meetingFiles.length + '건'} tool={<button type="button" className="btn sm" onClick={() => ctx.upload(m)}>발표본 올리기</button>}>
             {dropping && <p className="dropnote" role="status">놓으면 이 회차의 발표본으로 올립니다.</p>}
-            {mats.all.length ? <div>{mats.all.map((f) => (
+            {meetingFiles.length ? <div>{meetingFiles.map((f) => (
               <div className="file" key={f.id}>
                 <div><div className="n">{f.file_name}</div>
                   <div className="m">{fmtSize(f.size)} · {f.role === '제출본' ? <Dot cls="done">제출본 {fmtD(f.submitted_on)}</Dot> : <Dot cls="hollow">{f.role || '참고'}</Dot>}</div></div>

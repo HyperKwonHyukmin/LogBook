@@ -74,15 +74,15 @@ function SmallDialog({ title, children, onClose, onSubmit, submitLabel, busy, er
   );
 }
 
-function UploadDialog({ db, meeting, initialFile, onClose, onDone }) {
+function UploadDialog({ db, meeting, initialFile, initialAgenda = null, onClose, onDone }) {
   const [file, setFile] = useState(initialFile || null);
-  const [role, setRole] = useState('제출본');
-  const [agenda, setAgenda] = useState('');
+  const [role, setRole] = useState(initialAgenda ? '참고' : '제출본');   // 안건 첨부는 보통 참고 자료나 캡처
+  const [agenda, setAgenda] = useState(initialAgenda || '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const ags = db.agendas.filter((a) => a.meeting_id === meeting.id);
   return (
-    <SmallDialog title="발표본 올리기" onClose={onClose} submitLabel="올리기" busy={busy} err={err}
+    <SmallDialog title={initialAgenda ? '안건에 첨부' : '발표본 올리기'} onClose={onClose} submitLabel="올리기" busy={busy} err={err}
       onSubmit={async () => {
         if (!file) { setErr('파일을 고르세요.'); return; }
         setBusy(true); setErr('');
@@ -398,7 +398,10 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
     },
     openArea: (id) => { setUi({ strat: { tab: 'map', area: id } }); go('strat'); },
     // file: 회차 화면에 끌어 놓은 파일(고른 채로 창을 연다).
-    upload: (m, file) => { if (readOnly) { viewOnly(); return; } remember(); setDialog({ type: 'upload', meeting: m, file: file || null }); },
+    // agendaId: 안건의 [+ 첨부]로 열면 그 안건을 고른 채로 연다.
+    upload: (m, file, agendaId) => { if (readOnly) { viewOnly(); return; } remember(); setDialog({ type: 'upload', meeting: m, file: file || null, agenda: agendaId || null }); },
+    fileUrl: (f) => data.materialUrl(f),
+    removeFile: (f) => deleteRecord(f),
     overlay,
     finishMeeting: (m) => { if (readOnly) { viewOnly(); return; } remember(); setDialog({ type: 'result', meeting: m }); },
     readOnly,
@@ -552,8 +555,8 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
           notify('회의 결과를 저장했습니다. 결정 ' + decisions + '건, 할 일 ' + actions + '건' + (file ? ', 발표본 1개' : '') + '.');
         }} />}
 
-      {dialog?.type === 'upload' && <UploadDialog db={db} meeting={dialog.meeting} initialFile={dialog.file} onClose={() => { setDialog(null); restore(); }}
-        onDone={async (file, meta) => { await data.uploadMaterial(file, meta); setDialog(null); restore(); notify('발표본을 올렸습니다.'); }} />}
+      {dialog?.type === 'upload' && <UploadDialog db={db} meeting={dialog.meeting} initialFile={dialog.file} initialAgenda={dialog.agenda} onClose={() => { setDialog(null); restore(); }}
+        onDone={async (file, meta) => { await data.uploadMaterial(file, meta); setDialog(null); restore(); notify(meta.agenda_id ? '안건에 첨부했습니다.' : '발표본을 올렸습니다.'); }} />}
 
 
       <Toast toast={toast} onUndo={() => { const u = toast?.undo; setToast(null); u?.(); }} />

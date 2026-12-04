@@ -9,6 +9,13 @@ import { newId } from './uuid.js';
 export { newId };
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
+// 화면에 바로 보이는 그림(캡처). SVG 는 넣지 않는다(그림 안에 스크립트를 담을 수 있어서).
+const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
+export function imageType(name) {
+  const ext = (name || '').split('.').pop().toLowerCase();
+  return (name || '').includes('.') ? IMAGE_TYPES[ext] || '' : '';
+}
+
 export class ConflictError extends Error {
   constructor(message) { super(message); this.name = 'ConflictError'; }
 }
@@ -141,6 +148,23 @@ export function useOpsData(source = null) {
     }
   }, [save, src]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** 그림 첨부를 화면에 보이기: 받은 바이트로 주소를 만들어 두고(같은 파일은 한 번만 받음) 화면이 사라질 때 버린다. */
+  const shown = useRef(new Map());          // file_id → Promise<주소>
+  const materialUrl = useCallback((material) => {
+    const key = material.file_id;
+    if (!shown.current.has(key)) {
+      const job = src.downloadFile(key).then((data) => {
+        live();
+        const url = URL.createObjectURL(new Blob([data], { type: imageType(material.file_name) || 'application/octet-stream' }));
+        urls.current.add(url);
+        return url;
+      });
+      job.catch(() => shown.current.delete(key));   // 실패하면 다음에 다시 받는다
+      shown.current.set(key, job);
+    }
+    return shown.current.get(key);
+  }, [src]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** 발표본 받기: 서버에서 받은 바이트를 그대로 내려받게 한다. */
   const openMaterial = useCallback(async (material) => {
     const data = await src.downloadFile(material.file_id);
@@ -164,5 +188,5 @@ export function useOpsData(source = null) {
   const get = useCallback((id) => store.current.get(id)?.value || null, []);
   const rev = useCallback((id) => (id ? store.current.get(id)?.rev || 0 : 0), []);
 
-  return { db, broken, get, rev, load, save, remove, uploadMaterial, openMaterial };
+  return { db, broken, get, rev, load, save, remove, uploadMaterial, openMaterial, materialUrl };
 }

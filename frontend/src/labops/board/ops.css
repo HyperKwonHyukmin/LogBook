@@ -520,4 +520,18 @@
 .lb-root .frow .filedrop input[type=file]{border:0;padding:0;min-height:32px}
 .lb-root .filedrop .hint{margin-top:4px}
 .lb-root .filedrop .fdpreview{display:block;max-width:100%;max-height:180px;margin-top:8px;border:1px solid var(--line);border-radius:6px;object-fit:contain;background:var(--bg)}
+.lb-root .agfiles{margin-top:8px}
+.lb-root .agthumbs{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:4px}
+.lb-root .agthumbs figure{margin:0;width:220px}
+.lb-root .agthumbs figcaption{display:flex;gap:8px;align-items:baseline;margin-top:4px;font-size:12px}
+.lb-root .agthumbs figcaption .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);color:var(--body)}
+.lb-root .agthumb{display:flex;align-items:center;justify-content:center;width:220px;height:140px;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--line-2);overflow:hidden;cursor:zoom-in}
+.lb-root .agthumb:hover{border-color:var(--navy)}
+.lb-root .agthumb:disabled{cursor:default}
+.lb-root .agthumb img{max-width:100%;max-height:100%;object-fit:contain}
+.lb-root .agview{width:min(1200px,100%)}
+.lb-root .agview .dh h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lb-root .agview-tools{display:flex;gap:8px;flex-shrink:0}
+.lb-root .agview-body{overflow:auto;padding:16px;background:var(--line-2);display:flex;justify-content:center}
+.lb-root .agview-body img{max-width:100%;height:auto}
 .lb-root .dropnote{margin:4px 0 8px;padding:12px;border:2px dashed var(--navy);border-radius:10px;background:var(--navy-tint);color:var(--navy);font-weight:600;font-size:14px;text-align:center}
