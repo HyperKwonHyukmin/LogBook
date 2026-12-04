@@ -94,6 +94,12 @@ export const ERROR_LABELS = {
   version_conflict: '다른 사람이 먼저 고쳤습니다. 최신 내용으로 다시 불러왔습니다.',
   not_uploader: '작성자만 할 수 있습니다.',
   owner_required: '초안 사이에서 파일을 옮기거나 합치는 일은 올린 사람만 할 수 있습니다.',
+  // 79 — 결론 초안 시범
+  draft_not_found: '초안을 찾지 못했습니다. 화면을 새로 고쳐 주세요.',
+  draft_decided: '이미 정한 초안입니다. 화면을 새로 고쳐 주세요.',
+  draft_conclusion_required: '채택하려면 결론 한 줄을 써 주세요.',
+  entry_unavailable: '확정 자료가 아니어서(휴지통이거나 지워짐) 채택할 수 없습니다.',
+  drafts_unavailable: '초안 저장소를 열 수 없습니다. 서버 로그를 확인하세요.',
   // 53 — 검토 서명
   conclusion_required: '결론 한 줄이 있어야 검토 서명을 할 수 있습니다.',
   own_entry: '작성자 본인은 검토 서명을 할 수 없습니다.',

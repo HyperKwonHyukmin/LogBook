@@ -29,6 +29,7 @@ import VocabPage from './pages/admin/VocabPage.jsx';
 import WbRulesPage from './pages/admin/WbRulesPage.jsx';
 import UpdatesPage from './pages/admin/UpdatesPage.jsx';
 import UpdateNotesAdminPage from './pages/admin/UpdateNotesAdminPage.jsx';
+import ConclusionDraftsPage from './pages/admin/ConclusionDraftsPage.jsx';
 import AuditLogPage from './pages/admin/AuditLogPage.jsx';
 import TeamsPage from './pages/admin/TeamsPage.jsx';
 import UpdateNotesPage from './pages/UpdateNotesPage.jsx';
@@ -49,7 +50,7 @@ const ADMIN_TABS = [
   { to: '/admin/users', label: '사용자' }, { to: '/admin/teams', label: '팀' }, { to: '/admin/ops', label: '운영' }, { to: '/admin/log', label: '활동 로그' },
   { to: '/admin/vocab', label: '분류 목록' }, { to: '/admin/wb-targets', label: 'WorkBench 연결 규칙' },
   { to: '/admin/stats', label: '자료 현황' }, { to: '/admin/entries', label: '자료 목록' },
-  { to: '/admin/cleanup', label: '자료 정비' }, { to: '/admin/updates', label: '업데이트 이력' },
+  { to: '/admin/cleanup', label: '자료 정비' }, { to: '/admin/updates', label: '업데이트 이력' }, { to: '/admin/conclusion-drafts', label: '결론 초안' },
   { to: '/admin/update-notes', label: '업데이트 안내' },
   { href: 'http://hitess.hd.com/stats', label: '접속 통계' },   // Hi-TESS 메인 페이지(80번)의 숫자, 2026-12-04
 ];
@@ -112,7 +113,8 @@ export default function App() {
                 <Route path="admin/entries" element={<EntryTablePage />} />   {/* 57 — 자료 목록 */}
                 <Route path="admin/cleanup" element={<CleanupPage />} />
                 <Route path="admin/updates" element={<UpdatesPage />} />   {/* 46 — 업데이트 이력(옛 /updates 는 서버가 넘긴다) */}
-                <Route path="admin/update-notes" element={<UpdateNotesAdminPage />} />   {/* 70 — 업데이트 안내와 공유 주소 */}
+                <Route path="admin/update-notes" element={<UpdateNotesAdminPage />} />
+                <Route path="admin/conclusion-drafts" element={<ConclusionDraftsPage />} />   {/* 79 — 결론 초안 시범 */}   {/* 70 — 업데이트 안내와 공유 주소 */}
               </Route>
             </Route>
           </Route>

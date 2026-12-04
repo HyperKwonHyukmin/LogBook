@@ -549,6 +549,11 @@ def main(argv: list[str]) -> int:
     pf.add_argument("--refresh", action="store_true", help="모든 호선을 다시 조회(새로 읽는 PLM 칸 — 선급 2 · 선주 — 을 채울 때)")
     pc = sub.add_parser("plm-check", help="30 — PLM 접속 환경(모드·tnsnames 항목)을 보이고 호선 하나를 조회해 본다(바꾸지 않음)")
     pc.add_argument("ship_no", nargs="?", default="3370")
+    cd = sub.add_parser("conclusion-drafts",
+                        help="79: 결론이 빈 확정 자료의 결론과 주의점 AI 초안을 만든다(사내 Ollama, 한 건씩, 업무 시간을 피해)")
+    cd.add_argument("--limit", type=int, default=20, help="만들 최대 건수(기본 20, 시범)")
+    cd.add_argument("--entry", nargs="*", default=None, help="이 자료 번호만(E000123 …). 결론이 이미 있어도 만든다")
+    cd.add_argument("--force", action="store_true", help="같은 지시문 판의 초안이 있어도 다시 만든다")
     vf = sub.add_parser("verify", help="DB 의 파일 위치와 공유 폴더를 대조한다(기본은 보고만)")
     vf.add_argument("--fix", action="store_true",
                     help="staging↔vault 사이 반쯤 옮겨진 파일만 DB 가 말하는 자리로 옮긴다")
@@ -633,6 +638,14 @@ def main(argv: list[str]) -> int:
         if args.cmd == "clear-wb-runners":
             clear_wb_runners(db, get_storage(), apply=args.apply)
             return 0
+        if args.cmd == "conclusion-drafts":
+            from .report_index import drafts as conclusion_drafts
+            from .report_index.config import load_config
+            from .report_index.store import open_store
+
+            r = conclusion_drafts.run(db, open_store(load_config().index_path), conclusion_drafts.DraftStore(),
+                                      limit=args.limit, entry_codes=args.entry, force=args.force)
+            return 2 if r["stopped"] == "ollama_unreachable" else 0
         if args.cmd == "plm-fill":
             return plm_fill(db, get_storage(), only_unchecked=args.unchecked, series=args.series, refresh=args.refresh)
         if args.cmd == "verify":
