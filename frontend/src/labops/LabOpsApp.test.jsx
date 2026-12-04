@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import LabOpsApp from './LabOpsApp.jsx';
 
@@ -85,7 +85,9 @@ describe('LabOpsApp', () => {
     render(<LabOpsApp />);
     await screen.findByRole('table');
     expect(screen.queryByRole('button', { name: '대시보드' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '올린 파일' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '연구원 계정 메뉴' }));            // 이름 메뉴
+    expect(screen.getByRole('menuitem', { name: '올린 파일' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: '사용법' })).not.toBeInTheDocument();
   });
 
   it('주소로 운영 기록을 열었는데 쓸 수 있는 기록이 없으면 안내한다', async () => {
@@ -99,7 +101,7 @@ describe('LabOpsApp', () => {
     expect(await screen.findByText('쓸 수 있는 기록이 없습니다')).toBeInTheDocument();
   });
 
-  it('쓸 수 있는 사람은 운영 기록 탭으로 내 기록을 연다(회의와 보고 이름, 설정 단추)', async () => {
+  it('쓸 수 있는 사람은 대시보드가 첫 화면이고, 사용법과 설정은 이름 메뉴에 있다', async () => {
     stub({
       '/api/lab-ops/me': () => reply(200, { name: '실장', can_edit: false }),
       '/api/lab-ops/status': () => reply(200, STATUS),
@@ -108,12 +110,21 @@ describe('LabOpsApp', () => {
     });
     render(<LabOpsApp />);
     const tab = await screen.findByRole('button', { name: '대시보드' });
-    expect(screen.getByRole('button', { name: '회의와 보고' })).toBeInTheDocument();
-    await userEvent.click(tab);
+    await waitFor(() => expect(tab).toHaveAttribute('aria-current', 'page'));
     expect(window.location.hash).toBe('#home');
-    expect(await screen.findByText('내 운영 기록')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '설정' })).toBeInTheDocument();
+    const names = within(screen.getByRole('navigation', { name: '연구실 운영' })).getAllByRole('button').map((b) => b.textContent);
+    expect(names).toEqual(['대시보드', '연구원 현황', '회의와 보고', '현업', '기술']);
+    expect(await screen.findByRole('heading', { name: '대시보드' })).toBeInTheDocument();
+    expect(screen.queryByText('내 운영 기록')).not.toBeInTheDocument();
     expect(screen.queryByText('주간업무보고 올리기')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '실장 계정 메뉴' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '운영 기록 설정' }));
+    expect(window.location.hash).toBe('#settings');
+    expect(await screen.findByRole('heading', { name: '운영 기록 설정' })).toBeInTheDocument();
+    // 업무영역은 기술 탭 안의 둘째 보기라 위쪽 탭은 '기술'이 켜진다
+    window.location.hash = 'strat';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(await screen.findByRole('button', { name: '기술' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('보기만 허용받은 사람은 그 기록을 보기 전용으로 바로 연다(설정 없음)', async () => {
@@ -128,7 +139,8 @@ describe('LabOpsApp', () => {
     vi.stubGlobal('fetch', fetch);
     render(<LabOpsApp />);
     expect(await screen.findByText('실장 님의 예제, 보기 전용')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '설정' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '연구원 계정 메뉴' }));
+    expect(screen.queryByRole('menuitem', { name: '운영 기록 설정' })).not.toBeInTheDocument();
     expect(fetch.mock.calls.some(([u]) => u === '/api/lab-ops/board/records')).toBe(false);
   });
 

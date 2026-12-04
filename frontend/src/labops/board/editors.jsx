@@ -2,14 +2,12 @@
 // 칸 이름은 계획서 '데이터' 절을 따른다.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AREA_CATEGORIES, ISSUE_STATUSES, TACTIC_STATUSES, TASK_STAGES, TASK_STOPPED, byStart, choices, isClosed, orgLabel, todayKst,
+  AREA_CATEGORIES, ISSUE_STATUSES, TACTIC_STATUSES, TASK_STAGES, TASK_STOPPED, byStart, choices, orgLabel, todayKst,
 } from './opsFilters.js';
 import { fmtD } from './format';
-import { newId } from './uuid.js';
 
 const opt = (list) => list.map((v) => ({ value: v, label: v }));
 export const WORK_STATUSES = ['미착수', '진행', '조치 완료'];
-export const REPORT_STATUSES = ['회신 전', '회신 완료'];
 export const TASK_STATUSES = [...TASK_STAGES, TASK_STOPPED];
 export const MEETING_STATUSES = ['예정', '완료', '취소'];
 
@@ -55,19 +53,15 @@ const HELP = {
   ],
   starts_at: [
    null,
-   "회의 날짜와 시간. 정한 뒤 바뀌면 회의 화면의 일정 변경을 써요."
+   "회의 날짜와 시간. 바뀌면 여기서 고쳐요."
   ],
   topic: [
    "예: 블록 3개 비교 결과 보고",
    "이 회의에서 보고할 큰 주제 한 줄. 대시보드 맨 위에 보여요."
   ],
-  prep_person_id: [
-   null,
-   "자료를 준비하는 사람. 몰라도 비워 두세요."
-  ],
   material_due: [
    null,
-   "자료를 미리 내야 하는 날. 대시보드 4주 마감에 떠요."
+   "자료를 미리 내야 하는 날. 대시보드 맨 위 회의 칸에 보여요."
   ]
  },
  agenda: {
@@ -81,15 +75,11 @@ const HELP = {
   ],
   needs_decision: [
    null,
-   "회의에서 정해야 할 것이 있으면 체크. 대시보드 '결정 대기'에 떠요."
+   "회의에서 정해야 할 것이 있으면 체크. 회의 화면에 '결정 필요'로 보여요."
   ],
   task_ids: [
    null,
-   "이 주제와 관련된 기술을 고르면 그 기술에 보고 이력이 쌓여요."
-  ],
-  carried_action_ids: [
-   null,
-   "지난 회의에서 '다음에 답하겠다'고 한 일을 고르면, 이 회의에서 답할 목록에 들어가요."
+   "이 주제와 관련된 기술을 고르면 그 기술 화면에서 이어져 보여요."
   ]
  },
  decision: {
@@ -117,11 +107,7 @@ const HELP = {
   ],
   due: [
    null,
-   "언제까지. 비우면 대시보드 '담당이나 기한 미정'에 남아요."
-  ],
-  report_required: [
-   null,
-   "일을 끝낸 뒤 회의에 결과를 다시 알려야 하면 체크. 그러면 '회신 완료'까지 눌러야 끝나요."
+   "언제까지. 비워 두면 목록에 '기한 미정'으로 보여요."
   ]
  },
  task: {
@@ -133,17 +119,9 @@ const HELP = {
    null,
    "연구 → 시범 적용(일부 설계부에서 써 봄) → 현업 적용(설계부가 늘 씀) → 유지·고도화. 멈추면 중단."
   ],
-  capability: [
-   "예: STEP 곡면에서 해석용 판 요소를 바로 만드는 변환",
-   "다른 조직이 쉽게 따라 하지 못하는, 우리 실이 가진 것."
-  ],
   area_ids: [
    null,
    "이 기술이 들어간 앱과 과제. 연구실 전략의 업무영역과 같아요."
-  ],
-  successor_person_id: [
-   null,
-   "담당이 바뀌어도 기술이 이어지게, 함께 아는 사람."
   ],
   next_milestone: [
    "예: 블록 3개 비교 결과",
@@ -151,15 +129,11 @@ const HELP = {
   ],
   milestone_due: [
    null,
-   "그 목표의 예정일. 대시보드 4주 마감에 떠요."
+   "그 목표의 예정일."
   ],
   blocker: [
    "예: 시험 도면 수급 지연",
-   "막혀 있는 것. 대시보드에 빨간 점으로 보여요."
-  ],
-  request: [
-   "예: 도면 담당 1명 지원",
-   "위에 요청할 지원."
+   "막혀 있는 것. 대시보드 주요 기술 표에 보여요."
   ]
  },
  area: {
@@ -175,19 +149,11 @@ const HELP = {
    "예: STEP→BDF 자동 생성 개발",
    "지금 우리 실이 이 일에서 맡은 것."
   ],
-  stages: [
-   null,
-   "꼭 안 적어도 돼요. 적으면 지도가 단계 × 조직 격자가 돼요. 예: 형상 변환 → 구조 이상화 → 검증 → 적용"
-  ]
  },
  relation: {
   org_id: [
    null,
-   "목록에 없으면 맨 아래 '+ 새 조직 만들기'를 골라 이름만 적어요. 소속과 메모는 나중에 조직별 탭에서 고쳐요."
-  ],
-  stage_id: [
-   null,
-   "보통은 '업무 전체'로 둬요. 단계마다 관계가 다를 때만 단계를 골라요. '+ 새 단계 만들기'는 이 업무영역 단계 맨 끝에 더해요."
+   "목록에 없으면 맨 아래 '+ 새 조직 만들기'를 골라 이름만 적어요."
   ],
   type: [
    null,
@@ -195,11 +161,7 @@ const HELP = {
   ],
   their_work: [
    "예: CAD → XML 변환 개발",
-   "그 단계에서 상대 조직이 하는 일."
-  ],
-  basis: [
-   null,
-   "확인된 사실: 자료나 회의로 확인. 담당자 판단: 내 생각. 합의한 방향: 회의에서 정함"
+   "이 업무에서 상대 조직이 하는 일."
   ]
  },
  issue: {
@@ -246,10 +208,6 @@ const HELP = {
   task_ids: [
    null,
    "이 문제와 이어진 우리 기술. 기술 화면에 문제가 쌓여 되풀이되는 곳이 보여요."
-  ],
-  parent_id: [
-   null,
-   "앞선 문제에서 이어지거나 갈라져 나온 문제면 골라요. 두 문제 화면에 서로 이어져 보여요."
   ]
  },
  tactic: {
@@ -299,11 +257,10 @@ const SPECS = {
   meeting: [
     { name: 'series_id', label: '회의체', type: 'select', required: true, options: (db) => db.series.map((s) => ({ value: s.id, label: s.name })) },
     { name: 'title', label: '제목', type: 'text', hint: '비우면 회의체 이름으로 보입니다', more: true },
-    { name: 'starts_at', label: '일시', type: 'datetime', required: true, lockedWhenSaved: true, hint: '저장한 뒤에는 일정 변경으로 옮깁니다(이력이 남습니다)' },
+    { name: 'starts_at', label: '일시', type: 'datetime', required: true },
     { name: 'place', label: '장소', type: 'text', more: true },
     { name: 'status', label: '상태', type: 'select', options: () => opt(MEETING_STATUSES), default: '예정', more: true },
     { name: 'topic', label: '보고 주제', type: 'text' },
-    { name: 'prep_person_id', label: '준비 담당', type: 'select', options: people },
     { name: 'material_due', label: '자료 제출일', type: 'date' },
     { name: 'summary', label: '회의 요약', type: 'textarea', more: true },
   ],
@@ -314,8 +271,6 @@ const SPECS = {
     { name: 'note', label: '지난 보고 이후 변화', type: 'textarea', more: true },
     { ...areaField, more: true },
     { name: 'task_ids', label: '관련 기술', type: 'multi', options: (db) => db.tasks.map((t) => ({ value: t.id, label: t.title })) },
-    { name: 'carried_action_ids', label: '이 안건에서 답할 약속(열린 조치)', type: 'multi',
-      options: (db, v) => db.actions.filter((x) => !isClosed(x) || (v.carried_action_ids || []).includes(x.id)).map((x) => ({ value: x.id, label: x.text })) },
   ],
   decision: [
     { name: 'text', label: '결정', type: 'textarea', required: true },
@@ -325,30 +280,24 @@ const SPECS = {
     { ...areaField, more: true },
   ],
   action: [
-    { name: 'text', label: '조치(원문)', type: 'textarea', required: true },
+    { name: 'text', label: '할 일', type: 'textarea', required: true },
     { name: 'source_agenda_id', label: '어느 회의에서 나왔나요', type: 'select',
       options: (db) => [{ value: '', label: '없음' }, ...db.agendas.map((a) => ({ a, m: db.byId.get(a.meeting_id) }))
         .sort((p, q) => -byStart(p.m || {}, q.m || {})).map(({ a }) => ({ value: a.id, label: agendaLabel(db, a) }))] },
     { name: 'owner_person_id', label: '담당', type: 'select', options: people },
     { name: 'due', label: '기한', type: 'date' },
-    { name: 'work_status', label: '조치 상태', type: 'select', options: () => opt(WORK_STATUSES), default: '미착수', savedOnly: true },
-    { name: 'report_required', label: '회의에 별도로 회신해야 함', type: 'check' },
-    { name: 'report_status', label: '회신', type: 'select', options: () => opt(REPORT_STATUSES), default: '회신 전', when: (v) => !!v.report_required },
+    { name: 'work_status', label: '상태', type: 'select', options: () => opt(WORK_STATUSES), default: '미착수', savedOnly: true },
     { name: 'evidence', label: '근거와 결과', type: 'textarea', more: true },
   ],
   task: [
     { name: 'title', label: '기술', type: 'text', required: true, hint: '앱 이름보다 역량 이름으로. 예: FE 모델 자동 생성, 권상 해석 판정' },
     { name: 'status', label: '성숙도', type: 'select', options: () => opt(TASK_STATUSES), default: TASK_STAGES[0] },
     { name: 'purpose', label: '무엇을 하는 기술인가', type: 'textarea' },
-    { name: 'capability', label: '핵심 역량(우리만 가진 것)', type: 'textarea' },
     { name: 'area_ids', label: '적용한 앱과 과제(업무영역)', type: 'multi', options: (db) => db.areas.map((a) => ({ value: a.id, label: a.name })) },
     { name: 'owner_person_id', label: '담당', type: 'select', options: people },
-    { name: 'successor_person_id', label: '이어받을 사람', type: 'select', options: people, more: true },
     { name: 'next_milestone', label: '다음 고도화 목표', type: 'text' },
     { name: 'milestone_due', label: '목표 기한', type: 'date' },
-    { name: 'change_note', label: '지난 보고 이후 변화', type: 'textarea', more: true },
     { name: 'blocker', label: '걸림돌', type: 'textarea', more: true },
-    { name: 'request', label: '요청사항(지원 요청)', type: 'textarea', more: true },
   ],
   area: [
     { name: 'name', label: '업무영역', type: 'text', required: true, hint: '앱이나 과제 하나 크기. 예: Model Builder, 권상, LogBook 자료관리' },
@@ -356,7 +305,6 @@ const SPECS = {
     { name: 'current_role', label: '지금 우리 실의 역할', type: 'textarea' },
     { name: 'target_position', label: '목표 위치', type: 'select', choice: 'target', create: NEW_CHOICE, options: (db, v) => [...none(), ...choiceOpts(db, 'target', v.target_position)] },
     { name: 'next_decision', label: '다음에 결정할 질문', type: 'textarea', more: true },
-    { name: 'stages', label: '업무 단계(쓰고 싶을 때만)', type: 'stages', more: true, hint: '단계를 적으면 지도가 단계 × 조직 격자로 바뀝니다. 같은 조직이 앞 단계에선 경쟁, 뒤 단계에선 수요처럼 단계마다 관계가 다를 때만 쓰세요' },
     { name: 'target_structure', label: '대상 구조물', type: 'text', more: true },
     { name: 'design_depts', label: '같이 일하는 설계부', type: 'text', hint: '여러 곳이면 쉼표로', more: true },
     { name: 'handoff', label: '인수인계 지점', type: 'text', more: true },
@@ -373,17 +321,10 @@ const SPECS = {
   relation: [
     { name: 'org_id', label: '관련 조직', type: 'select', required: true, create: { label: '+ 새 조직 만들기', ph: '새 조직 이름 (예: ○○설계부)' },
       options: (db) => [...db.orgs].sort((a, b) => orgLabel(a).localeCompare(orgLabel(b), 'ko')).map((o) => ({ value: o.id, label: orgLabel(o) })) },
-    { name: 'stage_id', label: '업무 단계', type: 'select', create: { label: '+ 새 단계 만들기', ph: '새 단계 이름 (예: 결과 검증)' },
-      options: (db, v) => [{ value: '', label: '업무 전체(단계 구분 없이)' }, ...(db.byId.get(v.area_id)?.stages || []).map((s) => ({ value: s.id, label: s.name }))] },
     { name: 'type', label: '관계', type: 'select', choice: 'relation', create: NEW_CHOICE, options: (db, v) => choiceOpts(db, 'relation', v.type), default: '미확인' },
-    { name: 'their_work', label: '이 단계에서 상대가 하는 일', type: 'textarea' },
+    { name: 'their_work', label: '상대가 하는 일', type: 'textarea' },
     { name: 'outputs', label: '양측 산출물과 쓰는 설계부', type: 'textarea', more: true },
     { name: 'status', label: '개발과 적용 현황', type: 'text', more: true },
-    { name: 'our_strength', label: '우리 실 강점', type: 'textarea', more: true },
-    { name: 'our_limit', label: '우리 실 제약', type: 'textarea', more: true },
-    { name: 'their_strength', label: '상대 강점', type: 'textarea', more: true },
-    { name: 'their_limit', label: '상대 제약', type: 'textarea', more: true },
-    { name: 'basis', label: '근거 구분', type: 'select', choice: 'basis', create: NEW_CHOICE, options: (db, v) => [...none('고르세요'), ...choiceOpts(db, 'basis', v.basis)] },
     { name: 'source', label: '출처(자료, 회의, 면담)', type: 'text', more: true },
     { name: 'checked_on', label: '확인일', type: 'date', default: () => todayKst(), more: true },
   ],
@@ -402,9 +343,6 @@ const SPECS = {
     { name: 'follow_on', label: '다시 볼 날', type: 'date', more: true },
     { name: 'follow_note', label: '다시 볼 것', type: 'text', more: true },
     { name: 'task_ids', label: '관련 기술', type: 'multi', options: (db) => db.tasks.map((t) => ({ value: t.id, label: t.title })), more: true },
-    { name: 'parent_id', label: '앞선 문제(이어진 경우)', type: 'select', more: true,
-      options: (db, v) => [{ value: '', label: '없음' }, ...db.issues.filter((x) => x.id !== v.id)
-        .sort((a, b) => ((b.received_on || '') < (a.received_on || '') ? -1 : 1)).map((x) => ({ value: x.id, label: (x.received_on ? fmtD(x.received_on) + ' ' : '') + x.title }))] },
     { name: 'received_on', label: '접수일', type: 'date', default: () => todayKst(), more: true },
     { ...areaField, more: true },
   ],
@@ -442,14 +380,10 @@ export function blank(kind, extra = {}) {
   return { ...v, ...extra };
 }
 
-/** 저장 전에 칸을 맞춘다: 빈 글자 → null, 회신이 필요 없으면 '해당 없음'. */
+/** 저장 전에 칸을 맞춘다: 빈 글자 → null. 옛 기록의 회신 값(report_*)은 건드리지 않는다. */
 export function normalize(value) {
   const v = { ...value };
   for (const [k, x] of Object.entries(v)) if (typeof x === 'string' && !x.trim()) v[k] = null;
-  if (v.kind === 'action') {
-    if (!v.report_required) v.report_status = '해당 없음';
-    else if (!REPORT_STATUSES.includes(v.report_status)) v.report_status = '회신 전';
-  }
   if (v.kind === 'agenda' && v.order != null) v.order = Number(v.order) || 0;
   if (v.kind === 'area') v.stages = (value.stages || []).filter((s) => (s.name || '').trim()).map((s) => ({ ...s, name: s.name.trim(), our_role: (s.our_role || '').trim() || null }));
   return v;
@@ -474,30 +408,6 @@ export const newNameKey = (name) => '_new_' + name;
 function Input({ f, value, set, setAll, db, all, autoFocus }) {
   const id = 'f-' + f.name;
   const common = { id, autoFocus, 'aria-required': f.required || undefined, placeholder: f.ph || undefined };
-  if (f.type === 'stages') {
-    const list = value || [];
-    const setAt = (i, patch) => set(list.map((s, k) => (k === i ? { ...s, ...patch } : s)));
-    const move = (i, d) => { const next = [...list]; const [x] = next.splice(i, 1); next.splice(i + d, 0, x); set(next); };
-    return (
-      <>
-        <div className="labelrow"><label>{f.label}</label><HelpTip id={id} text={f.help} /></div>
-        <div className="stages" id={id}>
-          {list.map((s, i) => (
-            <div className="stagerow" key={s.id}>
-              <span className="m">{i + 1}</span>
-              <input type="text" aria-label={(i + 1) + '번 단계 이름'} placeholder="단계 이름" value={s.name || ''} onChange={(e) => setAt(i, { name: e.target.value })} />
-              <input type="text" aria-label={(i + 1) + '번 단계에서 우리 실이 하는 일'} placeholder="우리 실이 하는 일" value={s.our_role || ''} onChange={(e) => setAt(i, { our_role: e.target.value })} />
-              <button type="button" className="btn sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label="위로">↑</button>
-              <button type="button" className="btn sm" disabled={i === list.length - 1} onClick={() => move(i, 1)} aria-label="아래로">↓</button>
-              <button type="button" className="btn sm danger" onClick={() => set(list.filter((_, k) => k !== i))} aria-label="빼기">빼기</button>
-            </div>
-          ))}
-          <button type="button" className="textbtn" onClick={() => set([...list, { id: newId(), name: '', our_role: '' }])}>+ 단계 더하기</button>
-        </div>
-        {f.hint && <p className="hint">{f.hint}</p>}
-      </>
-    );
-  }
   if (f.type === 'check') {
     return <div className="checkrow"><label className="check"><input type="checkbox" id={id} autoFocus={autoFocus} checked={!!value} onChange={(e) => set(e.target.checked)} /> {f.label}</label><HelpTip id={id} text={f.help} /></div>;
   }
@@ -587,10 +497,8 @@ export function RecordForm({ initial, db, focus, onSave, onCancel, onDelete, tit
           {notice && <p className="notice" role="alert">{notice}</p>}
           {(showMore ? [...main, ...extra] : main).map((f) => (
             <div className={'frow' + (f.more ? ' extra' : '')} key={f.name}>
-              {f.lockedWhenSaved && saved
-                ? <><label>{f.label}</label><p className="fixedval">{fmtD(v[f.name])} <span className="m">{f.hint}</span></p></>
-                : <Input f={f} value={v[f.name]} all={v} db={db} autoFocus={focus ? focus === f.name : f === fields[0]}
-                    set={(x) => setV((p) => ({ ...p, [f.name]: x }))} setAll={(patch) => setV((p) => ({ ...p, ...patch }))} />}
+              <Input f={f} value={v[f.name]} all={v} db={db} autoFocus={focus ? focus === f.name : f === fields[0]}
+                set={(x) => setV((p) => ({ ...p, [f.name]: x }))} setAll={(patch) => setV((p) => ({ ...p, ...patch }))} />
             </div>
           ))}
           {extra.length > 0 && !showMore && (

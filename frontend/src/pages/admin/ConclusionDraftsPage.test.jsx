@@ -44,6 +44,19 @@ test('결론이 비면 채택 단추를 막고, 서버 오류 문구를 보인�
   expect(await screen.findByText(/이미 정한 초안/)).toBeInTheDocument();
 });
 
+test('근거에 없어 뺀 주의점은 이유와 함께 접어서 보이고 입력 칸에는 넣지 않는다', async () => {
+  mockApi({ 'GET /api/admin/conclusion-drafts': { available: true, summary, items: [{ ...item, dropped_text: [
+    { text: '보강 효과는 추가적인 현장 검증이 필요하다', reason: 'added_followup' },
+    { text: '실제 거동은 계측으로 확인해야 한다', reason: 'low_overlap' },
+  ] }] } });
+  render(<MemoryRouter><ConclusionDraftsPage /></MemoryRouter>);
+  expect(await screen.findByText('근거에 없어 뺀 주의점 2개')).toBeInTheDocument();
+  expect(screen.getByText(/보강 효과는 추가적인 현장 검증이 필요하다/)).toBeInTheDocument();
+  expect(screen.getByText(/발췌에 없는 추가 검토 문구/)).toBeInTheDocument();
+  expect(screen.getByText(/인용한 발췌와 겹치는 말이 적음/)).toBeInTheDocument();
+  expect(screen.getByDisplayValue('해치 코밍 강체 가정')).toBeInTheDocument();   // 남긴 주의점만 입력 칸에
+});
+
 test('요약 한 줄', () => {
   expect(summaryText({ total: 20, decided: 10, counts: { adopted: 3, edited: 5, rejected: 2, empty: 1 }, adopt_rate: 0.8, median_review_seconds: 41.6 }))
     .toBe('초안 20건, 정함 10건, 채택률 80%(그대로 3, 고쳐서 5, 버림 2), 검토 시간 중앙값 42초, 근거 부족 1건');

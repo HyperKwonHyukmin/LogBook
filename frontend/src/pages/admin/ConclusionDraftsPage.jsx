@@ -18,6 +18,8 @@ import { reportLocatorLabel } from '../../lib/reportLocator.js';
 const DECIDED = { adopted: '그대로 채택', edited: '고쳐서 채택', rejected: '버림' };
 const MAX = 300;
 const PENDING = ['new', 'empty', 'deciding'];
+// 서버 drafts.ground_caveats 의 reason
+const DROP_REASON = { added_followup: '발췌에 없는 추가 검토 문구', low_overlap: '인용한 발췌와 겹치는 말이 적음' };
 
 export function summaryText(s) {
   if (!s || !s.total) return '';
@@ -108,6 +110,16 @@ function DraftCard({ item, onDone }) {
             <GrowArea minRows={3} value={caveats} onChange={setCaveats} />
             <Missing values={caveatMissing} />
           </label>
+          {item.dropped_text?.length > 0 && (
+            <details className="text-meta text-n-600">
+              <summary className="cursor-pointer">근거에 없어 뺀 주의점 {item.dropped_text.length}개</summary>
+              <ul className="mt-1 list-disc pl-5">
+                {item.dropped_text.map((d) => (
+                  <li key={d.text}>{d.text} <span className="text-n-500">({DROP_REASON[d.reason] || d.reason})</span></li>
+                ))}
+              </ul>
+            </details>
+          )}
           {item.current_caveats && item.caveats_text?.length > 0 && (
             <ul className="list-disc pl-5 text-meta text-n-600">{item.caveats_text.map((c) => <li key={c}>AI 주의점: {c}</li>)}</ul>
           )}

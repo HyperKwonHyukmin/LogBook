@@ -1,4 +1,4 @@
-// 설정 › 고르기 목록: 업무영역 묶음, 목표 위치, 관계 종류, 근거 구분을 직접 고친다.
+// 설정 › 고르기 목록: 업무영역 묶음, 목표 위치, 관계 종류를 직접 고친다(근거 구분은 2026-12-04 화면에서 뺐다).
 // 이름을 바꾸면 그 값을 쓰는 기록도 같이 바뀐다. 빼도 이미 그 값을 쓰는 기록은 그대로다(고칠 때 목록 밖 값으로 보임).
 import { useState } from 'react';
 import { CHOICE_KEYS, choiceUse, choices } from './opsFilters.js';
@@ -56,7 +56,7 @@ function ChoiceList({ ctx, k, notify }) {
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); append(); } }} />
             <button type="button" className="btn sm" onClick={append}>더하기</button>
           </div>
-          {def.fixed.length > 0 && <p className="hint">고정 항목은 화면 규칙(색, 경쟁 집계, 미확인 칸, 판단 표시)이 기대고 있어 빼거나 이름을 바꿀 수 없습니다. 새 항목은 더할 수 있습니다.</p>}
+          {def.fixed.length > 0 && <p className="hint">고정 항목은 화면 규칙(색, 경쟁 집계, 미확인 표시)이 기대고 있어 빼거나 이름을 바꿀 수 없습니다. 새 항목은 더할 수 있습니다.</p>}
           <div className="err" role="alert">{err}</div>
           <div className="choicefoot"><button type="button" className="btn" onClick={cancel} disabled={busy}>취소</button>
             <button type="button" className="btn primary" onClick={save} disabled={busy}>{busy ? '저장하는 중…' : '저장'}</button></div>
@@ -66,12 +66,14 @@ function ChoiceList({ ctx, k, notify }) {
   );
 }
 
+const SHOWN = Object.keys(CHOICE_KEYS).filter((k) => k !== 'basis');
+
 export default function ChoicesEditor({ ctx, notify }) {
   return (
     <div className="setblock">
       <h2>고르기 목록</h2>
-      <p className="m">연구실 전략의 고르기 칸에 나오는 항목입니다. 고치기 창에서 '+ 새 항목 만들기'로 바로 더할 수도 있습니다. 이름을 바꾸면 그 값을 쓰던 기록도 함께 바뀝니다.</p>
-      {Object.keys(CHOICE_KEYS).map((k) => <ChoiceList key={k} ctx={ctx} k={k} notify={notify} />)}
+      <p className="m">업무영역과 관계의 고르기 칸에 나오는 항목입니다. 고치기 창에서 '+ 새 항목 만들기'로 바로 더할 수도 있습니다. 이름을 바꾸면 그 값을 쓰던 기록도 함께 바뀝니다.</p>
+      {SHOWN.map((k) => <ChoiceList key={k} ctx={ctx} k={k} notify={notify} />)}
     </div>
   );
 }

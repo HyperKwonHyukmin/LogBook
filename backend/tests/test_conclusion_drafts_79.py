@@ -90,7 +90,7 @@ def test_strip_refs_and_decision_status():
 def test_generate_checks_numbers_per_line():
     f = SimpleNamespace(id=1, name="a.pdf", sha256="s1")
     chunks = [{"locator": "page:1", "text": GOOD}, {"locator": "page:2", "text": "가정: 해치 코밍은 강체로 단순화하였다. 두께 12 mm."}]
-    chat = fake_chat({"conclusion": "최대 응력 180 MPa, 재질 SM490A [S1]", "caveats": ["두께 12 mm 로 가정 [S1]"]})
+    chat = fake_chat({"conclusion": "최대 응력 180 MPa, 재질 SM490A [S1]", "caveats": ["재질은 AH36 이며 두께 12 mm [S1]"]})
     d = drafts.generate("크레인 검토", [(f, chunks)], chat=chat)
     assert d["status"] == "new" and d["cited"] == ["S1"]
     # 결론 줄: SM490A 는 S1 에 없다. 주의점 줄: 12 는 S2 에만 있는데 S1 을 인용했다 — 다른 줄의 출처를 빌리지 않는다
@@ -100,6 +100,54 @@ def test_generate_checks_numbers_per_line():
     assert empty["status"] == "empty"
     with pytest.raises(drafts.DraftError):
         drafts.generate("x", [(f, [{"locator": "page:1", "text": "짧음"}])], chat=chat)
+
+
+# 2026-12-04 E000346 실제 초안: 앞은 발췌를 베끼고 끝에 발췌에 없는 '추가 검증이 필요하다' 를 붙였다
+E346 = ("현재 LNGC 선종의 표준선인 3380 호선에 대한 전선 무게 분포 조정 및 부력 적용 해석 수행 LNGC 선종 중 이전 2937 호선의 "
+        "반목에 의한 변형 문제로 구조 보강안 작성 기존 보강 형태를 현장 작업성 및 구조 배치를 고려한 최적 구조안으로 개선하고자 함 "
+        "배경 해석 내용 전선 해석 결과, 등가 응력 및 반목 반력 값 검토에 따라 개선 여지 있음을 확인함 결론")
+ASSUME = "해석 모델은 선체를 탄성체로 가정하였으며 용접부 잔류응력은 고려하지 않았다. 하중은 정수 중 조건만 적용하였다. 추가 검토가 필요하다."
+
+
+def test_ground_caveats_drops_added_followups_and_invented():
+    ex = [{"id": "S1", "text": ASSUME}, {"id": "S2", "text": E346}]
+    kept, dropped = drafts.ground_caveats([
+        "해석은 전선 무게 분포 조정 및 부력 적용 해석을 기반으로 이루어졌으나, 실제 구조물의 변형과 보강 효과는 추가적인 현장 검증이 필요하다. [S2]",
+        "최적 구조안의 적용은 현장 작업성과 구조 배치를 고려하였으나, 실제 설치 가능성과 유지보수 편의성은 추가적인 검토가 필요하다. [S2]",
+        "실제 구조물의 거동은 계측으로 따로 확인해야 한다. [S2]",
+        "선체를 탄성체로 가정했고 용접부 잔류응력은 고려하지 않았다. [S1]",
+        "정수 중 하중 조건만 적용했으므로 다른 하중 조건에는 바로 쓰기 어렵다. [S1]",
+        "2937호선의 반목 변형 문제를 계기로 한 해석이라 다른 선종에 그대로 적용하기 어렵다. [S2]",
+        "용접부 잔류응력은 추가 검토가 필요하다. [S1]",   # 발췌에 '추가 검토' 가 있으면 둔다
+    ], ex)
+    assert [d["reason"] for d in dropped] == ["added_followup", "added_followup", "low_overlap"]
+    assert dropped[0]["text"].startswith("해석은 전선")
+    assert len(kept) == 4 and kept[0].startswith("선체를") and kept[-1].startswith("용접부")
+    # 다른 발췌를 인용하면 그 발췌로만 잰다(S2 를 인용하고 S1 의 말을 쓰면 뺀다)
+    assert drafts.ground_caveats(["선체를 탄성체로 가정했다. [S2]"], ex)[1][0]["reason"] == "low_overlap"
+
+
+def test_generate_keeps_dropped_caveats_and_store_migrates(tmp_path):
+    f = SimpleNamespace(id=1, name="a.pptx", sha256="s1")
+    chat = fake_chat({"conclusion": "개선 여지가 있음을 확인했다 [S1]", "caveats": [
+        "보강 효과는 추가적인 현장 검증이 필요하다 [S1]", "반목 반력 값을 검토했다 [S1]"]})
+    d = drafts.generate("반목", [(f, [{"locator": "slide:2", "text": E346}])], chat=chat)
+    assert d["caveats"] == ["반목 반력 값을 검토했다 [S1]"] and d["prompt_version"] == "conclusion-v2"
+    assert d["dropped"] == [{"text": "보강 효과는 추가적인 현장 검증이 필요하다 [S1]", "reason": "added_followup"}]
+    assert "일반론" in chat.calls[0][0]["content"]
+    # 옛 저장소(dropped 열 없음)도 열면 열을 더한다
+    import sqlite3
+    old = tmp_path / "old.sqlite3"
+    with sqlite3.connect(old) as c:
+        c.execute("CREATE TABLE drafts (id INTEGER PRIMARY KEY, entry_pk INTEGER NOT NULL, entry_code TEXT, created_at REAL NOT NULL,"
+                  " model TEXT, prompt_version TEXT, conclusion TEXT, caveats TEXT, excerpts TEXT, cited TEXT, checks TEXT,"
+                  " sources TEXT, seconds REAL, status TEXT NOT NULL DEFAULT 'new', decided_by TEXT, decided_at REAL,"
+                  " final_conclusion TEXT, final_caveats TEXT, review_seconds REAL, similarity REAL)")
+        c.execute("INSERT INTO drafts (entry_pk, created_at, status) VALUES (1, 0, 'new')")
+    s = drafts.DraftStore(old)
+    assert s.latest()[0]["dropped"] == []
+    new_id = s.add(2, "E2", d)
+    assert s.get(new_id)["dropped"] == d["dropped"]
 
 
 def test_window_keeps_conclusion_of_long_chunk():
@@ -130,7 +178,8 @@ def world(db, client, make_user, make_entry_file, auth_headers, store, dstore):
     done, done_r = make_entry_file(title="결론 있음", name="완료.pdf")
     done.conclusion = "사람이 쓴 결론"
     db.commit()
-    put_doc(store, a_r, a, [("page:1", GOOD)])
+    # '단순화' 는 _make 의 주의점 근거 — 근거에 없는 주의점은 ground_caveats 가 뺀다
+    put_doc(store, a_r, a, [("page:1", GOOD + " 해석은 받침부를 단순화하여 수행하였다.")])
     put_doc(store, done_r, done, [("page:1", GOOD)])
     # b 는 색인 없음 → 대상 아님
     client.app.dependency_overrides[get_draft_store] = lambda: dstore
@@ -172,6 +221,7 @@ def test_api_admin_only_list_and_adopt(client, db, store, dstore, world):
     item = r["items"][0]
     assert item["entry_id"] == world.a.entry_id and item["conclusion_text"] == "응력 180 MPa"
     assert item["caveats_text"] == ["단순화"] and item["excerpts"][0]["cited"] is True and item["stale"] is False
+    assert item["dropped_text"] == []
     assert r["summary"]["counts"]["new"] == 1 and r["summary"]["adopt_rate"] is None
     body = {"action": "adopt", "conclusion": "응력 180 MPa", "caveats": "단순화", "version": item["version"],
             "review_seconds": 42}

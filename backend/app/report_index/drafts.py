@@ -23,7 +23,7 @@ from ..config import BACKEND_DIR
 from . import factcheck
 
 DEFAULT_PATH = BACKEND_DIR / ".report-search" / "drafts.sqlite3"
-PROMPT_VERSION = "conclusion-v1"
+PROMPT_VERSION = "conclusion-v2"   # v2(2026-12-04): 근거에 없는 주의점 빼기(ground_caveats)와 일반론 금지
 CONCLUSION_MAX = 300           # entries.conclusion 열 길이
 MAX_REPORTS = 3                # 자료 하나에서 읽는 보고서 수
 MAX_EXCERPTS = 12
@@ -38,6 +38,11 @@ CLAIM_SECONDS = 300            # 정하던 중 멈춘 초안을 다시 잡을 �
 _CONCLUSION = re.compile(r"결론|맺음말|요약|종합의견|종합|검토결과|해석결과|고찰|conclusion|summary|remarks", re.I)
 _LIMIT = re.compile(r"가정|한계|제한|주의|단순화|제외|assumption|limitation|simplif", re.I)
 _PURPOSE = re.compile(r"목적|개요|purpose|objective|introduction|scope", re.I)
+# 주의점 근거 대조(2026-12-04, E000346 초안이 발췌를 베낀 뒤 '추가적인 현장 검증이 필요하다' 를 붙였다).
+# 인용한 발췌와 겹치는 두 글자 묶음이 이 비율 미만이면 통째로 지어낸 것으로 본다. 실측: 지어낸 것 0.0~0.35, 근거를 옮긴 것 0.88~1.0,
+# 근거에서 추론한 적용 범위 0.32~0.39 — 그래서 비율은 낮게 두고, 덧붙인 일반론은 아래 낱말로 따로 잡는다
+GROUND_MIN = 0.25
+_FOLLOWUP = re.compile(r"(추가|별도|추후|향후|후속|면밀)\S{0,20}?(검토|검증|확인|계측|해석|연구|평가)")
 _GOOD_CHAR = re.compile(r"[\uac00-\ud7a3A-Za-z0-9\s.,:;()\[\]%=+\-/~<>°·'\"]")
 
 
@@ -120,7 +125,7 @@ SYSTEM = (
     "- conclusion: 이 해석으로 무엇을 확인했고 무엇을 알게 됐는지 한 문장(150자 안쪽). 대상 구조물, 하중이나 조건, "
     "핵심 결과(값이 있으면 값과 단위)를 담고 끝에 [S1] 처럼 근거 번호를 붙입니다. 근거가 부족하면 빈 문자열.\n"
     "- caveats: 다시 쓸 때 조심할 가정, 단순화, 적용 범위, 알려진 한계. 발췌문에 적힌 것만 0~3개, 각 항목 끝에 근거 번호. "
-    "없으면 빈 목록.\n"
+    "없으면 빈 목록. '추가 검토가 필요하다', '현장 검증이 필요하다' 같은 일반론은 발췌문에 그 말이 있을 때만 씁니다.\n"
     "- 머리말, 맺음말, '발췌문에 따르면' 같은 말은 쓰지 마세요."
 )
 
@@ -176,6 +181,32 @@ def parse_answer(raw, excerpts):
     return conclusion, caveats
 
 
+def _grams(text):
+    flat = re.sub(r"[^\uac00-\ud7a3A-Za-z0-9]", "", factcheck.BRACKET.sub("", text or "")).lower()
+    return {flat[i:i + 2] for i in range(len(flat) - 1)}
+
+
+def ground_caveats(caveats, excerpts):
+    """주의점마다 인용한 발췌와 대조해 근거 없는 것을 뺀다 → (남긴 것, [{text, reason}]).
+
+    reason: low_overlap(인용한 발췌와 겹치는 말이 GROUND_MIN 미만), added_followup(발췌에 없는 '추가 검토' 류 일반론).
+    뺀 것도 초안과 같이 저장해 시범 화면에 보인다(이 검사가 너무 많이 빼는지 보려고)."""
+    by_id = {c["id"]: c["text"] for c in excerpts}
+    kept, dropped = [], []
+    for caveat in caveats:
+        source = " ".join(by_id[i] for i in sorted(factcheck.cited_ids(caveat)) if i in by_id)
+        grams = _grams(caveat)
+        ratio = len(grams & _grams(source)) / len(grams) if grams else 0.0
+        flat_caveat, flat_source = re.sub(r"\s+", "", caveat), re.sub(r"\s+", "", source)
+        if _FOLLOWUP.search(flat_caveat) and not _FOLLOWUP.search(flat_source):
+            dropped.append({"text": caveat, "reason": "added_followup"})   # 둘 다 걸리면 이쪽이 더 구체적인 이유
+        elif ratio < GROUND_MIN:
+            dropped.append({"text": caveat, "reason": "low_overlap"})
+        else:
+            kept.append(caveat)
+    return kept, dropped
+
+
 def _drop_sources(m):
     inner = m.group(1)
     if not factcheck.SOURCE_ID.search(inner):
@@ -206,12 +237,13 @@ def generate(entry_title, reports, *, chat=None, model=None):
     started = time.monotonic()
     raw = (chat or ollama_chat)(build_messages(entry_title, excerpts), model=model)
     conclusion, caveats = parse_answer(raw, excerpts)
+    caveats, dropped = ground_caveats(caveats, excerpts)
     used = set().union(*(factcheck.cited_ids(t) for t in [conclusion] + caveats))
     return {"model": model, "prompt_version": PROMPT_VERSION, "conclusion": conclusion, "caveats": caveats,
             "excerpts": excerpts, "cited": sorted(used, key=lambda s: int(s[1:])),
             "checks": checks_for(conclusion, caveats, excerpts),
             "seconds": round(time.monotonic() - started, 1),
-            "status": "new" if conclusion else "empty"}
+            "dropped": dropped, "status": "new" if conclusion else "empty"}
 
 
 def normalized(text):
@@ -243,7 +275,9 @@ class DraftStore:
                 model TEXT, prompt_version TEXT, conclusion TEXT, caveats TEXT, excerpts TEXT, cited TEXT, checks TEXT,
                 sources TEXT, seconds REAL, status TEXT NOT NULL DEFAULT 'new',
                 decided_by TEXT, decided_at REAL, final_conclusion TEXT, final_caveats TEXT,
-                review_seconds REAL, similarity REAL)""")
+                review_seconds REAL, similarity REAL, dropped TEXT)""")
+            if "dropped" not in {r[1] for r in db.execute("PRAGMA table_info(drafts)")}:
+                db.execute("ALTER TABLE drafts ADD COLUMN dropped TEXT")   # conclusion-v1 때 만든 저장소
             db.execute("CREATE INDEX IF NOT EXISTS drafts_entry ON drafts(entry_pk, id)")
 
     @contextmanager
@@ -259,7 +293,7 @@ class DraftStore:
     @staticmethod
     def _row(row):
         d = dict(row)
-        for key in ("caveats", "excerpts", "cited", "checks", "sources"):
+        for key in ("caveats", "excerpts", "cited", "checks", "sources", "dropped"):
             d[key] = json.loads(d[key] or "[]")
         return d
 
@@ -268,11 +302,12 @@ class DraftStore:
         with self._connect() as db:
             cur = db.execute(
                 "INSERT INTO drafts (entry_pk, entry_code, created_at, model, prompt_version, conclusion, caveats, "
-                "excerpts, cited, checks, sources, seconds, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "excerpts, cited, checks, sources, seconds, status, dropped) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (entry_pk, entry_code, now or time.time(), draft["model"], draft["prompt_version"], draft["conclusion"],
                  json.dumps(draft["caveats"], ensure_ascii=False), json.dumps(draft["excerpts"], ensure_ascii=False),
                  json.dumps(draft["cited"]), json.dumps(draft["checks"], ensure_ascii=False),
-                 json.dumps([{"file_id": f, "sha256": s} for f, s in sources]), draft["seconds"], draft["status"]))
+                 json.dumps([{"file_id": f, "sha256": s} for f, s in sources]), draft["seconds"], draft["status"],
+                 json.dumps(draft.get("dropped", []), ensure_ascii=False)))
             return cur.lastrowid
 
     def get(self, draft_id):
@@ -396,7 +431,8 @@ def run(db, store, draft_store, *, limit=20, entry_codes=None, force=False, chat
             key = "made" if draft["status"] == "new" else "empty"
             result[key] += 1
             shown = strip_refs(draft["conclusion"])[:60] or "(근거 부족, 결론 없음)"
-            print(f"{head}: {draft['seconds']}초, 발췌 {len(draft['excerpts'])}, {shown}", file=out)
+            cut = f", 근거 없어 뺀 주의점 {len(draft['dropped'])}" if draft["dropped"] else ""
+            print(f"{head}: {draft['seconds']}초, 발췌 {len(draft['excerpts'])}{cut}, {shown}", file=out)
         if streak >= 3:
             result["stopped"] = "repeated_failures"
             print("  연달아 3건 실패해 멈춥니다.", file=out)

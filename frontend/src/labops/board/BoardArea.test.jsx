@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import BoardArea from './BoardArea.jsx';
 import { BOARD_KEYS } from './tabs.js';
@@ -36,8 +36,9 @@ describe('운영 기록 화면(평문 기록)', () => {
     window.history.replaceState(null, '', '/#' + key);
     stub();
     render(<BoardArea access={OWNER} choice={undefined} onChoose={() => {}} />);
-    expect(await screen.findByText('내 운영 기록')).toBeInTheDocument();
-    await screen.findAllByRole('heading');
+    await waitFor(() => expect(screen.queryByText('기록을 받는 중…')).not.toBeInTheDocument());
+    expect(screen.getAllByRole('heading').length).toBeGreaterThan(0);
+    expect(screen.queryByText('내 운영 기록')).not.toBeInTheDocument();     // 내 기록 하나뿐이면 둘째 줄을 두지 않는다
     expect(screen.queryByText('기록을 받지 못했습니다')).not.toBeInTheDocument();
   });
 

@@ -1,18 +1,55 @@
 // 80 — 연구실 운영 화면 틀: 위쪽 바(탭, 올리기, 사용자), 본인 확인 실패 안내, 빈 상태.
 // 들어오는 길은 메인 페이지 연구실 전용(/lab/ops). 쿠키가 없으면 Windows 계정 확인(/portal/login?next=/lab/ops)으로 보낸다.
 // 76 — 운영 기록(옛 LeaderBoard) 탭은 쓸 수 있거나 보기를 허용받은 사람에게만 보인다(board/BoardArea.jsx). 탭은 주소 # 로 고른다.
+// 2026-12-04 탭 정리: 대시보드 | 연구원 현황 | 회의와 보고 | 현업 | 기술. 사용법, 설정, 올린 파일은 이름 메뉴로 옮겼다.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { boardApi, LabApiError, labApi, setUnauthorizedHandler } from './api.js';
 import { IMPORT_ERRORS } from './labStatus.js';
 import StatusView from './StatusView.jsx';
 import ImportsView from './ImportsView.jsx';
 import BoardArea, { boardChoices } from './board/BoardArea.jsx';
-import { BOARD_KEYS, BOARD_TOP_TABS } from './board/tabs.js';
+import { BOARD_KEYS, TOP_OF } from './board/tabs.js';
 
-const BOARD_TABS = BOARD_TOP_TABS.map(([key, label]) => ({ key, label, board: true }));
+const STATUS_TAB = { key: 'status', label: '연구원 현황' };
+const BOARD_TOP = [['meet', '회의와 보고'], ['act', '현업'], ['task', '기술']].map(([key, label]) => ({ key, label }));
 
 function visibleTabs(showBoard) {
-  return [{ key: 'status', label: '연구원 현황' }, ...(showBoard ? BOARD_TABS : []), { key: 'imports', label: '올린 파일' }];
+  return showBoard ? [{ key: 'home', label: '대시보드' }, STATUS_TAB, ...BOARD_TOP] : [STATUS_TAB];
+}
+
+/** 위쪽 바의 이름 단추. 누르면 사용법, 설정, 올린 파일이 펼쳐진다. Esc 나 바깥을 누르면 닫힌다. */
+function AccountMenu({ name, items, current }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  return (
+    <div ref={box} className="relative">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={name + ' 계정 메뉴'} onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1 rounded-md px-2 py-1.5 text-ui text-on-navy-muted hover:bg-navy-800 hover:text-on-navy">
+        {name}<span aria-hidden="true" className="text-meta">▾</span>
+      </button>
+      {open && (
+        <ul role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-[160px] rounded-md border border-n-200 bg-n-0 py-1 text-n-800 shadow-md">
+          {items.map((it) => (
+            <li key={it.key} role="none">
+              <button type="button" role="menuitem" aria-current={current === it.key ? 'page' : undefined}
+                onClick={() => { setOpen(false); it.onClick(); }}
+                className={`block w-full px-3 py-2 text-left text-ui hover:bg-n-50 ${current === it.key ? 'font-semibold text-n-900' : ''}`}>
+                {it.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 /** 주소 # 의 앞 토막 → 탭. 운영 기록은 '#meet/번호' 처럼 뒤에 번호가 붙는다. */
@@ -100,8 +137,22 @@ export default function LabOpsApp() {
   }
 
   const showBoard = boardChoices(access).length > 0;
+
+  // 첫 화면은 대시보드(운영 기록을 볼 수 있는 사람). 주소에 # 가 있으면(링크로 온 경우) 그 화면을 그대로 연다.
+  useEffect(() => {
+    if (showBoard && !window.location.hash) {
+      window.history.replaceState(null, '', '#home');
+      setTab('home');
+    }
+  }, [showBoard]);
   const isBoard = BOARD_KEYS.includes(tab);
   const tabs = visibleTabs(showBoard);
+  const topTab = TOP_OF[tab] || tab;
+  const menu = [
+    ...(showBoard ? [{ key: 'guide', label: '사용법', onClick: () => choose('guide') }] : []),
+    ...(access?.can_write && !choice ? [{ key: 'settings', label: '운영 기록 설정', onClick: () => choose('settings') }] : []),
+    { key: 'imports', label: '올린 파일', onClick: () => choose('imports') },
+  ];
 
   async function upload(file) {
     if (!file) return;
@@ -114,6 +165,7 @@ export default function LabOpsApp() {
         ? { tone: 'plain', text: `이미 올린 파일입니다(${i.exported_on} 내보내기).` }
         : { tone: 'ok', text: `${i.exported_on} 내보내기를 올렸습니다. 작업 ${i.rows_total}건 중 새 작업 ${i.rows_new}, 바뀐 작업 ${i.rows_changed}, 빠진 작업 ${i.rows_missing}.` });
       setVersion((v) => v + 1);
+      if (BOARD_KEYS.includes(tab)) choose('status');     // 결과 알림은 연구원 현황 화면에 보인다
       await load(plan);
     } catch (e) {
       const reason = typeof e.detail === 'object' && e.detail ? e.detail.reason : e.detail;
@@ -157,15 +209,15 @@ export default function LabOpsApp() {
                 key={t.key}
                 type="button"
                 onClick={() => choose(t.key)}
-                aria-current={tab === t.key ? 'page' : undefined}
-                className={`border-b-2 text-ui font-medium transition-colors duration-150 ${tab === t.key ? 'border-brand-mint text-on-navy' : 'border-transparent text-on-navy-muted hover:text-on-navy'}`}
+                aria-current={topTab === t.key ? 'page' : undefined}
+                className={`border-b-2 text-ui font-medium transition-colors duration-150 ${topTab === t.key ? 'border-brand-mint text-on-navy' : 'border-transparent text-on-navy-muted hover:text-on-navy'}`}
               >
                 {t.label}
               </button>
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-4">
-            {me?.can_edit && !isBoard && (
+            {me?.can_edit && (
               <>
                 <input ref={fileRef} type="file" accept=".xlsx" className="sr-only" id="lab-upload" onChange={(e) => upload(e.target.files?.[0])} />
                 <label
@@ -177,7 +229,7 @@ export default function LabOpsApp() {
                 </label>
               </>
             )}
-            {me && <span className="text-ui text-on-navy-muted">{me.name}</span>}
+            {me && <AccountMenu name={me.name} items={menu} current={tab} />}
           </div>
         </div>
       </header>
@@ -192,6 +244,7 @@ export default function LabOpsApp() {
           )}
           {error && me && <p className="text-ui text-err">{deniedText(error)}</p>}
           {tab === 'imports' && <ImportsView version={version} />}
+          {tab === 'status' && <h1 className="sr-only">연구원 현황</h1>}
           {tab === 'status' && !data && !error && <p className="text-ui text-n-500">읽는 중</p>}
           {tab === 'status' && data && !data.plan && (
             <div className="mx-auto mt-16 max-w-lg text-center">

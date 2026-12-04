@@ -1,20 +1,19 @@
-// 운영 기록(76, 옛 LeaderBoard) 화면 틀: 기록 머리줄(보기 전용 표시, 도움말, 사용법, 설정), 화면 본체, 상세 서랍, 고치기 창, 알림(되돌리기).
-// 위쪽 탭(대시보드, 현업, 기술, 회의와 보고, 연구실 전략)은 연구실 운영 머리줄(LabOpsApp)에 있고, 둘 다 주소 # 로 같은 화면을 가리킨다.
+// 운영 기록(76, 옛 LeaderBoard) 화면 틀: 화면 본체, 상세 서랍, 고치기 창, 알림(되돌리기). 남의 기록을 볼 때만 기록 머리줄(보기 전용 표시).
+// 위쪽 탭(대시보드, 회의와 보고, 현업, 기술)과 이름 메뉴(사용법, 설정)는 연구실 운영 머리줄(LabOpsApp)에 있고, 둘 다 주소 # 로 같은 화면을 가리킨다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CHOICE_KEYS, choices, replyPlan, reschedule, taskStage, todayKst } from './opsFilters.js';
+import { CHOICE_KEYS, choices, taskStage, todayKst } from './opsFilters.js';
 import { boardApi, errorText, ReadOnlyError } from '../api.js';
 import { ConflictError, useOpsData } from './useOpsData';
 import ChoicesEditor from './ChoicesEditor';
 import { RecordForm, blank, KIND_LABEL, NEW_VALUE, newNameKey, choiceFieldsOf } from './editors';
 import { ActState, Who } from './parts';
-import { fmtD, nowKst, withObj } from './format';
+import { fmtD, withObj } from './format';
 import { ActionDetail, HomeBand, HomeView, MeetView, PeopleList } from './views';
 import { TaskView } from './TaskPage';
 import { IssueDetail, IssueDot, IssueView } from './IssueView';
 import GuideView from './GuideView';
 import StrategyView from './StrategyView';
 import ResultDialog from './ResultDialog';
-import Coach, { COACH } from './Coach';
 import { blank as blankRecord } from './editors';
 import { newId } from './uuid.js';
 import { BOARD_TABS } from './tabs.js';
@@ -32,12 +31,12 @@ const ISSUE_NEXT = {
 };
 // 이력에 남길 칸. 사람 번호는 이름으로, 날짜는 짧게 적는다.
 const HISTORY_FIELDS = {
-  action: [['work_status'], ['report_status'], ['owner_person_id', '담당'], ['due', '기한']],
+  action: [['work_status'], ['owner_person_id', '담당'], ['due', '기한']],
   task: [['status', '성숙도'], ['owner_person_id', '담당'], ['milestone_due', '목표 기한']],
   meeting: [['status']],
   area: [['target_position', '목표 위치']],
   tactic: [['status'], ['due', '기한']],
-  relation: [['type', '관계'], ['basis', '근거']],
+  relation: [['type', '관계']],
   issue: [['status'], ['owner_person_id', '담당'], ['due', '답할 기한'], ['follow_on', '다시 볼 날']],
 };
 
@@ -70,20 +69,6 @@ function SmallDialog({ title, children, onClose, onSubmit, submitLabel, busy, er
           <button type="submit" className="btn primary" disabled={busy}>{busy ? '처리하는 중…' : submitLabel}</button></div>
       </form>
     </div>
-  );
-}
-
-function PostponeDialog({ meeting, onClose, onDone }) {
-  const [to, setTo] = useState(meeting.starts_at || '');
-  const [reason, setReason] = useState('');
-  const [err, setErr] = useState('');
-  return (
-    <SmallDialog title="일정 변경" onClose={onClose} submitLabel="옮기기" err={err}
-      onSubmit={() => { if (!to) { setErr('새 일시를 넣으세요.'); return; } if (to === meeting.starts_at) { setErr('지금 일시와 같습니다.'); return; } onDone(to, reason.trim() || null); }}>
-      <p className="m">같은 회차의 일시만 바꾸고 이력을 남깁니다. 지금: {fmtD(meeting.starts_at)}</p>
-      <div className="frow"><label htmlFor="pp-to">새 일시</label><input id="pp-to" type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} autoFocus /></div>
-      <div className="frow"><label htmlFor="pp-r">이유</label><input id="pp-r" type="text" value={reason} onChange={(e) => setReason(e.target.value)} /></div>
-    </SmallDialog>
   );
 }
 
@@ -173,7 +158,7 @@ function ShareSettings({ notify }) {
 function SettingsView({ ctx, notify }) {
   return (
     <div className="limit narrow">
-      <div className="pagehead"><h1>설정</h1></div>
+      <div className="pagehead"><h1>운영 기록 설정</h1></div>
       <section className="panel settings">
         <PeopleList ctx={ctx} />
         <ChoicesEditor ctx={ctx} notify={notify} />
@@ -183,7 +168,7 @@ function SettingsView({ ctx, notify }) {
   );
 }
 
-/** source/readOnly/viewOwner = 남의 기록을 볼 때(보기 전용). who = 풍선 도움말 '본 화면' 기록을 사람마다 나누는 열쇠(사번). */
+/** source/readOnly/viewOwner = 남의 기록을 볼 때(보기 전용). who = 보고 있는 사람 사번. */
 export default function OpsWorkspace({ onSwitch = null, who = '', source = null, readOnly = false, viewOwner = null }) {
   const data = useOpsData(source);
   const { db } = data;
@@ -192,14 +177,12 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
   const [{ tab: hashTab, id: routeId }, setRoute] = useState(readHash);
   const tab = readOnly && hashTab === 'settings' ? 'home' : hashTab;
   const [range, setRange] = useState(7);
-  const [ui, setUiState] = useState(() => ({ homeAct: 'due', homeTodo: 'decide', weekOpen: null, act: { kind: 'open', owner: null }, iss: { kind: 'open', q: '' }, series: null, meeting: readHash().tab === 'meet' ? readHash().id : null, strat: { tab: 'table', area: null, org: null }, meetMode: 'by', hist: { series: '', period: '1y', q: '' } }));
+  const [ui, setUiState] = useState(() => ({ act: { kind: 'open', owner: null }, iss: { kind: 'open', q: '' }, series: null, meeting: readHash().tab === 'meet' ? readHash().id : null, strat: { tab: 'table', area: null }, meetMode: 'by', hist: { series: '', period: '1y', q: '' } }));
   const [drawer, setDrawer] = useState(null);           // { type: 'action'|'task'|'issue', id }
   const [form, setForm] = useState(null);               // { initial, focus, title }
-  const [dialog, setDialog] = useState(null);           // { type: 'postpone'|'upload', meeting }
+  const [dialog, setDialog] = useState(null);           // { type: 'upload'|'result', meeting }
   const formReturn = useRef(null);                     // 고치기 창을 닫으면 초점을 돌려줄 곳(서랍 안의 단추일 수도 있다)
   const [toast, setToast] = useState(null);
-  const [coachReplay, setCoachReplay] = useState(0);
-  useEffect(() => { setCoachReplay(0); }, [tab]);   // 다시 보기는 그 화면에서 한 번만
   const toastTimer = useRef(0);
   const back = useRef(null);
   const lastFocus = useRef(null);
@@ -273,7 +256,7 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
   const withHistory = (prev, next) => {
     const fields = HISTORY_FIELDS[next.kind] || [];
     const changes = prev
-      ? fields.filter(([f]) => (prev[f] ?? null) !== (next[f] ?? null) && !(f === 'report_status' && !next.report_required))
+      ? fields.filter(([f]) => (prev[f] ?? null) !== (next[f] ?? null))
         .map(([f, label]) => (label ? label + ' ' : '') + show(f, prev[f]) + ' → ' + show(f, next[f]))
       : (HISTORY_FIELDS[next.kind] || next.kind === 'decision' ? [next.supersedes_id ? '앞선 결정을 바꿈' : '생성'] : []);
     if (next.kind === 'org' && prev && prev.name && prev.name !== next.name) {
@@ -352,7 +335,7 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
     return changed;
   };
 
-  // 보기 전용: 고치기 창, 상태 바꾸기, 일정 변경, 올리기를 열지 않고 알린다(서버에도 쓰기 길이 없다).
+  // 보기 전용: 고치기 창, 상태 바꾸기, 올리기를 열지 않고 알린다(서버에도 쓰기 길이 없다).
   const viewOnly = useCallback(() => { notify('보기 전용입니다. ' + viewOwner + ' 님의 예제는 고칠 수 없습니다.'); }, [notify, viewOwner]);
   const edit = useCallback((record, focus, title) => {
     if (readOnly) { viewOnly(); return; }
@@ -411,11 +394,7 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
       const cur = data.get(x.id) || x;
       try { await saveRecord({ ...cur, log: [...(cur.log || []), { id: newId(), ...entry }] }, data.rev(x.id)); notify('경과를 적었습니다.'); } catch (e) { fail(e); throw e; }
     },
-    addIssueChild: (x) => add('issue', { parent_id: x.id, org_id: x.org_id || null, requester: x.requester || null, target: x.target || null,
-      task_ids: [...(x.task_ids || [])], area_ids: [...(x.area_ids || [])], owner_person_id: x.owner_person_id || null }, '이어진 문제 적기'),
-    openOrg: (id) => { setUi({ strat: { tab: 'org', area: null, org: id } }); go('strat'); },
-    openArea: (id) => { setUi({ strat: { tab: 'map', area: id, org: null } }); go('strat'); },
-    postpone: (m) => { if (readOnly) { viewOnly(); return; } remember(); setDialog({ type: 'postpone', meeting: m }); },
+    openArea: (id) => { setUi({ strat: { tab: 'map', area: id } }); go('strat'); },
     upload: (m) => { if (readOnly) { viewOnly(); return; } remember(); setDialog({ type: 'upload', meeting: m }); },
     finishMeeting: (m) => { if (readOnly) { viewOnly(); return; } remember(); setDialog({ type: 'result', meeting: m }); },
     readOnly,
@@ -436,14 +415,11 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
   let drawerBody = null;
   if (dr && drawer.type === 'action') {
     const step = dr.work_status === '미착수' ? ['진행', '진행 시작'] : dr.work_status === '진행' ? ['조치 완료', '조치 완료'] : null;
-    const canReply = dr.work_status === '조치 완료' && dr.report_required && dr.report_status !== '회신 완료';
     drawerBody = {
       title: dr.text, label: '회의 할 일 상세',
       strip: <><div><ActState x={dr} /></div><div className="toolbar">
         {step && <button type="button" className="btn primary" onClick={() => change(dr, { work_status: step[0] }, (s) => (s.work_status === '조치 완료'
-          ? (s.report_required && s.report_status !== '회신 완료' ? '조치 완료로 바꿨습니다. 회신 전이라 미회신 약속에 남습니다.' : '조치 완료로 바꿔 종결했습니다.')
-          : '진행으로 바꿨습니다.'))}>{step[1]}</button>}
-        {canReply && <button type="button" className="btn green" onClick={() => change(dr, { report_status: '회신 완료', reported_meeting_id: replyPlan(db, dr)?.id || null }, () => '회신 완료로 바꿔 종결했습니다.')}>회신 완료</button>}
+          ? '조치 완료로 바꿔 끝냈습니다.' : '진행으로 바꿨습니다.'))}>{step[1]}</button>}
         <button type="button" className="btn" onClick={() => edit(dr)}>고치기</button></div></>,
       body: <ActionDetail ctx={ctx} x={dr} />,
     };
@@ -477,16 +453,10 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
   return (
     <div className="lb-root">
       <div ref={back}>
-        <div className="lbbar"><div className="wrap">
+        {(readOnly || onSwitch) && <div className="lbbar"><div className="wrap">
           <span className={'badge' + (readOnly ? ' lb-viewonly-badge' : '')}>{readOnly ? viewOwner + ' 님의 예제, 보기 전용' : '내 운영 기록'}</span>
-          <span className="today">{fmtD(today)}</span>
-          <div className="who">
-            {COACH[tab] && <button type="button" className="lockbtn" onClick={() => setCoachReplay((n) => n + 1)} title="이 화면의 풍선 도움말을 다시 봅니다">도움말</button>}
-            <button type="button" className={'lockbtn' + (tab === 'guide' ? ' on' : '')} aria-current={tab === 'guide' ? 'page' : undefined} onClick={() => go('guide')}>사용법</button>
-            {!readOnly && <button type="button" className={'lockbtn' + (tab === 'settings' ? ' on' : '')} aria-current={tab === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>설정</button>}
-            {onSwitch && <button type="button" className="lockbtn" onClick={onSwitch} title="내 기록이나 다른 사람의 예제를 고릅니다">다른 기록 보기</button>}
-          </div>
-        </div></div>
+          {onSwitch && <div className="who"><button type="button" className="lockbtn" onClick={onSwitch} title="내 기록이나 다른 사람의 예제를 고릅니다">다른 기록 보기</button></div>}
+        </div></div>}
         {loaded && tab === 'home' && <HomeBand ctx={ctx} />}
         <main>
           {loaded && data.broken > 0 && <p className="flagtxt" role="status">모양이 맞지 않아 읽지 못한 기록 {data.broken}건은 건너뛰었습니다.</p>}
@@ -526,45 +496,37 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
           }
         }} />}
 
-      {dialog?.type === 'postpone' && <PostponeDialog meeting={dialog.meeting} onClose={() => { setDialog(null); restore(); }}
-        onDone={async (to, reason) => {
-          const m = dialog.meeting;
-          setDialog(null); restore();
-          try {
-            const base = data.get(m.id) || m;
-            await data.save(reschedule(base, to, { reason, at: nowKst() }), { baseRev: data.rev(m.id) });
-            const savedRev = data.rev(m.id);
-            notify('같은 회차의 일정을 ' + fmtD(to) + '로 옮기고 이력을 남겼습니다.', async () => {
-              const cur = data.get(m.id) || m;
-              try { await data.save({ ...cur, starts_at: m.starts_at, reschedules: m.reschedules || [] }, { baseRev: savedRev }); notify('되돌렸습니다.'); } catch (e) { fail(e); }
-            });
-          } catch (e) { fail(e); }
-        }} />}
-
       {dialog?.type === 'result' && <ResultDialog db={db} meeting={dialog.meeting} onClose={() => { setDialog(null); restore(); }}
-        onSave={async ({ blocks, summary, file }) => {
+        onSave={async ({ blocks, summary, file }, done) => {
+          // 하나 저장할 때마다 done 으로 입력 창에서 뺀다. 중간에 실패해 다시 눌러도 이미 저장한 것을 두 번 만들지 않는다.
           const m = dialog.meeting;
           let decisions = 0, actions = 0;
           let order = db.agendas.filter((a) => a.meeting_id === m.id).reduce((n, a) => Math.max(n, a.order ?? 0), 0);
-          for (const b of blocks) {
+          for (const [i, b] of blocks.entries()) {
             const rows = b.rows.filter((r) => r.text.trim());
             if (!b.decision.trim() && !rows.length) continue;
             let agendaId = b.agenda.id;
             if (!agendaId) {
               order += 1;
-              agendaId = (await saveRecord(blankRecord('agenda', { meeting_id: m.id, order, title: b.title.trim() }))).id;
+              const ag = await saveRecord(blankRecord('agenda', { meeting_id: m.id, order, title: b.title.trim() }));
+              agendaId = ag.id;
+              done.agenda(i, ag);
             }
             if (b.decision.trim()) {
-              await saveRecord(blankRecord('decision', { agenda_id: agendaId, text: b.decision.trim(), reason: b.reason.trim() || null, decided_on: m.starts_at?.slice(0, 10) || today }));
+              const d = await saveRecord(blankRecord('decision', { agenda_id: agendaId, text: b.decision.trim(), reason: b.reason.trim() || null, decided_on: m.starts_at?.slice(0, 10) || today }));
               decisions += 1;
+              done.decision(i, d);
             }
             for (const r of rows) {
-              await saveRecord(blankRecord('action', { source_agenda_id: agendaId, text: r.text.trim(), owner_person_id: r.owner || null, due: r.due || null,
-                report_required: r.report, report_status: r.report ? '회신 전' : '해당 없음' }));
+              await saveRecord(blankRecord('action', { source_agenda_id: agendaId, text: r.text.trim(), owner_person_id: r.owner || null, due: r.due || null }));
               actions += 1;
+              done.row(i, r.key);
             }
           }
-          if (file) await data.uploadMaterial(file, { meeting_id: m.id, agenda_id: null, role: '제출본', submitted_on: m.starts_at?.slice(0, 10) || today });
+          if (file) {
+            await data.uploadMaterial(file, { meeting_id: m.id, agenda_id: null, role: '제출본', submitted_on: m.starts_at?.slice(0, 10) || today });
+            done.file();
+          }
           const cur = data.get(m.id) || m;
           await saveRecord({ ...cur, status: '완료', summary: summary ?? cur.summary ?? null }, data.rev(m.id));
           setDialog(null); restore();
@@ -574,7 +536,6 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
       {dialog?.type === 'upload' && <UploadDialog db={db} meeting={dialog.meeting} onClose={() => { setDialog(null); restore(); }}
         onDone={async (file, meta) => { await data.uploadMaterial(file, meta); setDialog(null); restore(); notify('발표본을 올렸습니다.'); }} />}
 
-      {!overlay && <Coach tab={tab} ready={loaded} replay={coachReplay} who={who} />}
 
       <Toast toast={toast} onUndo={() => { const u = toast?.undo; setToast(null); u?.(); }} />
     </div>

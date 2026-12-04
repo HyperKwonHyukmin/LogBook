@@ -3,10 +3,10 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import {
   todayKst, daysFrom, addDays, groupRecords, filterActions, actionCounts, ACTION_KINDS,
-  isClosed, isOverdue, isUnanswered, homeMeetings, reschedule, lastReschedule, openFromSeries, toAnswer, replyPlan,
-  materialsOf, currentDecisions, pendingDecisions, supportRequests, weeksAhead, peopleSummary,
+  isClosed, isOverdue, homeMeetings,
+  materialsOf, currentDecisions, pendingDecisions,
   areaGrid, areaSummary, orgLookup, orgLabel, areaTrail, agendaAreas, pastMeetings, areaOrgRows, areaGroups, choices, choiceUse,
-  filterIssues, issueCounts, issueChain, issuesOfTask, issueTimeline, taskStage, byTaskStage, isActiveTask,
+  filterIssues, issueCounts, issuesOfTask, issueTimeline, taskStage, byTaskStage, isActiveTask,
 } from './opsFilters.js';
 
 const TODAY = '2026-11-28';
@@ -64,60 +64,36 @@ test('묶기: 모르는 종류와 빈 값은 건너뛴다', () => {
   assert.equal(db.byId.size, 1);
 });
 
-test('종결 규칙: 조치 완료 + (회신 불필요 또는 회신 완료)', () => {
+test('끝남 규칙: 조치 완료면 끝난다(회신 단계는 화면에서 뺐다)', () => {
   const db = sample();
-  assert.deepEqual(ids(filterActions(db, { kind: 'closed', today: TODAY })).sort(), ['x6', 'x8']);
-  // 조치 완료 + 회신 전 은 종결이 아니고 미회신 약속에 남는다
-  const x3 = db.byId.get('x3');
-  assert.equal(isClosed(x3), false);
-  assert.equal(isUnanswered(x3), true);
-  assert.ok(ids(filterActions(db, { kind: 'waiting', today: TODAY })).includes('x3'));
-  assert.ok(ids(filterActions(db, { kind: 'open', today: TODAY })).includes('x3'));
+  assert.deepEqual(ids(filterActions(db, { kind: 'closed', today: TODAY })).sort(), ['x3', 'x6', 'x8']);
+  // 옛 기록에 '회신 전'이 남아 있어도 조치 완료면 끝남
+  assert.equal(isClosed(db.byId.get('x3')), true);
+  assert.ok(!ids(filterActions(db, { kind: 'open', today: TODAY })).includes('x3'));
 });
 
-test('기한 초과: 조치를 끝낸 건은 기한이 지나도 세지 않는다', () => {
+test('기한 지남: 끝낸 할 일은 기한이 지나도 세지 않는다', () => {
   const db = sample();
   assert.equal(isOverdue(db.byId.get('x2'), TODAY), true);
   assert.equal(isOverdue(db.byId.get('x3'), TODAY), false);
   assert.equal(isOverdue(db.byId.get('x8'), TODAY), false);
-  assert.equal(actionCounts(db, { today: TODAY }).overdue, 1);
-  assert.ok(!ids(filterActions(db, { kind: 'due', today: TODAY })).includes('x3'));
+  assert.deepEqual(ids(filterActions(db, { kind: 'overdue', today: TODAY })), ['x2']);
 });
 
-test('7일 기간: 기본은 7일, 지난 미결 건은 기간과 상관없이 남는다', () => {
+test('거르기 숫자 = 그 거르기 목록의 길이(모든 담당)', () => {
   const db = sample();
-  assert.deepEqual(ids(filterActions(db, { kind: 'due', today: TODAY })), ['x2', 'x1', 'x4']);
-  assert.deepEqual(ids(filterActions(db, { kind: 'due', today: TODAY, days: 30 })), ['x2', 'x1', 'x4', 'x7']);
-  // 기간 경계: 7일 뒤는 들어가고 8일 뒤는 빠진다
-  const edge = groupRecords([
-    { kind: 'action', id: 'e7', due: D(7), work_status: '진행' },
-    { kind: 'action', id: 'e8', due: D(8), work_status: '진행' },
-    { kind: 'action', id: 'old', due: D(-400), work_status: '미착수' },
-  ]);
-  assert.deepEqual(ids(filterActions(edge, { kind: 'due', today: TODAY })), ['old', 'e7']);
-});
-
-test('홈 숫자 = 그 숫자를 눌렀을 때 열리는 목록의 길이(모든 거르기·기간·담당)', () => {
-  const db = sample();
-  for (const days of [7, 14, 30]) {
-    for (const owner of [null, 'p1', 'p2']) {
-      const counts = actionCounts(db, { today: TODAY, days, owner });
-      for (const kind of Object.keys(ACTION_KINDS)) {
-        assert.equal(counts[kind], filterActions(db, { kind, today: TODAY, days, owner }).length, kind + '/' + days + '/' + owner);
-      }
+  for (const owner of [null, 'p1', 'p2']) {
+    const counts = actionCounts(db, { today: TODAY, owner });
+    for (const kind of Object.keys(ACTION_KINDS)) {
+      assert.equal(counts[kind], filterActions(db, { kind, today: TODAY, owner }).length, kind + '/' + owner);
     }
   }
-  assert.deepEqual(actionCounts(db, { today: TODAY }), { open: 6, due: 3, waiting: 3, missing: 2, closed: 2, overdue: 1 });
+  assert.deepEqual(actionCounts(db, { today: TODAY }), { open: 5, overdue: 1, closed: 3 });
 });
 
 test('목록 순서: 기한 빠른 순, 기한 없는 건 맨 뒤', () => {
   const db = sample();
-  assert.deepEqual(ids(filterActions(db, { kind: 'open', today: TODAY })), ['x2', 'x3', 'x1', 'x4', 'x7', 'x5']);
-});
-
-test('담당·기한 미정: 열린 조치만', () => {
-  const db = sample();
-  assert.deepEqual(ids(filterActions(db, { kind: 'missing', today: TODAY })), ['x4', 'x5']);
+  assert.deepEqual(ids(filterActions(db, { kind: 'open', today: TODAY })), ['x2', 'x1', 'x4', 'x7', 'x5']);
 });
 
 test('모르는 거르기와 today 없음은 오류', () => {
@@ -133,43 +109,6 @@ test('홈 띠: lead 회의체가 주 보고 회의, 나머지는 지켜보는 �
   assert.deepEqual(ids(others), ['m3']); // m4 는 안 보는 회의체, m5 는 취소
 });
 
-test('연기된 회차: 같은 번호로 일시만 바뀌고 이력이 남는다, 원본은 그대로', () => {
-  const db = sample();
-  const m3 = db.byId.get('m3');
-  const moved = reschedule(m3, D(12, '09:00'), { reason: '일정 겹침', at: TODAY });
-  assert.equal(moved.id, 'm3');
-  assert.equal(moved.starts_at, D(12, '09:00'));
-  assert.deepEqual(lastReschedule(moved), { from: D(2, '09:00'), to: D(12, '09:00'), reason: '일정 겹침', at: TODAY });
-  assert.equal(m3.starts_at, D(2, '09:00'));
-  assert.equal(m3.reschedules.length, 0);
-  assert.equal(reschedule(moved, moved.starts_at), moved);
-  // 다시 묶으면 홈 순서와 4주 마감에 새 일시가 반영된다
-  const db2 = groupRecords([...db.byId.values()].map((r) => (r.id === 'm3' ? { ...moved, material_due: D(10) } : r)));
-  assert.deepEqual(ids(homeMeetings(db2).others), ['m3']);
-  assert.equal(homeMeetings(db2).main.id, 'm2');
-  const week1 = weeksAhead(db2, TODAY)[1].items.filter((i) => i.type === 'material');
-  assert.deepEqual(week1.map((i) => i.record.id), ['m3']);
-  assert.throws(() => reschedule(m3, ''));
-});
-
-test('답할 약속: 지난 회차의 열린 조치 + 안건에 연결한 조치, 종결은 빠진다', () => {
-  const db = sample();
-  const m2 = db.byId.get('m2');
-  assert.deepEqual(ids(openFromSeries(db, m2)).sort(), ['x1', 'x2', 'x3', 'x4', 'x5', 'x7']);
-  assert.deepEqual(ids(toAnswer(db, m2)), ['x2', 'x3', 'x1', 'x4', 'x7', 'x5']);
-  // 회신 완료로 바꾸면 종결 → 두 회차 어디서 봐도 빠진다
-  const done = groupRecords([...db.byId.values()].map((r) => (r.id === 'x3' ? { ...r, report_status: '회신 완료', reported_meeting_id: 'm2' } : r)));
-  assert.ok(!ids(toAnswer(done, done.byId.get('m2'))).includes('x3'));
-  assert.ok(ids(filterActions(done, { kind: 'closed', today: TODAY })).includes('x3'));
-  assert.ok(!ids(filterActions(done, { kind: 'waiting', today: TODAY })).includes('x3'));
-});
-
-test('회신할 회의: 연결한 예정 회의, 없으면 null', () => {
-  const db = sample();
-  assert.equal(replyPlan(db, db.byId.get('x3')).id, 'm2');
-  assert.equal(replyPlan(db, db.byId.get('x1')), null);
-});
-
 test('발표본: 새 판은 그 회차에만, 지난 회차는 당시 제출본', () => {
   const db = sample();
   assert.equal(materialsOf(db, db.byId.get('m1')).submitted.file_name, 'v3.pptx');
@@ -181,29 +120,6 @@ test('결정 대기: 바꾼 결정은 유효, 취소된 회의는 뺀다', () =>
   const db = sample();
   assert.deepEqual(ids(currentDecisions(db)), ['d2']);
   assert.deepEqual(pendingDecisions(db).map((o) => o.agenda.id), ['a2']);
-});
-
-test('지원 요청과 4주 마감: 보류·종료 과제와 끝낸 조치는 뺀다', () => {
-  const db = sample();
-  assert.deepEqual(ids(supportRequests(db)), ['t1']);
-  const weeks = weeksAhead(db, TODAY);
-  assert.equal(weeks.length, 4);
-  assert.deepEqual(weeks[0].items.map((i) => i.record.id), ['t3', 'x1', 'm2', 'x4']);
-  assert.deepEqual(weeks[1].items.map((i) => i.record.id), ['t1']);
-  assert.deepEqual(weeks[2].items.map((i) => i.record.id), ['x7']);
-  assert.equal(weeks[0].from, TODAY);
-  assert.equal(weeks[3].to, D(27));
-});
-
-test('사람: 열린 조치와 기간 안 마감은 후속조치 목록과 같은 조건', () => {
-  const db = sample();
-  const rows = peopleSummary(db, { today: TODAY });
-  const p1 = rows.find((r) => r.person.id === 'p1');
-  assert.deepEqual(ids(p1.tasks), ['t1', 't3']);
-  assert.equal(p1.open, filterActions(db, { kind: 'open', today: TODAY, owner: 'p1' }).length);
-  assert.equal(p1.open, 3);
-  assert.equal(p1.dueSoon, 1);
-  assert.equal(rows.find((r) => r.person.id === 'p2').dueSoon, 1);
 });
 
 // ── 2차: 전략 지도 ──────────────────────────────────────────────────────
@@ -277,13 +193,11 @@ test('업무영역 추적: 과제 → 안건 → 결정·조치 시간순, 전�
   assert.deepEqual(tr.tactics.map((t) => t.id), ['tc2', 'tc1']);
 });
 
-test('홈 연결: 결정 대기에 영역 이름, 4주 마감에 진행 중 전술만', () => {
+test('결정 대기에 영역 이름', () => {
   const db = strategy();
   const pend = pendingDecisions(db);
   assert.deepEqual(pend.map((p) => [p.agenda.id, p.areas.map((a) => a.id)]), [['a2', ['ar1']]]);
   assert.deepEqual(agendaAreas(db, db.byId.get('a1')).map((a) => a.id), ['ar1']);   // 과제를 거쳐
-  const items = weeksAhead(db, TODAY)[0].items.filter((i) => i.type === 'tactic');
-  assert.deepEqual(items.map((i) => i.record.id), ['tc1']);
 });
 
 test('지난 회의 이력: 지난 날짜·완료·취소만, 최근 것부터, 결정·할 일·발표본 묶음, 찾기', () => {
@@ -293,7 +207,7 @@ test('지난 회의 이력: 지난 날짜·완료·취소만, 최근 것부터, 
   const m1 = rows.find((r) => r.meeting.id === 'm1');
   assert.deepEqual(m1.decisions.map((d) => d.id), ['d2']);              // 바뀐 결정은 지금 것만
   assert.equal(m1.actions.length, 8);
-  assert.equal(m1.openActions, 6);
+  assert.equal(m1.openActions, 5);                       // 조치 완료(x3, x6, x8)는 끝남
   assert.equal(m1.materials[0].file_name, 'v3.pptx');
   assert.deepEqual(pastMeetings(db, { today: TODAY, series: 's2' }).map((r) => r.meeting.id), ['m5']);
   assert.deepEqual(pastMeetings(db, { today: TODAY, q: 'V3' }).map((r) => r.meeting.id), ['m1']);   // 발표본 이름으로도 찾는다
@@ -357,13 +271,8 @@ test('현업 문제: 해결해도 남고, 다시 볼 날은 해결한 문제에�
   assert.deepEqual(ids(filterIssues(db, { kind: 'all', today: TODAY, q: '가온 뒤틀림' })), ['i1']);
   const c = issueCounts(db, { today: TODAY });
   assert.equal(c.open, 4); assert.equal(c.overdue, 1); assert.equal(c.all, 5);
-  assert.deepEqual(ids(issueChain(db, db.byId.get('i2')).before), ['i1']);
-  assert.deepEqual(ids(issueChain(db, db.byId.get('i1')).after), ['i2']);
-  assert.deepEqual(ids(issueChain(db, db.byId.get('i4')).before), ['i5']);   // 고리가 있어도 멈춘다
   assert.deepEqual(ids(issuesOfTask(db, 't1')), ['i2', 'i1']);
   assert.deepEqual(issueTimeline(db.byId.get('i1')).map((r) => r.type), ['log', 'change']);
-  const w = weeksAhead(db, TODAY, 2);
-  assert.deepEqual(w[0].items.map((it) => it.type + ':' + it.record.id), ['follow:i1']);
   assert.throws(() => filterIssues(db, { kind: 'x', today: TODAY }));
 });
 test('기술 성숙도: 예전 상태는 바꿔 읽고, 중단만 쉬는 기술, 목록은 성숙도 순', () => {

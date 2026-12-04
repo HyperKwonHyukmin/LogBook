@@ -15,9 +15,6 @@ const KIND_TO_LIST = {
 };
 
 export const WORK_DONE = '조치 완료';
-export const REPORT_DONE = '회신 완료';
-export const REPORT_WAITING = '회신 전';
-export const REPORT_NONE = '해당 없음';
 export const MEETING_PLANNED = '예정';
 export const MEETING_DONE = '완료';
 export const MEETING_CANCELLED = '취소';
@@ -82,31 +79,24 @@ const get = (db, id) => (id ? db.byId.get(id) || null : null);
 
 export const isWorkDone = (x) => x.work_status === WORK_DONE;
 
-/** 종결 = 조치를 끝냈고, 회신이 필요하면 회신까지 끝남. */
-export const isClosed = (x) => isWorkDone(x) && (!x.report_required || x.report_status === REPORT_DONE);
+/** 끝남 = 조치 완료. 회신 단계(report_required, report_status)는 화면에서 뺐다(2026-12-04 연구실 운영으로 바뀌며 덜어냄).
+ *  옛 기록에 남은 회신 값은 지우지 않지만 끝남 판정에는 쓰지 않는다. */
+export const isClosed = (x) => isWorkDone(x);
 
-/** 회신이 필요한데 아직 회신하지 않은 약속. 조치를 끝냈어도 남는다. */
-export const isUnanswered = (x) => !!x.report_required && x.report_status !== REPORT_DONE;
-
-/** 기한 초과. 조치를 끝낸 건은 기한이 지나도 세지 않는다(남은 일은 회신뿐). */
+/** 기한 지남. 끝낸 할 일은 기한이 지나도 세지 않는다. */
 export const isOverdue = (x, today) => !isWorkDone(x) && !!x.due && daysFrom(x.due, today) < 0;
 
-/** 기한 임박, 초과: 조치가 남았고 기한이 days 일 안이거나 이미 지남. 지난 건은 기간과 상관없이 늘 들어간다. */
-export const isDueSoon = (x, today, days = DEFAULT_DAYS) => !isWorkDone(x) && !!x.due && daysFrom(x.due, today) <= days;
-
 export const ACTION_KINDS = {
-  open: { label: '열린 조치', test: (x) => !isClosed(x) },
-  due: { label: '기한 임박, 초과', test: (x, o) => isDueSoon(x, o.today, o.days) },
-  waiting: { label: '미회신 약속', test: (x) => isUnanswered(x) },
-  missing: { label: '담당이나 기한 미정', test: (x) => !isClosed(x) && (!x.owner_person_id || !x.due) },
-  closed: { label: '종결', test: (x) => isClosed(x) },
+  open: { label: '열린 할 일', test: (x) => !isClosed(x) },
+  overdue: { label: '기한 지남', test: (x, o) => isOverdue(x, o.today) },
+  closed: { label: '끝남', test: (x) => isClosed(x) },
 };
 
 function actionOptions(opts) {
   const kind = opts.kind || 'open';
   if (!ACTION_KINDS[kind]) throw new Error('모르는 거르기: ' + kind);
   if (!opts.today) throw new Error('today 가 필요합니다');
-  return { kind, today: opts.today, days: opts.days || DEFAULT_DAYS, owner: opts.owner || null };
+  return { kind, today: opts.today, owner: opts.owner || null };
 }
 
 /** 후속조치 목록. 홈의 숫자도 이 함수의 길이로 센다. 기한 순(기한 없는 건 맨 뒤). */
@@ -119,19 +109,13 @@ export function filterActions(db, opts) {
 }
 
 /** 거르기 단추에 붙는 건수. 각 숫자는 filterActions(같은 조건).length 와 같다. */
-export function actionCounts(db, { today, days = DEFAULT_DAYS, owner = null }) {
+export function actionCounts(db, { today, owner = null }) {
   const out = {};
-  for (const kind of Object.keys(ACTION_KINDS)) out[kind] = filterActions(db, { kind, today, days, owner }).length;
-  out.overdue = filterActions(db, { kind: 'due', today, days, owner }).filter((x) => isOverdue(x, today)).length;
+  for (const kind of Object.keys(ACTION_KINDS)) out[kind] = filterActions(db, { kind, today, owner }).length;
   return out;
 }
 
 // ── 회의 ────────────────────────────────────────────────────────────────
-
-const meetingOf = (db, x) => {
-  const agenda = get(db, x.source_agenda_id);
-  return agenda ? get(db, agenda.meeting_id) : null;
-};
 
 /** 홈 띠: 지켜보는 회의체의 예정 회차. lead 회의체의 가장 빠른 회차가 주 보고 회의, 나머지는 시간순. */
 export function homeMeetings(db, { others = 3 } = {}) {
@@ -142,50 +126,9 @@ export function homeMeetings(db, { others = 3 } = {}) {
   return { main, others: up.filter((m) => m !== main).slice(0, others) };
 }
 
-/** 연기: 같은 회차의 일시를 바꾸고 이력을 남긴 새 객체를 돌려준다(원본은 그대로). */
-export function reschedule(meeting, to, { reason = null, at } = {}) {
-  if (!to) throw new Error('새 일시가 필요합니다');
-  if (to === meeting.starts_at) return meeting;
-  const entry = { from: meeting.starts_at, to, reason, at: at || null };
-  return { ...meeting, starts_at: to, reschedules: [...(meeting.reschedules || []), entry] };
-}
-
-/** 마지막 연기 기록(없으면 null). 홈 띠의 'x/y에서 연기' 표시에 쓴다. */
-export const lastReschedule = (meeting) => (meeting.reschedules?.length ? meeting.reschedules[meeting.reschedules.length - 1] : null);
-
-/** 같은 회의체의 지난 회차(시작 시각이 앞선 회차)에서 나와 아직 열린 조치. */
-export function openFromSeries(db, meeting) {
-  const prev = new Set(db.meetings
-    .filter((o) => o.id !== meeting.id && o.series_id === meeting.series_id && o.starts_at && o.starts_at < meeting.starts_at)
-    .map((o) => o.id));
-  return db.actions.filter((x) => !isClosed(x) && prev.has(meetingOf(db, x)?.id));
-}
-
 export const agendasOf = (db, meeting) => db.agendas
   .filter((a) => a.meeting_id === meeting.id)
   .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-
-/** 이 회의에서 답할 약속 = 지난 회차의 열린 조치 + 이 회의 안건에 연결한 열린 조치. */
-export function toAnswer(db, meeting) {
-  const ids = new Set(openFromSeries(db, meeting).map((x) => x.id));
-  for (const a of agendasOf(db, meeting)) {
-    for (const id of a.carried_action_ids || []) {
-      const x = get(db, id);
-      if (x && x.kind === 'action' && !isClosed(x)) ids.add(id);
-    }
-  }
-  return db.actions.filter((x) => ids.has(x.id)).sort(byDue);
-}
-
-/** 이 조치를 어느 예정 회의에서 회신하기로 했나(가장 빠른 회의). 없으면 null. */
-export function replyPlan(db, action) {
-  const planned = db.agendas
-    .filter((a) => (a.carried_action_ids || []).includes(action.id))
-    .map((a) => get(db, a.meeting_id))
-    .filter((m) => m && m.status === MEETING_PLANNED)
-    .sort(byStart);
-  return planned[0] || null;
-}
 
 /** 회차의 발표본. 제출본은 회차에 고정되므로 이 회차에 걸린 기록만 본다(다른 회차의 새 판은 섞이지 않는다). */
 export function materialsOf(db, meeting) {
@@ -219,16 +162,9 @@ export const isActiveTask = (t) => taskStage(t) !== TASK_STOPPED;
 export const byTaskStage = (a, b) => [...TASK_STAGES, TASK_STOPPED].indexOf(taskStage(a)) - [...TASK_STAGES, TASK_STOPPED].indexOf(taskStage(b)) || (a.title || '').localeCompare(b.title || '', 'ko');
 export const activeTasks = (db) => db.tasks.filter(isActiveTask);
 
-/** 지원 요청: 요청사항이 적힌 진행 중 과제. 이정표 기한 순. */
-export function supportRequests(db) {
-  return db.tasks
-    .filter((t) => t.request && isActiveTask(t))
-    .sort(byText('milestone_due'));
-}
-
 // ── 현업(실무 문제 대응) ──────────────────────────────────────────────────
 // 회의 할 일(action)과 따로: 설계부 요청·실무에서 생긴 문제를 접수부터 해결, 그 뒤 다시 볼 것까지 남긴다.
-// 해결해도 지우지 않는다(기록). 다시 볼 날(follow_on)은 해결한 문제에도 걸 수 있고, 이어진 문제는 parent_id 로 잇는다.
+// 해결해도 지우지 않는다(기록). 다시 볼 날(follow_on)은 해결한 문제에도 걸 수 있다. (이어진 문제 parent_id 는 2026-12-04 화면에서 뺐다.)
 
 export const ISSUE_STATUSES = ['접수', '대응 중', '해결', '보류'];
 export const ISSUE_SOLVED = '해결';
@@ -265,16 +201,6 @@ export function issueCounts(db, { today, days = DEFAULT_DAYS }) {
   return out;
 }
 
-/** 이어진 문제: 앞선 문제들(가까운 것부터, 고리가 있어도 멈춘다)과 바로 이어진 문제들(접수일 순). */
-export function issueChain(db, issue) {
-  const before = [];
-  const seen = new Set([issue.id]);
-  let p = get(db, issue.parent_id);
-  while (p && p.kind === 'issue' && !seen.has(p.id)) { before.push(p); seen.add(p.id); p = get(db, p.parent_id); }
-  const after = db.issues.filter((x) => x.parent_id === issue.id && x.id !== issue.id).sort(byText('received_on'));
-  return { before, after };
-}
-
 /** 이 기술과 이어진 현업 문제(최근 것부터). 같은 기술에서 문제가 되풀이되는지 본다. */
 export const issuesOfTask = (db, taskId) => db.issues.filter((x) => (x.task_ids || []).includes(taskId))
   .sort((a, b) => -byText('received_on')(a, b));
@@ -286,37 +212,6 @@ export function issueTimeline(issue) {
     ...(issue.history || []).filter((h) => h.text !== '생성').map((h, i) => ({ on: h.at, text: h.text, type: 'change', n: 1000 + i })),   // 생성은 접수일과 겹친다
   ];
   return rows.sort((a, b) => ((a.on || '') < (b.on || '') ? -1 : (a.on || '') > (b.on || '') ? 1 : a.n - b.n));
-}
-
-// ── 향후 몇 주 마감 ──────────────────────────────────────────────────────
-
-/** 오늘부터 7일씩 끊은 주마다 조치 기한, 과제 이정표, 자료 제출일. 끝낸 조치·쉬는 과제·예정 아닌 회의는 뺀다. */
-export function weeksAhead(db, today, weeks = 4) {
-  return Array.from({ length: weeks }, (_, w) => {
-    const lo = w * 7, hi = lo + 6;
-    const inWeek = (s) => !!s && daysFrom(s, today) >= lo && daysFrom(s, today) <= hi;
-    const items = [
-      ...db.actions.filter((x) => !isWorkDone(x) && inWeek(x.due)).map((x) => ({ type: 'action', date: x.due, record: x })),
-      ...db.tasks.filter((t) => isActiveTask(t) && inWeek(t.milestone_due)).map((t) => ({ type: 'milestone', date: t.milestone_due, record: t })),
-      ...db.meetings.filter((m) => m.status === MEETING_PLANNED && inWeek(m.material_due)).map((m) => ({ type: 'material', date: m.material_due, record: m })),
-      ...(db.tactics || []).filter((t) => isActiveTactic(t) && inWeek(t.due)).map((t) => ({ type: 'tactic', date: t.due, record: t })),
-      ...(db.issues || []).filter((x) => isIssueOpen(x) && inWeek(x.due)).map((x) => ({ type: 'issue', date: x.due, record: x })),
-      ...(db.issues || []).filter((x) => inWeek(x.follow_on)).map((x) => ({ type: 'follow', date: x.follow_on, record: x })),
-    ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-    return { week: w, from: addDays(today, lo), to: addDays(today, hi), items };
-  });
-}
-
-// ── 사람 ────────────────────────────────────────────────────────────────
-
-/** 사람 화면의 한 줄: 맡은 진행 과제, 열린 조치 수, 기간 안 마감 수(기한 임박, 초과와 같은 조건). */
-export function peopleSummary(db, { today, days = DEFAULT_DAYS }) {
-  return db.people.map((p) => ({
-    person: p,
-    tasks: activeTasks(db).filter((t) => t.owner_person_id === p.id),
-    open: filterActions(db, { kind: 'open', today, owner: p.id }).length,
-    dueSoon: filterActions(db, { kind: 'due', today, days, owner: p.id }).length,
-  }));
 }
 
 // ── 2차: 연구실 전략 지도 ────────────────────────────────────────────────
