@@ -120,7 +120,8 @@ def test_ground_caveats_drops_added_followups_and_invented():
         "2937호선의 반목 변형 문제를 계기로 한 해석이라 다른 선종에 그대로 적용하기 어렵다. [S2]",
         "용접부 잔류응력은 추가 검토가 필요하다. [S1]",   # 발췌에 '추가 검토' 가 있으면 둔다
     ], ex)
-    assert [d["reason"] for d in dropped] == ["added_followup", "added_followup", "low_overlap"]
+    # 셋째('따로 확인해야 한다')는 v3 에서 머리말 없는 일반론으로 잡힌다(앞부분이 적용 범위가 아니라 자르지도 않는다)
+    assert [d["reason"] for d in dropped] == ["added_followup", "added_followup", "added_followup"]
     assert dropped[0]["text"].startswith("해석은 전선")
     assert len(kept) == 4 and kept[0].startswith("선체를") and kept[-1].startswith("용접부")
     # 다른 발췌를 인용하면 그 발췌로만 잰다(S2 를 인용하고 S1 의 말을 쓰면 뺀다)
@@ -132,7 +133,7 @@ def test_generate_keeps_dropped_caveats_and_store_migrates(tmp_path):
     chat = fake_chat({"conclusion": "개선 여지가 있음을 확인했다 [S1]", "caveats": [
         "보강 효과는 추가적인 현장 검증이 필요하다 [S1]", "반목 반력 값을 검토했다 [S1]"]})
     d = drafts.generate("반목", [(f, [{"locator": "slide:2", "text": E346}])], chat=chat)
-    assert d["caveats"] == ["반목 반력 값을 검토했다 [S1]"] and d["prompt_version"] == "conclusion-v2"
+    assert d["caveats"] == ["반목 반력 값을 검토했다 [S1]"] and d["prompt_version"] == "conclusion-v3"
     assert d["dropped"] == [{"text": "보강 효과는 추가적인 현장 검증이 필요하다 [S1]", "reason": "added_followup"}]
     assert "일반론" in chat.calls[0][0]["content"]
     # 옛 저장소(dropped 열 없음)도 열면 열을 더한다
@@ -148,6 +149,43 @@ def test_generate_keeps_dropped_caveats_and_store_migrates(tmp_path):
     assert s.latest()[0]["dropped"] == []
     new_id = s.add(2, "E2", d)
     assert s.get(new_id)["dropped"] == d["dropped"]
+
+
+def test_trim_followup_keeps_scope_and_drops_restatement():
+    # 145 시범(2026-12-04)에서 통째로 빠졌던 적용 범위 문장
+    assert drafts.trim_followup("해석은 도킹 및 진수 조건만을 고려하였으며, 다른 조건의 반력은 추가 검토가 필요하다. [S2]") \
+        == "해석은 도킹 및 진수 조건만을 고려하였다. [S2]"
+    assert drafts.trim_followup("하중은 relief valve setting 압력 작용 시의 하중만 고려했으므로 다른 하중 조건에 대해서는 "
+                                "추가 검토가 필요하다. [S1, S3]") == "하중은 relief valve setting 압력 작용 시의 하중만 고려했다. [S1, S3]"
+    assert drafts.trim_followup("족장 길이방향 대칭 조건을 가정하였으며, 실제 설치 환경과의 일치성을 확인하기 위해 추가 검토가 필요하다. [S1]") \
+        == "족장 길이방향 대칭 조건을 가정하였다. [S1]"
+    # 앞부분이 되풀이(적용 범위 아님)이거나 끊을 이음 어미가 없으면 자르지 않는다
+    assert drafts.trim_followup("해석은 유한요소 모델링에 기반하며, 실제 현장 조건과의 일치성을 확인하기 위해 추가 검토가 필요하다. [S1]") is None
+    assert drafts.trim_followup("TP_End_2 등 초기 응력이 허용 응력을 넘는 구성요소는 추가 검토가 필요하다. [S1]") is None
+    ex = [{"id": "S1", "text": ASSUME.replace(" 추가 검토가 필요하다.", "")}]
+    kept, dropped = drafts.ground_caveats(["하중은 정수 중 조건만 적용하였으며, 다른 조건은 추가 검토가 필요하다. [S1]"], ex)
+    assert kept == ["하중은 정수 중 조건만 적용하였다. [S1]"] and dropped[0]["reason"] == "trimmed_followup"
+
+
+def test_generate_retries_then_drops_chinese():
+    f = SimpleNamespace(id=1, name="a.pdf", sha256="s1")
+    reports = [(f, [{"locator": "page:1", "text": GOOD}])]
+    mixed = {"conclusion": "최대應力为177.34 MPa [S1]", "caveats": ["支撑结构 安全 [S1]", "용접부 잔류응력 미고려 [S1]"]}
+    answers = [mixed, {"conclusion": "최대 응력 177.34 MPa [S1]", "caveats": []}]
+    calls = []
+
+    def chat(messages, *, model):
+        calls.append(messages)
+        return json.dumps(answers[len(calls) - 1], ensure_ascii=False)
+    d = drafts.generate("x", reports, chat=chat)
+    assert len(calls) == 2 and calls[1][-1]["content"] == drafts.RETRY_KOREAN and calls[1][-2]["role"] == "assistant"
+    assert d["conclusion"] == "최대 응력 177.34 MPa [S1]" and d["status"] == "new"
+    # 다시 물어도 섞이면 그 문장을 빼고 이유를 남긴다(결론이 빠지면 근거 부족)
+    d = drafts.generate("x", reports, chat=fake_chat(mixed))
+    assert d["status"] == "empty" and d["conclusion"] == ""
+    assert [(x["reason"], x.get("field", "caveat")) for x in d["dropped"]][:2] == [("foreign_script", "conclusion"), ("foreign_script", "caveat")]
+    # 발췌가 쓰는 한자는 옮겨 써도 된다
+    assert not drafts.foreign_script("最大 응력 [S1]", [{"text": "最大 응력 180"}])
 
 
 def test_window_keeps_conclusion_of_long_chunk():

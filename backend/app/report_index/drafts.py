@@ -23,7 +23,9 @@ from ..config import BACKEND_DIR
 from . import factcheck
 
 DEFAULT_PATH = BACKEND_DIR / ".report-search" / "drafts.sqlite3"
-PROMPT_VERSION = "conclusion-v2"   # v2(2026-12-04): 근거에 없는 주의점 빼기(ground_caveats)와 일반론 금지
+PROMPT_VERSION = "conclusion-v3"   # v2(2026-12-04): 근거에 없는 주의점 빼기(ground_caveats)와 일반론 금지
+# v3(2026-12-04, 145 시범 20건 뒤): 한자 섞인 답은 한 번 다시 묻고 그래도 섞이면 뺀다, 영어 용어는 원문 철자,
+# 일반론 꼬리가 붙은 주의점은 앞부분이 적용 범위(…만 고려, 가정)이면 꼬리만 자른다
 CONCLUSION_MAX = 300           # entries.conclusion 열 길이
 MAX_REPORTS = 3                # 자료 하나에서 읽는 보고서 수
 MAX_EXCERPTS = 12
@@ -42,7 +44,14 @@ _PURPOSE = re.compile(r"목적|개요|purpose|objective|introduction|scope", re.
 # 인용한 발췌와 겹치는 두 글자 묶음이 이 비율 미만이면 통째로 지어낸 것으로 본다. 실측: 지어낸 것 0.0~0.35, 근거를 옮긴 것 0.88~1.0,
 # 근거에서 추론한 적용 범위 0.32~0.39 — 그래서 비율은 낮게 두고, 덧붙인 일반론은 아래 낱말로 따로 잡는다
 GROUND_MIN = 0.25
-_FOLLOWUP = re.compile(r"(추가|별도|추후|향후|후속|면밀)\S{0,20}?(검토|검증|확인|계측|해석|연구|평가)")
+# 빈칸을 지운 글에 쓴다. 둘째 갈래는 '확인해야 함', '검토가 필요' 처럼 머리말 없는 일반론(145 시범 E000298)
+_FOLLOWUP = re.compile(r"(추가|별도|추후|향후|후속|면밀)\S{0,20}?(검토|검증|확인|계측|해석|연구|평가)"
+                       r"|(검토|검증|확인|계측)(이|가|을|를)?(필요|해야|하여야)")
+# 꼬리를 자르고 남길 앞부분은 적용 범위나 가정을 말해야 한다('…를 기반으로 이루어졌다' 같은 되풀이는 남기지 않는다)
+_SCOPE = re.compile(r"만을?(고려|적용|검토|해석|반영|평가)|가정|단순화|제외|고려하지|적용하지|반영하지|무시|한정|생략")
+# 한자(중국어). qwen 이 한국어로 쓰다 중국어로 넘어간다(145 시범 E000276, E000298)
+_HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+RETRY_KOREAN = "답에 한자(중국어)가 섞였습니다. 같은 내용을 한국어로만 다시 쓰고 JSON 하나만 답하세요."
 _GOOD_CHAR = re.compile(r"[\uac00-\ud7a3A-Za-z0-9\s.,:;()\[\]%=+\-/~<>°·'\"]")
 
 
@@ -126,6 +135,9 @@ SYSTEM = (
     "핵심 결과(값이 있으면 값과 단위)를 담고 끝에 [S1] 처럼 근거 번호를 붙입니다. 근거가 부족하면 빈 문자열.\n"
     "- caveats: 다시 쓸 때 조심할 가정, 단순화, 적용 범위, 알려진 한계. 발췌문에 적힌 것만 0~3개, 각 항목 끝에 근거 번호. "
     "없으면 빈 목록. '추가 검토가 필요하다', '현장 검증이 필요하다' 같은 일반론은 발췌문에 그 말이 있을 때만 씁니다.\n"
+    "- 모든 문장은 한국어로 씁니다. 한자나 중국어를 쓰지 마세요.\n"
+    "- 영어로 된 기술 용어, 선종, 부재와 장비 이름(예: crude oil, manifold, pipe support)은 번역하거나 소리 나는 대로 "
+    "옮기지 말고 발췌문의 철자 그대로 씁니다.\n"
     "- 머리말, 맺음말, '발췌문에 따르면' 같은 말은 쓰지 마세요."
 )
 
@@ -186,25 +198,80 @@ def _grams(text):
     return {flat[i:i + 2] for i in range(len(flat) - 1)}
 
 
+# 꼬리를 자른 앞 절의 이음 어미 → 맺음(바꿀 수 없으면 자르지 않는다)
+_CLAUSE_ENDS = [
+    (re.compile(r"(였|었|았|했|졌|됐)(으며|으므로|으나|고|는데|지만)$"), r"\1다"),
+    (re.compile(r"하(며|므로|나|고|지만)$"), "한다"),
+    (re.compile(r"되(며|므로|나|고|지만)$"), "된다"),
+    (re.compile(r"이(며|므로|고|나)$"), "이다"),
+]
+
+
+def _close_clause(word):
+    for pattern, ending in _CLAUSE_ENDS:
+        if pattern.search(word):
+            return pattern.sub(ending, word)
+    return None
+
+
+def trim_followup(caveat):
+    """'A 만 고려했으므로 다른 조건은 추가 검토가 필요하다 [S1]' → 'A 만 고려했다. [S1]'. 못 자르면 None.
+
+    일반론 꼬리 바로 앞의 이음 어미(…했으므로, …하였으며)에서 끊고 맺음으로 바꾼다. 앞부분이 적용 범위나 가정이
+    아니면(_SCOPE) 남길 가치가 없어 None."""
+    body = strip_refs(caveat).strip()
+    spots = [i for i, ch in enumerate(body) if not ch.isspace()]
+    m = _FOLLOWUP.search("".join(body[i] for i in spots))
+    if not m:
+        return None
+    words = body[:spots[m.start()]].split()
+    for k in range(len(words) - 1, -1, -1):
+        closed = _close_clause(words[k].rstrip(",;"))
+        if closed:
+            head = " ".join(words[:k] + [closed])
+            break
+    else:
+        return None
+    if not _SCOPE.search(re.sub(r"\s+", "", head)):
+        return None
+    ids = sorted(factcheck.cited_ids(caveat), key=lambda s: int(s[1:]))
+    return f"{head}. [{', '.join(ids)}]"
+
+
 def ground_caveats(caveats, excerpts):
     """주의점마다 인용한 발췌와 대조해 근거 없는 것을 뺀다 → (남긴 것, [{text, reason}]).
 
-    reason: low_overlap(인용한 발췌와 겹치는 말이 GROUND_MIN 미만), added_followup(발췌에 없는 '추가 검토' 류 일반론).
+    reason: low_overlap(인용한 발췌와 겹치는 말이 GROUND_MIN 미만), added_followup(발췌에 없는 '추가 검토' 류 일반론),
+    trimmed_followup(일반론 꼬리만 자르고 앞부분은 남김 — text 는 자르기 전 글).
     뺀 것도 초안과 같이 저장해 시범 화면에 보인다(이 검사가 너무 많이 빼는지 보려고)."""
     by_id = {c["id"]: c["text"] for c in excerpts}
     kept, dropped = [], []
     for caveat in caveats:
         source = " ".join(by_id[i] for i in sorted(factcheck.cited_ids(caveat)) if i in by_id)
-        grams = _grams(caveat)
-        ratio = len(grams & _grams(source)) / len(grams) if grams else 0.0
+        source_grams = _grams(source)
+
+        def overlap(text):
+            grams = _grams(text)
+            return len(grams & source_grams) / len(grams) if grams else 0.0
         flat_caveat, flat_source = re.sub(r"\s+", "", caveat), re.sub(r"\s+", "", source)
         if _FOLLOWUP.search(flat_caveat) and not _FOLLOWUP.search(flat_source):
-            dropped.append({"text": caveat, "reason": "added_followup"})   # 둘 다 걸리면 이쪽이 더 구체적인 이유
-        elif ratio < GROUND_MIN:
+            trimmed = trim_followup(caveat)   # 둘 다 걸리면 이쪽이 더 구체적인 이유
+            if trimmed and overlap(trimmed) >= GROUND_MIN:
+                kept.append(trimmed)
+                dropped.append({"text": caveat, "reason": "trimmed_followup"})
+            else:
+                dropped.append({"text": caveat, "reason": "added_followup"})
+        elif overlap(caveat) < GROUND_MIN:
             dropped.append({"text": caveat, "reason": "low_overlap"})
         else:
             kept.append(caveat)
     return kept, dropped
+
+
+def foreign_script(text, excerpts):
+    """발췌에 없는 한자가 있으면 True(발췌가 한자를 쓰면 그 글자는 옮겨 써도 된다)."""
+    allowed = set(_HAN.findall(" ".join(c["text"] for c in excerpts)))
+    return bool(set(_HAN.findall(text or "")) - allowed)
 
 
 def _drop_sources(m):
@@ -235,9 +302,26 @@ def generate(entry_title, reports, *, chat=None, model=None):
         raise DraftError("no_excerpts")
     model = model or model_name()
     started = time.monotonic()
-    raw = (chat or ollama_chat)(build_messages(entry_title, excerpts), model=model)
+    chat = chat or ollama_chat
+    messages = build_messages(entry_title, excerpts)
+    raw = chat(messages, model=model)
     conclusion, caveats = parse_answer(raw, excerpts)
-    caveats, dropped = ground_caveats(caveats, excerpts)
+    if any(foreign_script(t, excerpts) for t in [conclusion] + caveats):
+        # 한자가 섞이면 한 번만 다시 묻는다(온도 0 이라 같은 질문은 같은 답 — 지적을 붙여 묻는다)
+        retry = chat(messages + [{"role": "assistant", "content": raw}, {"role": "user", "content": RETRY_KOREAN}],
+                     model=model)
+        try:
+            conclusion, caveats = parse_answer(retry, excerpts)
+        except DraftError:
+            pass   # 다시 물은 답이 깨지면 첫 답으로 둔다(아래에서 한자 문장을 뺀다)
+    dropped = []
+    if foreign_script(conclusion, excerpts):
+        dropped.append({"text": conclusion, "reason": "foreign_script", "field": "conclusion"})
+        conclusion = ""
+    dropped += [{"text": c, "reason": "foreign_script"} for c in caveats if foreign_script(c, excerpts)]
+    caveats = [c for c in caveats if not foreign_script(c, excerpts)]
+    caveats, cut = ground_caveats(caveats, excerpts)
+    dropped += cut
     used = set().union(*(factcheck.cited_ids(t) for t in [conclusion] + caveats))
     return {"model": model, "prompt_version": PROMPT_VERSION, "conclusion": conclusion, "caveats": caveats,
             "excerpts": excerpts, "cited": sorted(used, key=lambda s: int(s[1:])),
@@ -431,7 +515,7 @@ def run(db, store, draft_store, *, limit=20, entry_codes=None, force=False, chat
             key = "made" if draft["status"] == "new" else "empty"
             result[key] += 1
             shown = strip_refs(draft["conclusion"])[:60] or "(근거 부족, 결론 없음)"
-            cut = f", 근거 없어 뺀 주의점 {len(draft['dropped'])}" if draft["dropped"] else ""
+            cut = f", 검사에서 빼거나 자른 문장 {len(draft['dropped'])}" if draft["dropped"] else ""
             print(f"{head}: {draft['seconds']}초, 발췌 {len(draft['excerpts'])}{cut}, {shown}", file=out)
         if streak >= 3:
             result["stopped"] = "repeated_failures"

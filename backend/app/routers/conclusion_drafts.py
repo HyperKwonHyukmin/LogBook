@@ -83,7 +83,8 @@ def list_drafts(db: Session = Depends(get_db), user: models.User = Depends(requi
             "conclusion_text": drafts.strip_refs(r["conclusion"]),
             "caveats_text": [drafts.strip_refs(c) for c in r["caveats"]],
             "checks": r["checks"], "stale": stale,
-            "dropped_text": [{"text": drafts.strip_refs(d["text"]), "reason": d["reason"]} for d in r["dropped"]],
+            "dropped_text": [{"text": drafts.strip_refs(d["text"]), "reason": d["reason"], "field": d.get("field", "caveat")}
+                             for d in r["dropped"]],
             # 영구 삭제된 자료의 발췌는 보이지 않는다(초안 저장소에 남은 사본으로 읽히지 않게)
             "excerpts": [{**{k: x[k] for k in ("id", "file_id", "name", "locator", "text")}, "cited": x["id"] in cited}
                          for x in r["excerpts"]] if e else [],

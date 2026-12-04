@@ -44,17 +44,26 @@ test('결론이 비면 채택 단추를 막고, 서버 오류 문구를 보인�
   expect(await screen.findByText(/이미 정한 초안/)).toBeInTheDocument();
 });
 
-test('근거에 없어 뺀 주의점은 이유와 함께 접어서 보이고 입력 칸에는 넣지 않는다', async () => {
+test('검사에서 뺀 문장은 이유와 함께 접어서 보이고 입력 칸에는 넣지 않는다', async () => {
   mockApi({ 'GET /api/admin/conclusion-drafts': { available: true, summary, items: [{ ...item, dropped_text: [
     { text: '보강 효과는 추가적인 현장 검증이 필요하다', reason: 'added_followup' },
     { text: '실제 거동은 계측으로 확인해야 한다', reason: 'low_overlap' },
   ] }] } });
   render(<MemoryRouter><ConclusionDraftsPage /></MemoryRouter>);
-  expect(await screen.findByText('근거에 없어 뺀 주의점 2개')).toBeInTheDocument();
+  expect(await screen.findByText('검사에서 빼거나 자른 문장 2개')).toBeInTheDocument();
   expect(screen.getByText(/보강 효과는 추가적인 현장 검증이 필요하다/)).toBeInTheDocument();
   expect(screen.getByText(/발췌에 없는 추가 검토 문구/)).toBeInTheDocument();
   expect(screen.getByText(/인용한 발췌와 겹치는 말이 적음/)).toBeInTheDocument();
   expect(screen.getByDisplayValue('해치 코밍 강체 가정')).toBeInTheDocument();   // 남긴 주의점만 입력 칸에
+});
+
+test('한자가 섞여 뺀 결론은 결론이라고 표시하고 빈 결론 안내도 바꾼다', async () => {
+  mockApi({ 'GET /api/admin/conclusion-drafts': { available: true, summary, items: [{ ...item, status: 'empty', conclusion_text: '', checks: [],
+    dropped_text: [{ text: '최대應力为177 MPa', reason: 'foreign_script', field: 'conclusion' }] }] } });
+  render(<MemoryRouter><ConclusionDraftsPage /></MemoryRouter>);
+  expect(await screen.findByText(/결론: 최대應力为177 MPa/)).toBeInTheDocument();
+  expect(screen.getByText(/한자\(중국어\)가 섞임/)).toBeInTheDocument();
+  expect(screen.getByText(/AI 결론을 검사에서 뺐습니다/)).toBeInTheDocument();
 });
 
 test('요약 한 줄', () => {

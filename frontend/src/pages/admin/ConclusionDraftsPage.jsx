@@ -19,7 +19,12 @@ const DECIDED = { adopted: '그대로 채택', edited: '고쳐서 채택', rejec
 const MAX = 300;
 const PENDING = ['new', 'empty', 'deciding'];
 // 서버 drafts.ground_caveats 의 reason
-const DROP_REASON = { added_followup: '발췌에 없는 추가 검토 문구', low_overlap: '인용한 발췌와 겹치는 말이 적음' };
+const DROP_REASON = {
+  added_followup: '발췌에 없는 추가 검토 문구',
+  low_overlap: '인용한 발췌와 겹치는 말이 적음',
+  trimmed_followup: '추가 검토 꼬리만 자르고 앞부분은 주의점 칸에 남김',
+  foreign_script: '한자(중국어)가 섞임',
+};
 
 export function summaryText(s) {
   if (!s || !s.total) return '';
@@ -67,6 +72,7 @@ function DraftCard({ item, onDone }) {
   const touch = () => { if (started.current == null) started.current = Date.now(); };
   const checks = Object.fromEntries((item.checks || []).map((c) => [c.line, c.missing]));
   const caveatMissing = (item.caveats_text || []).flatMap((_, i) => checks[i + 1] || []);
+  const droppedConclusion = (item.dropped_text || []).some((d) => d.field === 'conclusion');
 
   async function decide(action) {
     setBusy(action); setError('');
@@ -99,7 +105,9 @@ function DraftCard({ item, onDone }) {
         <div className="mt-3 space-y-3">
           <label className="block">
             <span className="text-meta font-medium text-n-700">결론 한 줄</span>
-            {item.status === 'empty' && <span className="ml-2 text-meta text-n-500">AI 가 근거에서 결론을 찾지 못했습니다. 직접 쓰거나 버리세요.</span>}
+            {item.status === 'empty' && <span className="ml-2 text-meta text-n-500">{droppedConclusion
+              ? 'AI 결론을 검사에서 뺐습니다(아래 이유). 직접 쓰거나 버리세요.'
+              : 'AI 가 근거에서 결론을 찾지 못했습니다. 직접 쓰거나 버리세요.'}</span>}
             <GrowArea minRows={2} value={conclusion} onChange={setConclusion} />
             <span className={`text-meta ${tooLong ? 'text-err' : 'text-n-500'}`}>{conclusion.length}/{MAX}{tooLong ? ' 넘습니다. 줄여야 저장됩니다' : ''}</span>
             <Missing values={checks[0]} />
@@ -112,10 +120,10 @@ function DraftCard({ item, onDone }) {
           </label>
           {item.dropped_text?.length > 0 && (
             <details className="text-meta text-n-600">
-              <summary className="cursor-pointer">근거에 없어 뺀 주의점 {item.dropped_text.length}개</summary>
+              <summary className="cursor-pointer">검사에서 빼거나 자른 문장 {item.dropped_text.length}개</summary>
               <ul className="mt-1 list-disc pl-5">
                 {item.dropped_text.map((d) => (
-                  <li key={d.text}>{d.text} <span className="text-n-500">({DROP_REASON[d.reason] || d.reason})</span></li>
+                  <li key={d.text}>{d.field === 'conclusion' ? '결론: ' : ''}{d.text} <span className="text-n-500">({DROP_REASON[d.reason] || d.reason})</span></li>
                 ))}
               </ul>
             </details>
