@@ -108,6 +108,29 @@ describe('LabOpsApp', () => {
     await waitFor(() => expect(fetch.mock.calls.some(([u]) => u === '/api/lab-ops/status?week=2026-11-23')).toBe(true));
   });
 
+  it('타임라인은 사람마다 작업을 막대로 그리고, 긴 작업은 숨길 수 있고, 막대를 누르면 작업 카드가 열린다', async () => {
+    stub({
+      '/api/lab-ops/me': () => reply(200, { name: '연구원', can_edit: false }),
+      '/api/lab-ops/status': () => reply(200, STATUS),
+    });
+    render(<LabOpsApp />);
+    await userEvent.click(await screen.findByRole('button', { name: '시스템솔루션팀', pressed: false }));
+    await userEvent.click(screen.getByRole('button', { name: '타임라인' }));
+    const tl = screen.getByRole('region', { name: '연구원별 타임라인' });
+    expect(within(tl).getByRole('button', { name: '김윤환' })).toBeInTheDocument();
+    expect(within(tl).getByText('11/9')).toBeInTheDocument();                       // 6주: 11/9 주부터
+    const bar = within(tl).getByRole('button', { name: /^Side P\/W 권상, 진행 중, 기한 11\/20, 지연$/ });
+    expect(within(tl).getByRole('button', { name: /^풍저항 저감 구조 개발/ })).toBeInTheDocument();   // 긴 작업은 기본으로 보임
+    await userEvent.click(bar);
+    const card = screen.getByRole('region', { name: '고른 작업' });
+    expect(within(card).getByText('기한 11/20 지남')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: /긴 작업 숨기기/ }));
+    expect(within(tl).queryByRole('button', { name: /^풍저항 저감 구조 개발/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/60일 넘는 긴 작업 1건/)).toBeInTheDocument();
+    expect(localStorage.getItem('labops.status.tlhidelong')).toBe('1');
+    expect(localStorage.getItem('labops.status.view')).toBe('timeline');
+  });
+
   it('편집자는 올리기 단추를 보고, 빈 상태 안내를 받는다', async () => {
     stub({
       '/api/lab-ops/me': () => reply(200, { name: '편집자', can_edit: true }),

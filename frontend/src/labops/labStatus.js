@@ -166,6 +166,77 @@ export function period(t) {
   return a && b ? `${a} ~ ${b}` : a ? `${a} 시작` : `기한 ${b}`;
 }
 
+/* ---------- 타임라인(연구원별 일정) ---------- */
+// 막대 기간은 Planner 의 시작일 ~ 기한. 하나만 있으면 그날 하루짜리 점이다.
+// 1/1 ~ 12/31 같은 긴 작업은 줄 전체를 덮는다. 6월부터 주 단위 작업 대신 긴 작업의 참고 글을 고쳐 와서
+// 최근 기간은 긴 작업이 곧 지금 맡은 일이라 기본은 그리고, 숨길 수 있게 한다.
+export const TL_ZOOMS = [
+  { key: '6w', label: '6주', weeks: 6 },
+  { key: 'q', label: '분기', weeks: 13 },
+  { key: 'h', label: '반년', weeks: 26 },
+];
+export const LONG_DAYS = 60;
+
+// 보이는 기간: 고른 주(월요일) 뒤로 2주를 남기고, 앞으로 채운다. 늘 월요일에 시작해 일요일에 끝난다.
+export function timelineWindow(week, weeks) {
+  const start = addDays(week, -7 * (weeks - 3));
+  const end = addDays(week, 7 * 2 + 6);
+  return { start, end, days: daysBetween(start, end) + 1 };
+}
+
+export function barOf(t) {
+  const a = t.start_on || t.due_on;
+  const b = t.due_on || t.start_on;
+  if (!a) return null;
+  return { start: a, end: b < a ? a : b, point: !(t.start_on && t.due_on) };
+}
+
+export function isLong(t) {
+  const bar = barOf(t);
+  return !!bar && daysBetween(bar.start, bar.end) + 1 > LONG_DAYS;
+}
+
+// 겹치지 않게 줄(lane)을 나눈다. reserve = 이름을 막대 밖에 쓰는 작업(점, 좁은 막대)의 이름이 차지하는 날 수.
+export function stackLanes(items, reserve = 0) {
+  const ends = [];
+  const lane = new Map();
+  const sorted = [...items].sort((x, y) => x.bar.start.localeCompare(y.bar.start) || y.bar.end.localeCompare(x.bar.end));
+  for (const it of sorted) {
+    const named = it.bar.point || it.narrow ? addDays(it.bar.start, reserve) : '';
+    const end = named > it.bar.end ? named : it.bar.end;
+    let k = ends.findIndex((e) => e < it.bar.start);
+    if (k < 0) k = ends.length;
+    ends[k] = end;
+    lane.set(it.task.id, k);
+  }
+  return { lane, count: Math.max(1, ends.length) };
+}
+
+// 팀 하나의 사람별 타임라인 줄
+export function timelineRows(team, win, showLong) {
+  return people(team.members, team.tasks).map((p) => {
+    const mine = tasksOf(team.tasks, p.name);
+    const items = [];
+    let longN = 0;
+    let undated = 0;
+    for (const t of mine) {
+      const bar = barOf(t);
+      if (!bar) {
+        undated += 1;
+        continue;
+      }
+      if (bar.end < win.start || bar.start > win.end) continue;
+      if (!showLong && isLong(t)) {
+        longN += 1;
+        continue;
+      }
+      items.push({ task: t, bar });
+    }
+    const lateBefore = mine.filter((t) => t.status !== '완료' && t.due_on && t.due_on < win.start);
+    return { p, items, longN, undated, lateBefore };
+  });
+}
+
 export const IMPORT_ERRORS = {
   upload_failed: '올리지 못했습니다.',
   not_xlsx: 'xlsx 파일이 아닙니다.',

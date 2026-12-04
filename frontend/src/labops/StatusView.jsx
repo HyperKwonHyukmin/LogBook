@@ -1,48 +1,21 @@
 // 80 — 연구원 현황. 연구실의 세 팀(구조솔루션팀, 시스템솔루션팀, 하중구조솔루션팀)을 나눠 보고, 주차를 골라 그 주의 현황을 본다.
 // 팀 = Teams 플랜 하나(서버 service.TEAMS 가 플랜 이름으로 가른다). 주차 = 올린 파일의 내보낸 날짜가 든 주.
-// 보기 둘: 현황판(Team Planner 현황판을 옮김: 사람 목록과 팀 전체 묶음 또는 한 사람), 주간 보고(사람 × 고친 글, 완료, 지연, 휴가와 출장).
+// 보기 셋: 현황판(Team Planner 현황판을 옮김: 사람 목록과 팀 전체 묶음 또는 한 사람), 주간 보고(사람 × 고친 글, 완료, 지연, 휴가와 출장),
+// 타임라인(사람마다 한 줄, 작업을 시작일 ~ 기한 막대로, TimelineView.jsx).
 // 연구실 전체를 고르면 현황판은 팀별로 묶은 현황표(사람 × 숫자)다.
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import TaskCard from './TaskCard.jsx';
+import TimelineView from './TimelineView.jsx';
+import { Segments, readPref, writePref } from './statusParts.jsx';
 import {
   SECTIONS, addSums, groupBySection, isStalled, shortDate, tasksOf, teamSummary, weekRange, weekSchedule, weeklyText,
 } from './labStatus.js';
 
 const ALL = 'all';
+const VIEWS = [{ key: 'board', label: '현황판' }, { key: 'weekly', label: '주간 보고' }, { key: 'timeline', label: '타임라인' }];
 const TEAM_KEY = 'labops.status.team';
 const VIEW_KEY = 'labops.status.view';
-
-function readPref(key, fallback) {
-  try {
-    return localStorage.getItem(key) || fallback;
-  } catch {
-    return fallback;
-  }
-}
-function writePref(key, value) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    /* 저장하지 못해도 화면은 그대로 쓴다 */
-  }
-}
-
-const segBtn = (on) =>
-  `rounded px-3 py-1 text-ui transition-colors duration-150 ${on ? 'bg-brand-subtle font-semibold text-brand' : 'text-n-700 hover:bg-n-50'}`;
-
-function Segments({ label, items, value, onChange }) {
-  return (
-    <div role="group" aria-label={label} className="inline-flex rounded-md border border-n-250 bg-n-0 p-0.5">
-      {items.map((it) => (
-        <button key={it.key} type="button" aria-pressed={value === it.key} onClick={() => onChange(it.key)} className={segBtn(value === it.key)}>
-          {it.label}
-          {it.note && <span className="ml-1 font-normal text-n-500">{it.note}</span>}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function WeekNav({ weeks, week, onWeek }) {
   const i = weeks.findIndex((w) => w.week === week);
@@ -411,7 +384,10 @@ function WeeklyTable({ summaries, grouped, onPerson }) {
 /* ---------- 화면 ---------- */
 export default function StatusView({ data, onWeek }) {
   const [teamKey, setTeamKey] = useState(() => readPref(TEAM_KEY, ALL));
-  const [view, setView] = useState(() => (readPref(VIEW_KEY, 'board') === 'weekly' ? 'weekly' : 'board'));
+  const [view, setView] = useState(() => {
+    const v = readPref(VIEW_KEY, 'board');
+    return VIEWS.some((x) => x.key === v) ? v : 'board';
+  });
   const [picked, setPicked] = useState(null);
   const [only, setOnly] = useState(null);
   const [copied, setCopied] = useState('');
@@ -460,7 +436,7 @@ export default function StatusView({ data, onWeek }) {
         <Segments label="팀" items={teamItems} value={scope} onChange={(k) => chooseTeam(k)} />
         <WeekNav weeks={data.weeks} week={data.week} onWeek={(w) => { setOnly(null); onWeek(w); }} />
         <div className="ml-auto flex items-center gap-3">
-          <Segments label="보기" items={[{ key: 'board', label: '현황판' }, { key: 'weekly', label: '주간 보고' }]} value={view} onChange={chooseView} />
+          <Segments label="보기" items={VIEWS} value={view} onChange={chooseView} />
           {shown.length > 0 && (
             <button type="button" onClick={copyWeekly} className="h-8 rounded-md border border-n-250 bg-n-0 px-3 text-ui font-medium text-n-800 hover:bg-n-50">
               주간 보고 글 복사
@@ -496,7 +472,9 @@ export default function StatusView({ data, onWeek }) {
               <button type="button" onClick={() => setOnly(null)} className="ml-3 font-medium text-brand hover:underline">모두 보기</button>
             </p>
           )}
-          {view === 'weekly' ? (
+          {view === 'timeline' ? (
+            <TimelineView summaries={shown} week={data.week} grouped={scope === ALL} onPerson={openPerson} />
+          ) : view === 'weekly' ? (
             <WeeklyTable summaries={shown} grouped={scope === ALL} onPerson={openPerson} />
           ) : current ? (
             <TeamBoard summary={current} picked={picked} onPick={setPicked} only={only} />

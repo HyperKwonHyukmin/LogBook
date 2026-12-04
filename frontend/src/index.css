@@ -103,6 +103,10 @@
   --color-k-bdf: #1F3A8A;  --color-k-bdf-bg: #EBEFFA;
   --color-k-res: #5B2BB5;  --color-k-res-bg: #F1ECFB;
   --color-k-doc: #1D4F91;  --color-k-doc-bg: #EAF1FB;
+  /* 연구실 운영 타임라인(80) 과제 구분 막대: 테두리와 범례 칸 전용(글자색 금지). 흰 바탕 대비 테두리 4.5:1 이상 */
+  --color-tl-rnd: #1F6F8B;   --color-tl-rnd-bg: #E4F1F5;   /* 기술개발과제 */
+  --color-tl-ops: #8A6116;   --color-tl-ops-bg: #F7EFDF;   /* 현업지원과제 */
+  --color-tl-dept: #6B5B95;  --color-tl-dept-bg: #EFECF6;  /* 부서추진과제 */
 
   /* 모서리 */
   --radius-xs: 3px;

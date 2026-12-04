@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addSums, groupBySection, isStalled, people, period, sectionOf, summarize, weekRange, weekSchedule, weekStart, weeklyText } from './labStatus.js';
+import { addSums, groupBySection, isStalled, people, period, sectionOf, summarize, weekRange, weekSchedule, weekStart, weeklyText, timelineWindow, barOf, isLong, stackLanes, timelineRows } from './labStatus.js';
 
 const REF = '2026-12-04';   // 목요일
 const base = { name: '작업', bucket: '김윤환', status: '진행 중', category: '', note: '', changed_latest: false, new_latest: false };
@@ -74,5 +74,51 @@ describe('labStatus', () => {
     expect(period({ start_on: '2026-01-01', due_on: '2027-04-30' })).toBe('2026.01.01 ~ 2027.04.30');
     expect(period({ due_on: '2026-11-06' })).toBe('기한 11/6');
     expect(period({})).toBe('');
+  });
+});
+
+describe('타임라인', () => {
+  it('보이는 기간은 고른 주 뒤로 2주를 남기고 월요일에 시작한다', () => {
+    expect(timelineWindow('2026-11-30', 6)).toEqual({ start: '2026-11-09', end: '2026-12-20', days: 42 });
+    expect(timelineWindow('2026-11-30', 13).days).toBe(91);
+  });
+
+  it('막대 기간은 시작일 ~ 기한, 하나만 있으면 점, 둘 다 없으면 그리지 않는다', () => {
+    expect(barOf({ start_on: '2026-11-30', due_on: '2026-12-04' })).toEqual({ start: '2026-11-30', end: '2026-12-04', point: false });
+    expect(barOf({ due_on: '2026-11-20' })).toEqual({ start: '2026-11-20', end: '2026-11-20', point: true });
+    expect(barOf({ start_on: '2026-12-10', due_on: '2026-12-01' }).end).toBe('2026-12-10');
+    expect(barOf({})).toBeNull();
+    expect(isLong({ start_on: '2026-01-01', due_on: '2026-12-31' })).toBe(true);
+    expect(isLong({ start_on: '2026-11-30', due_on: '2026-12-04' })).toBe(false);
+  });
+
+  it('겹치는 막대는 다른 줄로, 점 작업은 이름 자리까지 비워 둔다', () => {
+    const it = (id, s, e, point = false) => ({ task: { id }, bar: { start: s, end: e, point } });
+    const r = stackLanes([it('a', '2026-11-30', '2026-12-04'), it('b', '2026-12-01', '2026-12-03'), it('c', '2026-12-07', '2026-12-11')]);
+    expect([r.lane.get('a'), r.lane.get('b'), r.lane.get('c')]).toEqual([0, 1, 0]);
+    expect(r.count).toBe(2);
+    const p = stackLanes([it('p', '2026-11-30', '2026-11-30', true), it('q', '2026-12-02', '2026-12-04')], 5);
+    expect(p.lane.get('q')).toBe(1);
+    const n = stackLanes([{ ...it('n', '2026-11-30', '2026-11-30'), narrow: true }, it('m', '2026-12-02', '2026-12-04')], 5);
+    expect(n.lane.get('m')).toBe(1);                       // 좁은 막대도 이름 자리를 비운다
+    expect(stackLanes([{ ...it('n', '2026-11-30', '2026-11-30'), narrow: true }, it('m', '2026-12-02', '2026-12-04')], 1).lane.get('m')).toBe(0);
+  });
+
+  it('사람마다 기간 안의 작업만 싣고, 긴 작업과 날짜 없는 작업과 앞 기간 지연을 따로 센다', () => {
+    const team = {
+      members: [{ name: '김', title: '책임' }],
+      tasks: [
+        { id: '1', bucket: '김', status: '진행 중', start_on: '2026-11-30', due_on: '2026-12-04' },
+        { id: '2', bucket: '김', status: '진행 중', start_on: '2026-01-01', due_on: '2026-12-31' },
+        { id: '3', bucket: '김', status: '시작 안 함' },
+        { id: '4', bucket: '김', status: '진행 중', start_on: '2026-10-01', due_on: '2026-10-10' },
+        { id: '5', bucket: '김', status: '완료', start_on: '2026-10-01', due_on: '2026-10-10' },
+      ],
+    };
+    const win = timelineWindow('2026-11-30', 6);
+    const [row] = timelineRows(team, win, false);
+    expect(row.items.map((x) => x.task.id)).toEqual(['1']);
+    expect([row.longN, row.undated, row.lateBefore.map((t) => t.id)]).toEqual([1, 1, ['4']]);
+    expect(timelineRows(team, win, true)[0].items.map((x) => x.task.id)).toEqual(['1', '2']);
   });
 });
