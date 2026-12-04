@@ -15,6 +15,10 @@ export function imageType(name) {
   const ext = (name || '').split('.').pop().toLowerCase();
   return (name || '').includes('.') ? IMAGE_TYPES[ext] || '' : '';
 }
+/** 화면에서 미리 볼 수 있는 형식: 그림과 PDF. 나머지는 받기만 한다. */
+export function previewType(name) {
+  return imageType(name) || (/\.pdf$/i.test(name || '') ? 'application/pdf' : '');
+}
 
 export class ConflictError extends Error {
   constructor(message) { super(message); this.name = 'ConflictError'; }
@@ -155,7 +159,7 @@ export function useOpsData(source = null) {
     if (!shown.current.has(key)) {
       const job = src.downloadFile(key).then((data) => {
         live();
-        const url = URL.createObjectURL(new Blob([data], { type: imageType(material.file_name) || 'application/octet-stream' }));
+        const url = URL.createObjectURL(new Blob([data], { type: previewType(material.file_name) || 'application/octet-stream' }));
         urls.current.add(url);
         return url;
       });

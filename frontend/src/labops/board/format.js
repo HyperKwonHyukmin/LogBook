@@ -26,6 +26,12 @@ export function withObj(word) {
   return word + ((last - 0xac00) % 28 ? '을' : '를');
 }
 
+/** 여러 줄 글의 첫 줄을 n 글자까지(고르기 목록, 표 칸에 쓴다). */
+export function clipText(s, n = 40) {
+  const line = String(s || '').split('\n').map((x) => x.trim()).find(Boolean) || '(내용 없음)';
+  return line.length > n ? line.slice(0, n - 1) + '…' : line;
+}
+
 export function fmtSize(bytes) {
   if (!Number.isFinite(bytes)) return '';
   if (bytes < 1024) return bytes + ' B';

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { agendasOf, currentDecisions } from './opsFilters.js';
 import { fmtD } from './format';
 import { meetingName } from './parts';
+import { clipText } from './format';
 import { newId } from './uuid.js';
 import FileDrop from './FileDrop';
 
@@ -54,7 +55,7 @@ export default function ResultDialog({ db, meeting, onClose, onSave }) {
     e.preventDefault();
     if (e.nativeEvent?.isComposing) return;
     const bad = blocks.findIndex((b) => !b.agenda.id && (b.decision.trim() || b.rows.some((r) => r.text.trim())) && !b.title.trim());
-    if (bad >= 0) { setErr('안건이 없는 회의입니다. 다룬 주제를 한 줄 적어 주세요.'); return; }
+    if (bad >= 0) { setErr('정리한 내용이 없는 회의입니다. 다룬 내용을 한 줄 적어 주세요.'); return; }
     setBusy(true); setErr('');
     try {
       await onSave({ blocks, summary: summary.trim() || null, file }, done);
@@ -70,11 +71,11 @@ export default function ResultDialog({ db, meeting, onClose, onSave }) {
         <div className="dh"><h2 id="restitle">회의 결과 입력 · {meetingName(db, meeting)} {fmtD(meeting.starts_at)}</h2>
           <button type="button" className="btn sm ghostnavy" onClick={tryClose}>닫기</button></div>
         <div className="formbody">
-          <p className="m">안건마다 <b>정한 것</b>과 <b>할 일(누가, 언제까지)</b>을 적습니다. 빈 칸은 저장하지 않습니다.</p>
+          <p className="m">정리한 내용마다 <b>정한 것</b>과 <b>할 일(누가, 언제까지)</b>을 적습니다. 빈 칸은 저장하지 않습니다.</p>
           {blocks.map((b, i) => (
             <section className="resblock" key={b.agenda.id || 'new'}>
-              {b.agenda.id ? <h3>{i + 1}. {b.agenda.title}</h3> : (
-                <div className="frow"><label htmlFor="res-title">다룬 주제</label>
+              {b.agenda.id ? <h3>{i + 1}. {clipText(b.agenda.title, 60)}</h3> : (
+                <div className="frow"><label htmlFor="res-title">다룬 내용</label>
                   <input id="res-title" type="text" value={b.title} onChange={(e) => setBlock(i, { title: e.target.value })} placeholder="예: 권상 표준화 진행 상황" /></div>
               )}
               {b.existing.map((d) => <p key={d.id} className="decision"><span className="lbl">이미 적은 결정</span>{d.text}</p>)}

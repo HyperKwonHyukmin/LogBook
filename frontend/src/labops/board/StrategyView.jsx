@@ -91,7 +91,7 @@ function AreaDetail({ ctx, area }) {
   const { db } = ctx;
   const trail = areaTrail(db, area);
   const fact = (k, v, field) => <><dt>{k}</dt><dd>{v || <Missing label="미정" hint={'눌러서 ' + k + ' 입력'} onClick={() => ctx.edit(area, field)} />}</dd></>;
-  const TRAIL = { agenda: '안건', decision: '결정', action: '할 일' };
+  const TRAIL = { agenda: '내용 정리', decision: '결정', action: '할 일' };
   return (
     <section className="panel">
       <header className="mhead">
@@ -133,7 +133,7 @@ function AreaDetail({ ctx, area }) {
               {it.type === 'decision' && <span>{it.record.text}{it.record.reason && <span className="m"> · 이유: {it.record.reason}</span>}</span>}
               {it.type === 'action' && <button type="button" className="link" onClick={() => ctx.openAction(it.record.id)}>{it.record.text}</button>}
               {it.type === 'action' && <span className="st"><ActState x={it.record} /></span>}
-            </li>))}</ul> : <p className="empty">아직 이 영역을 다룬 회의가 없습니다. 기술이나 안건의 '업무영역' 칸에 이 영역을 넣으면 여기에 이어집니다.</p>}
+            </li>))}</ul> : <p className="empty">아직 이 영역을 다룬 회의가 없습니다. 기술의 '업무영역' 칸에 이 영역을 넣으면 여기에 이어집니다.</p>}
         </Sec>
       </div>
     </section>

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AREA_CATEGORIES, ISSUE_STATUSES, TACTIC_STATUSES, TASK_STAGES, TASK_STOPPED, byStart, choices, orgLabel, todayKst,
 } from './opsFilters.js';
-import { fmtD } from './format';
+import { clipText, fmtD } from './format';
+import FilesDrop from './FilesDrop';
 
 const opt = (list) => list.map((v) => ({ value: v, label: v }));
 export const WORK_STATUSES = ['미착수', '진행', '조치 완료'];
@@ -12,7 +13,7 @@ export const TASK_STATUSES = [...TASK_STAGES, TASK_STOPPED];
 export const MEETING_STATUSES = ['예정', '완료', '취소'];
 
 export const KIND_LABEL = {
-  person: '사람', series: '회의체', meeting: '회차', agenda: '안건', decision: '결정', action: '회의 할 일', task: '기술', material: '발표본',
+  person: '사람', series: '회의체', meeting: '회차', agenda: '내용 정리', decision: '결정', action: '회의 할 일', task: '기술', material: '발표본',
   area: '업무영역', org: '관련 조직', relation: '관계', tactic: '전술', issue: '현업 문제',
 };
 
@@ -23,7 +24,7 @@ const people = (db) => [{ value: '', label: '미정' }, ...db.people.map((p) => 
 const agendaLabel = (db, a) => {
   const m = db.byId.get(a.meeting_id);
   const s = m && db.byId.get(m.series_id);
-  return (m ? fmtD(m.starts_at?.slice(0, 10)) + ' ' : '') + (s ? s.name + ' · ' : '') + (a.title || '(제목 없음)');
+  return (m ? fmtD(m.starts_at?.slice(0, 10)) + ' ' : '') + (s ? s.name + ' · ' : '') + clipText(a.title, 40);
 };
 
 // 칸마다 예시 글자(ph)와 ? 풍선(help)
@@ -66,20 +67,12 @@ const HELP = {
  },
  agenda: {
   title: [
-   "예: 권상 해석 표준화 진행",
-   "회의에서 다룰 주제 하나. 주제마다 하나씩 만들어요."
+   "예: 블록 3개 비교 결과, 2곳이 허용응력을 넘어 보강안을 검토하기로 함",
+   "회의에서 나온 핵심 내용. 그림이나 캡처는 아래 칸에 붙여 넣어요."
   ],
-  presenter_person_id: [
-   null,
-   "이 주제를 보고하는 사람."
-  ],
-  needs_decision: [
-   null,
-   "회의에서 정해야 할 것이 있으면 체크. 회의 화면에 '결정 필요'로 보여요."
-  ],
-  task_ids: [
-   null,
-   "이 주제와 관련된 기술을 고르면 그 기술 화면에서 이어져 보여요."
+  next_steps: [
+   "예: 12월 2주까지 보강안 2가지를 비교해 다음 회의에 보고",
+   "다음에 이어서 해야 할 것. 담당과 기한까지 챙길 일은 회의 화면의 '+ 할 일 추가'로 따로 남겨요."
   ]
  },
  decision: {
@@ -264,13 +257,11 @@ const SPECS = {
     { name: 'material_due', label: '자료 제출일', type: 'date' },
     { name: 'summary', label: '회의 요약', type: 'textarea', more: true },
   ],
+  // 2026-12-04 사용자 결정: 안건 → 내용 정리. 보고 담당, 결정 필요, 관련 기술, 지난 보고 이후 변화, 업무영역 칸은 뺐다(옛 기록의 값은 남아 있다).
   agenda: [
-    { name: 'title', label: '안건', type: 'text', required: true },
-    { name: 'presenter_person_id', label: '보고 담당', type: 'select', options: people },
-    { name: 'needs_decision', label: '결정이 필요한 안건', type: 'check' },
-    { name: 'note', label: '지난 보고 이후 변화', type: 'textarea', more: true },
-    { ...areaField, more: true },
-    { name: 'task_ids', label: '관련 기술', type: 'multi', options: (db) => db.tasks.map((t) => ({ value: t.id, label: t.title })) },
+    { name: 'title', label: '핵심 내용', type: 'textarea', rows: 5, required: true },
+    { name: 'next_steps', label: '차후 진행 필요 사항', type: 'textarea' },
+    { name: '_files', label: '그림과 파일', type: 'files', existing: (db, v) => (v.id ? db.materials.filter((x) => x.agenda_id === v.id).length : 0) },
   ],
   decision: [
     { name: 'text', label: '결정', type: 'textarea', required: true },
@@ -412,7 +403,8 @@ function Input({ f, value, set, setAll, db, all, autoFocus }) {
     return <div className="checkrow"><label className="check"><input type="checkbox" id={id} autoFocus={autoFocus} checked={!!value} onChange={(e) => set(e.target.checked)} /> {f.label}</label><HelpTip id={id} text={f.help} /></div>;
   }
   let control;
-  if (f.type === 'textarea') control = <textarea {...common} rows={3} value={value || ''} onChange={(e) => set(e.target.value)} />;
+  if (f.type === 'textarea') control = <textarea {...common} rows={f.rows || 3} value={value || ''} onChange={(e) => set(e.target.value)} />;
+  else if (f.type === 'files') control = <FilesDrop id={id} files={value || []} onChange={set} existing={f.existing ? f.existing(db, all) : 0} />;
   else if (f.type === 'select') {
     const options = f.options(db, all);
     control = (

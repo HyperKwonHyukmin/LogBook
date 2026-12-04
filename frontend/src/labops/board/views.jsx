@@ -4,7 +4,7 @@ import {
   homeMeetings, isClosed, isOverdue, materialsOf, pastMeetings, filterIssues, issueCounts, isActiveTask,
 } from './opsFilters.js';
 import { addDays } from './opsFilters.js';
-import { fmtD, fmtSize, rel } from './format';
+import { clipText, fmtD, fmtSize, rel } from './format';
 import { ActionRow, Dot, Due, Missing, Sec, TaskDot, Who, WorkDot, meetingName, sourceText } from './parts';
 import { IssueRow } from './IssueView';
 import { useFileDrop, usePasteFile } from '../useFileDrop.js';
@@ -116,13 +116,13 @@ export function HomeView({ ctx }) {
             <thead><tr><th>날짜</th><th>회의체</th><th>보고 주제</th><th>정한 것</th><th className="num">할 일</th><th>발표자료</th></tr></thead>
             <tbody>{recent.length ? recent.map((r) => (
               <tr key={r.meeting.id} className={'click' + (r.meeting.status === '취소' ? ' off' : '')} onClick={() => ctx.openMeeting(r.meeting.id)}>
-                <td>{fmtD(r.meeting.starts_at)}<div className="m">{r.meeting.status === '예정' ? <span className="flagtxt">결과 미입력</span> : rel(r.meeting.starts_at, today)}</div></td>
+                <td>{fmtD(r.meeting.starts_at)}<div className="m">{rel(r.meeting.starts_at, today)}</div></td>
                 <td>{r.series?.name || '-'}</td>
                 <td><button type="button" className="rowbtn" onClick={(e) => { e.stopPropagation(); ctx.openMeeting(r.meeting.id); }}>{r.meeting.topic || meetingName(db, r.meeting)}</button></td>
                 <td>{r.decisions.length ? <><div className="dline">{r.decisions[0].text}</div>{r.decisions.length > 1 && <div className="m">외 {r.decisions.length - 1}건</div>}</> : <span className="na">-</span>}</td>
                 <td className="num">{r.actions.length ? <>{r.actions.length}{r.openActions > 0 && <div className="m">열림 {r.openActions}</div>}</> : <span className="na">-</span>}</td>
                 <td onClick={(e) => e.stopPropagation()}>{r.materials.length ? r.materials.slice(0, 2).map((m) => (
-                  <button type="button" key={m.id} className="link filelink" title={m.file_name + ' 받기'} onClick={() => ctx.openFile(m)}>
+                  <button type="button" key={m.id} className="link filelink" title={m.file_name + ' 보기'} onClick={() => ctx.openFile(m)}>
                     {m.role === '제출본' ? '제출본' : '참고'} · {m.file_name}</button>)) : <span className="na">-</span>}
                   {r.materials.length > 2 && <div className="m">외 {r.materials.length - 2}건</div>}</td>
               </tr>)) : <tr><td colSpan={6} className="empty">지난 회의가 아직 없습니다. 회의가 끝나면 여기에 결정과 발표자료가 모입니다.</td></tr>}</tbody>
@@ -195,25 +195,25 @@ function HistoryView({ ctx }) {
           <label className="lbfield">기간
             <select value={f.period} onChange={(e) => set({ period: e.target.value })}>{PERIODS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
           <label className="lbfield">찾기
-            <input type="search" className="search" value={f.q} placeholder="주제, 안건, 결정, 자료 이름" onChange={(e) => set({ q: e.target.value })} /></label>
+            <input type="search" className="search" value={f.q} placeholder="주제, 내용, 결정, 자료 이름" onChange={(e) => set({ q: e.target.value })} /></label>
         </div>
         <span className="m">{rows.length}건</span>
       </div>
       <section className="panel tablep"><table>
         <colgroup><col style={{ width: 132 }} /><col style={{ width: '16%' }} /><col /><col style={{ width: '24%' }} /><col style={{ width: 96 }} /><col style={{ width: '20%' }} /></colgroup>
-        <thead><tr><th>날짜</th><th>회의체</th><th>보고 주제 · 안건</th><th>정한 것</th><th className="num">할 일</th><th>발표자료</th></tr></thead>
+        <thead><tr><th>날짜</th><th>회의체</th><th>보고 주제 · 내용</th><th>정한 것</th><th className="num">할 일</th><th>발표자료</th></tr></thead>
         <tbody>{rows.length ? rows.map((r) => (
           <tr key={r.meeting.id} className={'click' + (r.meeting.status === '취소' ? ' off' : '')} onClick={() => ctx.openMeeting(r.meeting.id)}>
-            <td>{fmtD(r.meeting.starts_at)}<div className="m">{r.meeting.status === '예정' ? <span className="flagtxt">결과 미입력</span> : r.meeting.status}</div></td>
+            <td>{fmtD(r.meeting.starts_at)}{r.meeting.status !== '예정' && <div className="m">{r.meeting.status}</div>}</td>
             <td>{r.series?.name || '-'}</td>
             <td><button type="button" className="rowbtn" onClick={(e) => { e.stopPropagation(); ctx.openMeeting(r.meeting.id); }}>{r.meeting.topic || meetingName(db, r.meeting)}</button>
-              {r.agendas.length > 0 && <div className="m">{r.agendas.map((a) => a.title).join(' · ')}</div>}</td>
+              {r.agendas.length > 0 && <div className="m">{r.agendas.map((a) => clipText(a.title, 30)).join(', ')}</div>}</td>
             <td>{r.decisions.length ? r.decisions.slice(0, 2).map((d) => <div key={d.id} className="dline">{d.text}</div>) : <span className="na">-</span>}
               {r.decisions.length > 2 && <div className="m">외 {r.decisions.length - 2}건</div>}</td>
             <td className="num">{r.actions.length ? <>{r.actions.length}{r.openActions > 0 && <div className="m">열림 {r.openActions}</div>}</> : <span className="na">-</span>}</td>
             <td onClick={(e) => e.stopPropagation()}>
               {r.materials.map((m) => (
-                <button type="button" key={m.id} className="link filelink" title={m.file_name + ' 받기'} onClick={() => ctx.openFile(m)}>
+                <button type="button" key={m.id} className="link filelink" title={m.file_name + ' 보기'} onClick={() => ctx.openFile(m)}>
                   {m.role === '제출본' ? '제출본' : '참고'} · {m.file_name}</button>))}
               <button type="button" className="textbtn" onClick={() => ctx.upload(r.meeting)}>+ 자료 올리기</button>
             </td>
@@ -241,7 +241,7 @@ export function MeetView({ ctx }) {
   return (
     <>
       <div className="pagehead"><h1>회의와 보고</h1></div>
-      <p className="pagesub">회의체 = 정기 회의(예: 주간 회의), 회차 = 그 회의의 날짜별 한 번. 회차마다 안건 → 정한 것(결정) → 할 일을 적습니다. 실무 문제는 위쪽 현업 탭에 따로 적습니다.</p>
+      <p className="pagesub">회의체 = 정기 회의(예: 주간 회의), 회차 = 그 회의의 날짜별 한 번. 회차마다 내용 정리 → 정한 것(결정) → 할 일을 적습니다. 실무 문제는 위쪽 현업 탭에 따로 적습니다.</p>
       <MeetTabs ctx={ctx} />
       {ui.meetMode === 'todo' ? <ActView ctx={ctx} /> : ui.meetMode === 'history' ? <HistoryView ctx={ctx} /> : <div className="split">
         <aside className="panel rail" aria-label="회의체와 회차">
@@ -291,16 +291,10 @@ function MeetingDetail({ ctx, m }) {
 
   const agendaBlock = ags.length ? <div>{ags.map((a, i) => {
     const ds = db.decisions.filter((d) => d.agenda_id === a.id).sort((p, q) => (p.decided_on || '') < (q.decided_on || '') ? -1 : 1);
-    const need = a.needs_decision && !ds.some((d) => live.has(d.id));
     return (
       <div className="agenda" key={a.id}><div className="no">{i + 1}</div><div>
-        <div className="h"><button type="button" className="t plain" onClick={() => ctx.edit(a)}>{a.title}</button>
-          {need && <span className="pill info">결정 필요</span>}
-          <span className="by">보고 <Who db={db} id={a.presenter_person_id} onMissing={() => ctx.edit(a, 'presenter_person_id')} /></span></div>
-        {((a.task_ids || []).length > 0 || a.note) && <dl>
-          {(a.task_ids || []).length > 0 && <><dt>관련 기술</dt><dd>{a.task_ids.map((t, k) => { const task = db.byId.get(t); return task ? <span key={t}>{k > 0 && ', '}<button type="button" className="link" onClick={() => ctx.openTask(t)}>{task.title}</button></span> : null; })}</dd></>}
-          {a.note && <><dt>지난 보고 이후</dt><dd>{a.note}</dd></>}
-        </dl>}
+        <div className="h"><button type="button" className="t plain agtext" onClick={() => ctx.edit(a)} title="눌러서 고치기">{a.title}</button></div>
+        {a.next_steps && <p className="agnext"><span className="lbl">차후 진행</span><span className="txt">{a.next_steps}</span></p>}
         {ds.map((d) => {
           const old = !live.has(d.id);
           return (
@@ -314,12 +308,12 @@ function MeetingDetail({ ctx, m }) {
         <AgendaFiles ctx={ctx} files={mats.all.filter((f) => f.agenda_id === a.id)} />
         <div className="agtools">
           {!ds.some((d) => live.has(d.id)) && <button type="button" className="btn sm" onClick={() => ctx.add('decision', { agenda_id: a.id })}>+ 결정 기록</button>}
-          <button type="button" className="btn sm" onClick={() => ctx.upload(m, null, a.id)} title="파일이나 캡처 그림을 이 안건에 붙입니다(창에서 Ctrl+V 로 붙여 넣기)">+ 첨부</button>
+          <button type="button" className="btn sm" onClick={() => ctx.upload(m, null, a.id)} title="파일이나 캡처 그림을 이 내용에 붙입니다(창에서 Ctrl+V 로 붙여 넣기)">+ 첨부</button>
           <button type="button" className="btn sm" onClick={() => ctx.add('action', { source_agenda_id: a.id })}>+ 할 일 추가</button>
         </div>
       </div></div>
     );
-  })}</div> : <p className="empty">안건이 없습니다. 안건 추가를 눌러 보고할 주제부터 적습니다.</p>;
+  })}</div> : <p className="empty">정리한 내용이 없습니다. [내용 정리 추가]를 눌러 회의의 핵심 내용과 차후 진행 필요 사항을 적습니다. 캡처 그림도 붙일 수 있습니다.</p>;
 
   return (
     <section className="panel">
@@ -334,10 +328,10 @@ function MeetingDetail({ ctx, m }) {
       </header>
       <div className="mbody">
         <div className="mmain">
-          <Sec title={up ? '안건' : '안건과 결정'} count={ags.length + '건'}
-            tool={<button type="button" className="btn sm" onClick={() => ctx.add('agenda', { meeting_id: m.id, order: nextOrder })}>안건 추가</button>}>{agendaBlock}</Sec>
+          <Sec title="내용 정리" count={ags.length + '건'}
+            tool={<button type="button" className="btn sm" onClick={() => ctx.add('agenda', { meeting_id: m.id, order: nextOrder })}>내용 정리 추가</button>}>{agendaBlock}</Sec>
           {(!up || born.length > 0) && <Sec title={up ? '이 회의를 준비하는 할 일' : '이 회의에서 나온 할 일'} count={born.length + '건'}>
-            {born.length ? rows(born) : <p className="empty">적은 할 일이 없습니다. 안건의 '+ 할 일 추가'로 담당과 기한을 정해 남깁니다.</p>}</Sec>}
+            {born.length ? rows(born) : <p className="empty">적은 할 일이 없습니다. 내용 정리의 '+ 할 일 추가'로 담당과 기한을 정해 남깁니다.</p>}</Sec>}
         </div>
         <div className="mside">
           <Sec title={up ? '준비' : '기록'}>

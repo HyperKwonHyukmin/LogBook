@@ -1,4 +1,4 @@
-// 안건 첨부: 안건에 붙인 파일과 캡처 그림. 그림은 작게 보이고 누르면 크게 본다. 다른 파일은 받기.
+// 내용 정리(옛 안건) 첨부: 내용 정리에 붙인 파일과 캡처 그림. 그림은 작게 보이고 누르면 크게 본다. 다른 파일은 받기.
 // 파일은 발표본(material) 기록에 agenda_id 를 단 것이다(올리기 창의 '안건' 칸과 같은 길).
 import { useEffect, useState } from 'react';
 import { imageType } from './useOpsData.js';
@@ -46,7 +46,7 @@ export default function AgendaFiles({ ctx, files }) {
   const docs = files.filter((f) => !imageType(f.file_name));
   const remove = ctx.readOnly ? null : (f) => ctx.removeFile(f);
   return (
-    <div className="agfiles" aria-label="안건 첨부">
+    <div className="agfiles" aria-label="내용 정리 첨부">
       {pics.length > 0 && <div className="agthumbs">{pics.map((f) => (
         <figure key={f.id}>
           <Thumb ctx={ctx} f={f} onOpen={setBig} />
@@ -61,7 +61,7 @@ export default function AgendaFiles({ ctx, files }) {
             {remove && <button type="button" className="btn sm" onClick={() => remove(f)}>빼기</button>}
           </span>
         </div>))}
-      {big && <Viewer big={big} onClose={() => setBig(null)} onDownload={() => ctx.openFile(big.f)} />}
+      {big && <Viewer big={big} onClose={() => setBig(null)} onDownload={() => ctx.download(big.f)} />}
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { ConflictError, useOpsData } from './useOpsData';
 import ChoicesEditor from './ChoicesEditor';
 import { RecordForm, blank, KIND_LABEL, NEW_VALUE, newNameKey, choiceFieldsOf } from './editors';
 import { ActState, Who } from './parts';
-import { fmtD, withObj } from './format';
+import { clipText, fmtD, withObj } from './format';
 import { ActionDetail, HomeBand, HomeView, MeetView, PeopleList } from './views';
 import { TaskView } from './TaskPage';
 import { IssueDetail, IssueDot, IssueView } from './IssueView';
@@ -15,6 +15,7 @@ import GuideView from './GuideView';
 import StrategyView from './StrategyView';
 import ResultDialog from './ResultDialog';
 import FileDrop from './FileDrop';
+import FileViewer from './FileViewer';
 import { blank as blankRecord } from './editors';
 import { newId } from './uuid.js';
 import { fromPlanner, linkedRecord } from './fromPlanner.js';
@@ -82,7 +83,7 @@ function UploadDialog({ db, meeting, initialFile, initialAgenda = null, onClose,
   const [err, setErr] = useState('');
   const ags = db.agendas.filter((a) => a.meeting_id === meeting.id);
   return (
-    <SmallDialog title={initialAgenda ? '안건에 첨부' : '발표본 올리기'} onClose={onClose} submitLabel="올리기" busy={busy} err={err}
+    <SmallDialog title={initialAgenda ? '내용 정리에 첨부' : '발표본 올리기'} onClose={onClose} submitLabel="올리기" busy={busy} err={err}
       onSubmit={async () => {
         if (!file) { setErr('파일을 고르세요.'); return; }
         setBusy(true); setErr('');
@@ -92,8 +93,8 @@ function UploadDialog({ db, meeting, initialFile, initialAgenda = null, onClose,
       <div className="frow"><label htmlFor="up-f">파일</label><FileDrop id="up-f" file={file} onFile={(f) => { setFile(f); setErr(''); }} autoFocus={!initialFile} /></div>
       <div className="frow"><label htmlFor="up-r">구분</label>
         <select id="up-r" value={role} onChange={(e) => setRole(e.target.value)}><option value="제출본">제출본(이 회차에 고정)</option><option value="참고">참고</option></select></div>
-      {ags.length > 0 && <div className="frow"><label htmlFor="up-a">안건</label>
-        <select id="up-a" value={agenda} onChange={(e) => setAgenda(e.target.value)}><option value="">회차 전체</option>{ags.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}</select></div>}
+      {ags.length > 0 && <div className="frow"><label htmlFor="up-a">내용 정리</label>
+        <select id="up-a" value={agenda} onChange={(e) => setAgenda(e.target.value)}><option value="">회차 전체</option>{ags.map((a) => <option key={a.id} value={a.id}>{clipText(a.title, 40)}</option>)}</select></div>}
     </SmallDialog>
   );
 }
@@ -405,7 +406,9 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
     overlay,
     finishMeeting: (m) => { if (readOnly) { viewOnly(); return; } remember(); setDialog({ type: 'result', meeting: m }); },
     readOnly,
-    openFile: async (f) => { try { notify('받는 중…'); await data.openMaterial(f); notify('내려받았습니다: ' + f.file_name); } catch (e) { fail(e); } },
+    // 발표자료를 누르면 보기 창(PDF, 그림은 내용을 보이고, [다운로드]를 눌러야 내려받는다).
+    openFile: (f) => { remember(); setDialog({ type: 'file', f }); },
+    download: async (f) => { try { notify('받는 중…'); await data.openMaterial(f); notify('내려받았습니다: ' + f.file_name); } catch (e) { fail(e); } },
   };
 
   // 연구원 현황에서 [현업에 넣기], [기술에 넣기]로 온 작업: 기록을 다 받은 뒤 미리 채운 고치기 창을 연다.
@@ -499,10 +502,17 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
         onCancel={closeForm}
         onDelete={() => deleteRecord(form.initial)}
         onSave={async (v) => {
+          // 내용 정리 창의 그림과 파일(_files)은 기록에 넣지 않고, 저장한 뒤 이 내용에 붙여 올린다.
+          const { _files: files = [], ...plain } = v;
           try {
-            const saved = await saveRecord(await makeNew(v), form.baseRev);
+            const saved = await saveRecord(await makeNew(plain), form.baseRev);
             setForm(null);
-            notify(withObj(KIND_LABEL[saved.kind]) + ' 저장했습니다.');
+            let failed = 0;
+            for (const f of files || []) {
+              try { await data.uploadMaterial(f, { meeting_id: saved.meeting_id, agenda_id: saved.id, role: '참고', submitted_on: null }); } catch { failed += 1; }
+            }
+            if (failed) notify(withObj(KIND_LABEL[saved.kind]) + ' 저장했지만 파일 ' + failed + '개를 올리지 못했습니다. 회의 화면의 [+ 첨부]로 다시 올려 주세요.');
+            else notify(withObj(KIND_LABEL[saved.kind]) + ' 저장했습니다.' + (files?.length ? ' 파일 ' + files.length + '개를 붙였습니다.' : ''));
             if (!form.initial.id && saved.kind === 'meeting') setUi({ series: saved.series_id, meeting: saved.id });
             if (!form.initial.id && saved.kind === 'series') setUi({ series: saved.id, meeting: null });
             if (!drawer) restore();
@@ -555,8 +565,9 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
           notify('회의 결과를 저장했습니다. 결정 ' + decisions + '건, 할 일 ' + actions + '건' + (file ? ', 발표본 1개' : '') + '.');
         }} />}
 
+      {dialog?.type === 'file' && <FileViewer f={dialog.f} fileUrl={data.materialUrl} onDownload={() => ctx.download(dialog.f)} onClose={() => { setDialog(null); restore(); }} />}
       {dialog?.type === 'upload' && <UploadDialog db={db} meeting={dialog.meeting} initialFile={dialog.file} initialAgenda={dialog.agenda} onClose={() => { setDialog(null); restore(); }}
-        onDone={async (file, meta) => { await data.uploadMaterial(file, meta); setDialog(null); restore(); notify(meta.agenda_id ? '안건에 첨부했습니다.' : '발표본을 올렸습니다.'); }} />}
+        onDone={async (file, meta) => { await data.uploadMaterial(file, meta); setDialog(null); restore(); notify(meta.agenda_id ? '내용 정리에 첨부했습니다.' : '발표본을 올렸습니다.'); }} />}
 
 
       <Toast toast={toast} onUndo={() => { const u = toast?.undo; setToast(null); u?.(); }} />
