@@ -34,7 +34,7 @@ function TaskList({ ctx }) {
     <>
       <div className="pagehead"><h1>기술<small>{all.length}건</small></h1><button type="button" className="btn primary" onClick={() => ctx.add('task')}>기술 추가</button></div>
       <TechTabs ctx={ctx} on="task" />
-      <p className="pagesub">연구실이 계속 관리해 나갈 기술입니다. 줄을 누르면 그 기술 페이지가 열립니다. 연구원 현황의 Teams 작업을 골라 바로 가져올 수 있고, 현업 문제에서 '관련 기술'로 고르면 그 기술에 문제가 쌓입니다.</p>
+      <p className="pagesub">연구실이 관리하는 기술입니다. 줄을 누르면 그 기술의 하는 일과 현업 문제가 열립니다.</p>
       <div className="filters">
         <div className="chips stagechips" role="group" aria-label="성숙도로 거르기">
           <button type="button" className="chip" aria-pressed={!stage} onClick={() => setUi({ taskStage: '' })}>전체<b>{all.length}</b></button>

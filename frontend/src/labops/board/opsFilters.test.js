@@ -102,11 +102,15 @@ test('모르는 거르기와 today 없음은 오류', () => {
   assert.throws(() => filterActions(db, { kind: 'open' }));
 });
 
-test('홈 띠: lead 회의체가 주 보고 회의, 나머지는 지켜보는 예정 회의만 시간순', () => {
+test('홈 띠: 가장 가까운 다음 회의가 맨 위, 나머지는 지켜보는 예정 회의만 시간순', () => {
   const db = sample();
-  const { main, others } = homeMeetings(db);
-  assert.equal(main.id, 'm2');
-  assert.deepEqual(ids(others), ['m3']); // m4 는 안 보는 회의체, m5 는 취소
+  const { main, others } = homeMeetings(db, { today: TODAY });
+  assert.equal(main.id, 'm3');            // lead 회의체(m2)보다 가까운 회의가 먼저
+  assert.deepEqual(ids(others), ['m2']); // m4 는 안 보는 회의체, m5 는 취소
+  // 날짜가 지난 '예정' 회차는 띄우지 않는다
+  const late = groupRecords([{ kind: 'series', id: 's1', name: 'A', watch: true },
+    { kind: 'meeting', id: 'old', series_id: 's1', starts_at: D(-10, '14:00'), status: '예정' }]);
+  assert.equal(homeMeetings(late, { today: TODAY }).main, null);
 });
 
 test('발표본: 새 판은 그 회차에만, 지난 회차는 당시 제출본', () => {

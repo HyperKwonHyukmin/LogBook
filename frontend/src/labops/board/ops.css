@@ -114,6 +114,7 @@
 .lb-root .tablep table{min-width:720px}
 .lb-root .under{margin-top:4px}
 .lb-root .na{color:var(--muted)}
+.lb-root .rowbtn.na{color:var(--muted);font-weight:500}
 .lb-root .flag{display:grid;grid-template-columns:8px minmax(0,1fr);gap:8px;color:var(--ink)}
 .lb-root .flag:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--danger);margin-top:7px}
 
@@ -147,9 +148,9 @@
 .lb-root .btn.sm{height:28px;padding:0 12px;font-size:13px;border-radius:8px}
 
 /* 운영 홈 본문: 왼쪽 넓은 단(끝낼 일, 과제) + 오른쪽 좁은 단(내 결정, 4주 마감) */
-.lb-root .home{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);grid-template-areas:"hist hist" "act dec" "task task";gap:24px;align-items:stretch}
+.lb-root .home{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);grid-template-areas:"act dec" "hist hist" "task task";gap:24px;align-items:stretch}
 .lb-root .p-act{grid-area:act}.lb-root .p-dec{grid-area:dec}.lb-root .p-task{grid-area:task}.lb-root .p-hist{grid-area:hist}
-@media(max-width:1099px){.lb-root .home{grid-template-columns:minmax(0,1fr);grid-template-areas:"hist" "act" "dec" "task"}}
+@media(max-width:1099px){.lb-root .home{grid-template-columns:minmax(0,1fr);grid-template-areas:"act" "dec" "hist" "task"}}
 .lb-root .weeks{padding:4px 24px 16px}
 .lb-root .wk{border-top:1px solid var(--line-2)}
 .lb-root .wk:first-child{border-top:0}
@@ -299,7 +300,8 @@
 .lb-root .btn.danger{color:var(--danger-ink);border-color:#fecaca}
 .lb-root .btn.danger:hover{background:#fef2f2;border-color:var(--danger)}
 .lb-root .btn:disabled{opacity:.55;cursor:not-allowed}
-.lb-root .agtools{display:flex;gap:8px;margin-top:4px}
+.lb-root .agtools{display:flex;gap:12px;margin-top:4px}
+.lb-root .agtools .textbtn{padding:0}
 .lb-root .agenda .t.plain{font-weight:700;color:var(--ink)}
 .lb-root .agenda .t.plain:hover{color:var(--navy);text-decoration:underline;text-underline-offset:3px}
 .lb-root .lockcard.center{text-align:center}

@@ -246,7 +246,6 @@ const SPECS = {
     { name: 'cadence', label: '주기', type: 'text', hint: '예: 월 1회, 매주 월요일' },
     { name: 'scope', label: '다루는 범위', type: 'textarea', more: true },
     { name: 'watch', label: '홈에 띄우기', type: 'check', default: true },
-    { name: 'lead', label: '주 보고 회의(홈 맨 위). 한 회의체만', type: 'check' },
   ],
   meeting: [
     { name: 'series_id', label: '회의체', type: 'select', required: true, options: (db) => db.series.map((s) => ({ value: s.id, label: s.name })) },

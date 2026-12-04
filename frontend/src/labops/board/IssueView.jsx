@@ -46,7 +46,7 @@ export function IssueView({ ctx }) {
       <p className="pagesub">설계부 요청이나 실무에서 생긴 문제를 접수부터 해결까지 적습니다. 연구원 현황의 Teams 작업을 골라 바로 가져올 수 있습니다.</p>
       <div className="filters">
         <div className="chips" role="group" aria-label="거르기">
-          {Object.keys(ISSUE_KINDS).map((k) => (
+          {Object.keys(ISSUE_KINDS).filter((k) => k !== 'follow' || counts.follow > 0 || f.kind === 'follow').map((k) => (
             <button type="button" key={k} className="chip" aria-pressed={f.kind === k} onClick={() => set({ kind: k })}>{ISSUE_KINDS[k].label}<b>{counts[k]}</b></button>))}
         </div>
         <div className="tools">

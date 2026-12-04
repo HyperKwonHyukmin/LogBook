@@ -117,12 +117,14 @@ export function actionCounts(db, { today, owner = null }) {
 
 // ── 회의 ────────────────────────────────────────────────────────────────
 
-/** 홈 띠: 지켜보는 회의체의 예정 회차. lead 회의체의 가장 빠른 회차가 주 보고 회의, 나머지는 시간순. */
-export function homeMeetings(db, { others = 3 } = {}) {
+/** 홈 띠: 지켜보는 회의체의 오늘 이후 예정 회차. 가장 가까운 회차가 맨 위, 나머지는 시간순. */
+// 2026-12-04 사용자 결정: 맨 위는 가장 가까운 다음 회의. 날짜가 지난 회차는 '예정'으로 남아 있어도 띄우지 않는다(지난 회의 표에 보인다).
+// 주 보고 회의(lead) 표시는 고르는 데 쓰지 않는다.
+export function homeMeetings(db, { others = 3, today = todayKst() } = {}) {
   const up = db.meetings
-    .filter((m) => m.status === MEETING_PLANNED && m.starts_at && get(db, m.series_id)?.watch)
+    .filter((m) => m.status === MEETING_PLANNED && m.starts_at && m.starts_at.slice(0, 10) >= today && get(db, m.series_id)?.watch)
     .sort(byStart);
-  const main = up.find((m) => get(db, m.series_id)?.lead) || up[0] || null;
+  const main = up[0] || null;
   return { main, others: up.filter((m) => m !== main).slice(0, others) };
 }
 
