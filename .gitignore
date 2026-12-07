@@ -21,3 +21,6 @@ frontend/coverage/
 
 # 05 운영 로그(ops/run-*.ps1 가 쓴다)
 backend/logs/
+
+# 81 서버 콘솔: 145 경로(PC 마다 다름)
+backend/server_console/console.local.json

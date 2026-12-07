@@ -1,0 +1,8 @@
+{
+  "_설명": "145 에서 이 파일을 console.local.json 으로 복사해 경로를 고친다(git 에 넣지 않는다). logbook 은 비워 두면 이 저장소를 쓴다.",
+  "workbench": {
+    "backend_dir": "C:\\KHM\\HiTessWorkbench\\HiTessWorkBenchGit\\HiTessWorkBenchBackEnd",
+    "pythonw": "C:\\KHM\\HiTessWorkbench\\HiTessWorkBenchGit\\HiTessWorkBenchBackEnd\\WorkBenchEnv\\Scripts\\pythonw.exe"
+  },
+  "logbook": {}
+}
