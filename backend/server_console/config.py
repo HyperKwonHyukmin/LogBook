@@ -20,12 +20,19 @@ class ServerConfig:
     health_url: str
     port: int
     jobs_url: str = ""            # 실행 중인 해석 수(로컬 전용 주소). 비면 그 줄을 숨긴다
+    local_url: str = ""           # LogBook 작업 대기 수와 연결 상태(로컬 전용 주소, 15초마다). 비면 숨긴다
+    portal_url: str = ""          # 이 서버가 맡은 Hi-TESS 웹페이지(80번)의 응답 확인 주소. 비면 웹페이지 칸이 없다
     default_logs: dict = field(default_factory=dict)   # status.json 이 없을 때 쓸 로그 폴더 {key: 하위 폴더}
     problem: str = ""             # 설정이 모자라면 화면에 보일 말
 
     @property
     def log_dir(self):
         return self.backend_dir / "logs" if self.backend_dir else None
+
+    @property
+    def portal_dir(self):
+        """Portal 이 남기는 파일(접속 통계, 게시판, 메일 상태) 폴더."""
+        return self.log_dir / "portal" if self.log_dir else None
 
     @property
     def script(self):
@@ -80,6 +87,8 @@ def load(path=None):
         health_url=lb.get("health_url") or "http://127.0.0.1:9095/api/system/health",
         port=int(lb.get("port") or 9095),
         jobs_url=lb.get("jobs_url", ""),
+        local_url=lb.get("local_url", "http://127.0.0.1:9095/api/system/local-status"),
+        portal_url=lb.get("portal_url", "http://127.0.0.1:80/healthz"),
         default_logs={"api": "uvicorn", "worker": "worker", "index": "report-index", "portal": "portal"},
         problem=lb_problem,
     )

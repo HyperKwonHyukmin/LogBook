@@ -98,6 +98,7 @@ cd C:\Coding\Logbook\backend
 > 창 없이(`--hidden`) 띄우고 두 서버의 상태, Update, 재시작, 로그를 한 창에 보인다. 콘솔을 닫아도 서버는 돈다. 관리 창은 콘솔의 [관리 창]으로 연다.
 > 처음 한 번: `backend\server_console\console.local.example.json` 을 `console.local.json` 으로 복사(WorkBench 경로, git 밖).
 > 시작 프로그램은 `install-autostart.ps1` 이 콘솔 바로가기로 바꾼다(옛 관리 창 바로가기는 지움). 아래의 `Logbook_Server.bat` 단독 실행도 그대로 된다.
+> 콘솔은 Hi-TESS 웹페이지(80번) 칸에 접속 수, 게시판 답변 기다림, 메일 알림 상태를 보이고, 콘솔에서 한 조작과 1분마다의 상태 표본을 `backend\logs\console\` 에 30일 남긴다('오늘 추이' 탭).
 
 `Logbook_Server.bat` 를 두 번 누르면 창 하나가 API·Worker·Index(보고서 색인 워커, 41 에서 추가) 셋을 띄운다.
 

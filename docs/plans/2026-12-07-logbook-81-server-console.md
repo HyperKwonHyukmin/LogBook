@@ -141,6 +141,21 @@
 - `install-autostart.ps1` 을 콘솔 바로가기로 바꿈(옛 `Logbook_Server.bat`, `HiTESS_Server.bat` 바로가기는 대상 이름으로 찾아 지움). 가짜 시작 폴더로 시험.
 - 남은 것: 145 에서 `install-autostart.ps1` 실행, LogBook 와치독 등록(`ops/install-watchdog.ps1`), 와치독으로 되살린 관리 프로그램이 10분 넘게 사는지, 콘솔 단추로 Update 와 재시작 한 번씩.
 
+#### 콘솔 확장: 정보와 기록 (2026-12-07, 사용자 요청 '더 많은 정보와 정확한 로그, 웹페이지 정보')
+- 배치: 맨 위 한 줄 판정(모두 정상 / 문제 n건 / 살펴볼 것 n건, 그 아래 목록) → 세 칸 [WorkBench | LogBook | Hi-TESS 웹페이지] → 아래 탭 [사건 기록 | 로그 | 오늘 추이].
+  판정 규칙은 `server_console/verdict.py` 한 곳(문제 = 지금 못 쓰거나 곧 못 쓰게 됨, 살펴볼 것 = 사람이 할 일).
+- 서버 칸: 프로세스마다 켜진 시간과 PID, 응답 시간과 최근 1시간 가장 느린 값, 오늘 자동 재시작과 비정상 종료 수, 코드와 마지막 Update.
+  WorkBench 는 해석 수와 DB 연결, LogBook 은 공유 폴더 연결, 작업 대기(종류별), 실패한 작업, Worker 신호, 보고서 색인 건수.
+- LogBook 에 `GET /api/system/local-status`(127.0.0.1 만, 건수만, 콘솔이 15초마다)를 더했다. WorkBench 의 같은 이름 주소와 짝.
+- 웹페이지 칸(`server_console/portal.py`): 80번 `/healthz` 응답, 오늘 들어온 PC와 열람 수(지난 7일 평균), 많이 간 곳 3개, 예전 주소 접속,
+  게시판 답변 기다림(가장 오래된 날), 메일 알림 상태. Portal 이 남긴 파일(`logs/portal/stats.json`, `board.sqlite3` 읽기 전용, `mail-status.json`)을 직접 읽어
+  웹페이지가 죽어도 마지막 숫자가 보인다(접속 수는 Portal 이 30초마다 저장해 그만큼 늦다). 바로 가기 [메인 페이지] [접속 통계] [게시판].
+- 콘솔이 쌓는 기록(`server_console/history.py`, `backend/logs/console/`): 조작과 결과(`날짜.log`, 로그 탭 '콘솔 기록', `events.jsonl` 로 사건 기록에 섞임),
+  1분 표본(`samples/날짜.jsonl`, 30일 보관, '오늘 추이' 그래프와 응답한 비율의 원천). 콘솔이 꺼져 있던 때는 표본이 없다.
+- 사건 기록은 무게(문제, 평상시)로 칠하고 [문제만] 거르기, 로그 탭은 오늘 오류 줄 수와 [오류만] 거르기(새로 붙은 부분만 세어 큰 로그도 매번 다 읽지 않는다).
+- 평소 꺼져 있던 [관리 프로그램 다시 띄우기]는 필요할 때만 보이고, [관리 창]과 [로그 폴더]는 [더 보기] 메뉴로 묶었다.
+- 확인: 시험 `test_server_console_info.py`(판정, 웹페이지 파일 읽기, 기록), `test_system_api.py`(로컬 전용 주소). 화면은 가짜 상태(정상, 문제)로 1360x900 과 1120x820 을 찍어 봤다. 145 실제 값으로는 아직 안 봄.
+
 ### 나중에 (써 보고 정한다)
 - GitHub 보다 몇 커밋 뒤처졌는지(콘솔이 10분마다 `git fetch`, Update 중에는 하지 않음).
 - [모두 Update]: LogBook 먼저, 그다음 WorkBench(LogBook 을 먼저 반영해야 하는 경우가 있다).

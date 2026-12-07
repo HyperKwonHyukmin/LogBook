@@ -117,12 +117,12 @@ def latest_log(log_dir, subdir):
     return files[-1] if files else None
 
 
-def read_events(log_dir, n=50):
+def read_events(log_dir, n=50, name="server_events.jsonl"):
     """server_events.jsonl 의 최근 n 줄(오래된 것 먼저)."""
     if not log_dir:
         return []
     out = []
-    for line in tail_lines(Path(log_dir) / "server_events.jsonl", n=n, max_bytes=262144):
+    for line in tail_lines(Path(log_dir) / name, n=n, max_bytes=262144):
         try:
             rec = json.loads(line)
         except Exception:
@@ -163,10 +163,55 @@ _SUFFIXES = (
 )
 
 
+# 사건의 무게. bad = 문제(빨강, '문제만' 거르기와 오늘 문제 수), quiet = 평상시(흐리게)
+_BAD_EVENTS = {"zombie_detected", "crash_detected", "update_failed", "update_stop_failed", "pidfile_write_failed",
+               "watchdog_revive_failed", "watchdog_giveup", "watchdog_orphan_uvicorn", "watchdog_launcher_missing",
+               "health_degraded", "watchdog_revive_no_breakaway"}
+_BAD_SUFFIXES = ("_crash", "_start_failed", "_backoff_wait")
+_QUIET_EVENTS = {"manager_start", "manager_stop", "health_recovered", "update_done"}
+_QUIET_SUFFIXES = ("_start", "_restart_begin", "_stray_killed")
+
+
+def event_level(rec):
+    """'bad' | 'quiet' | ''."""
+    name = str(rec.get("event", ""))
+    detail = rec.get("detail") if isinstance(rec.get("detail"), dict) else {}
+    if name == "console":
+        return "bad" if detail.get("bad") else ""
+    if name == "control_request":
+        return "" if detail.get("ok", True) else "bad"
+    if name == "watchdog_revive_result":
+        return "" if detail.get("recovered") else "bad"
+    if name in _BAD_EVENTS or name.endswith(_BAD_SUFFIXES):
+        return "bad"
+    if name in _QUIET_EVENTS or name.endswith(_QUIET_SUFFIXES):
+        return "quiet"
+    return ""
+
+
+def today_counts(events, today=None):
+    """오늘 사건 중 자동 재시작, 비정상 종료, 문제 수."""
+    prefix = (today or datetime.now().date()).isoformat()
+    out = {"restarts": 0, "crashes": 0, "problems": 0}
+    for rec in events:
+        if not str(rec.get("ts", "")).startswith(prefix):
+            continue
+        name = str(rec.get("event", ""))
+        if name.endswith("_restart_done") or name == "zombie_detected":
+            out["restarts"] += 1
+        if name.endswith("_crash") or name == "crash_detected":
+            out["crashes"] += 1
+        if event_level(rec) == "bad":
+            out["problems"] += 1
+    return out
+
+
 def event_label(rec):
     """사건 이름을 한국어 한 줄로. 모르는 이름은 그대로."""
     name = str(rec.get("event", ""))
     detail = rec.get("detail") or {}
+    if name == "console" and isinstance(detail, dict):
+        return str(detail.get("message", ""))
     if name == "control_request" and isinstance(detail, dict):
         return f"콘솔 요청 {detail.get('action', '')}: {detail.get('message', '')}".strip()
     if name in _EVENT_NAMES:
@@ -183,12 +228,15 @@ def event_label(rec):
     return name
 
 
-def merged_events(servers_events, n=50):
-    """[(서버 이름, [사건])] → 시각 순(최신이 위) 목록 [(ts, 서버 이름, 한국어)]."""
+def merged_events(servers_events, n=50, only_bad=False):
+    """[(서버 이름, [사건])] → 시각 순(최신이 위) 목록 [(ts, 서버 이름, 한국어, 무게)]."""
     rows = []
     for label, recs in servers_events:
         for rec in recs:
-            rows.append((str(rec.get("ts", "")), label, event_label(rec)))
+            level = event_level(rec)
+            if only_bad and level != "bad":
+                continue
+            rows.append((str(rec.get("ts", "")), label, event_label(rec), level))
     rows.sort(key=lambda r: r[0], reverse=True)
     return rows[:n]
 
@@ -205,6 +253,11 @@ class Snapshot:
     health_ok: bool = False
     health_ms: int | None = None
     jobs: dict | None = None             # {"running": n, "pending": n}
+    health_data: dict | None = None      # 상태 확인 주소의 JSON(LogBook: 공유 폴더 연결)
+    local: dict | None = None            # LogBook 로컬 전용 주소(작업 대기, 워커, 보고서 색인)
+    local_at: float | None = None
+    proc_started: dict = field(default_factory=dict)   # {프로세스 key: 시작 시각(epoch)}
+    today: dict = field(default_factory=dict)           # today_counts()
     events: list = field(default_factory=list)
     logs: dict = field(default_factory=dict)    # {탭 이름: 하위 폴더}
 
@@ -216,17 +269,25 @@ def snapshot(cfg, now=None):
     manager, pid = manager_liveness(cfg)
     status = control.read_status(cfg.log_dir)
     age = control.status_age(status, now=now)
-    ok, ms, _ = probe(cfg.health_url)
+    ok, ms, hdata = probe(cfg.health_url)
     snap.manager_pid = pid
     snap.status = status
     snap.status_age = age
     snap.health_ok, snap.health_ms = ok, ms
+    snap.health_data = hdata if isinstance(hdata, dict) else None
+    if cfg.local_url and ok:
+        snap.local, snap.local_at = _local_status(cfg.local_url, now)
+    for row in (status or {}).get("processes") or []:
+        started = _proc_started(row.get("pid"))
+        if started:
+            snap.proc_started[row.get("key")] = started
     snap.state = classify(manager, status, age, ok)
     if cfg.jobs_url and ok:
         jok, _, data = probe(cfg.jobs_url, timeout=2)
         if jok and isinstance(data, dict) and "running" in data:
             snap.jobs = {"running": int(data.get("running") or 0), "pending": int(data.get("pending") or 0)}
-    snap.events = read_events(cfg.log_dir)
+    snap.events = read_events(cfg.log_dir, n=400)
+    snap.today = today_counts(snap.events)
     logs = {"관리": "manager"}
     procs = (status or {}).get("processes") or []
     if procs:
@@ -238,6 +299,49 @@ def snapshot(cfg, now=None):
             logs[_PROC_NAMES.get(key, key)] = sub
     snap.logs = logs
     return snap
+
+
+LOCAL_EVERY_SEC = 15.0
+_local_cache: dict = {}          # url → (읽은 시각, JSON)
+_started_cache: dict = {}        # pid → 시작 시각
+
+
+def _local_status(url, now=None):
+    """로컬 전용 주소는 DB 를 세므로 15초에 한 번만 묻는다. (JSON 이나 None, 읽은 시각)."""
+    now = now or time.time()
+    at, data = _local_cache.get(url, (0.0, None))
+    if now - at >= LOCAL_EVERY_SEC:
+        ok, _, fresh = probe(url, timeout=5)
+        data = fresh if ok and isinstance(fresh, dict) else None
+        at = now
+        _local_cache[url] = (at, data)
+    return data, (at if data is not None else None)
+
+
+def _proc_started(pid):
+    if not pid:
+        return None
+    if pid not in _started_cache:
+        try:
+            _started_cache[pid] = psutil.Process(pid).create_time()
+        except Exception:
+            return None
+    return _started_cache[pid]
+
+
+def uptime_text(started, now=None):
+    """'3시간 12분', '2일 4시간'. 없으면 빈 글."""
+    if not isinstance(started, (int, float)):
+        return ""
+    sec = max(0, int((now or time.time()) - started))
+    d, rem = divmod(sec, 86400)
+    h, rem = divmod(rem, 3600)
+    m = rem // 60
+    if d:
+        return f"{d}일 {h}시간"
+    if h:
+        return f"{h}시간 {m}분"
+    return f"{m}분" if m else f"{sec}초"
 
 
 # ── 조작 ────────────────────────────────────────────────────────────────
