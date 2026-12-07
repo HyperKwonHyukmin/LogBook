@@ -131,6 +131,10 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .req:hover{background:var(--n-50)}
 .req:hover .req-title{color:var(--brand);text-decoration:underline}
 .req-title{display:block;font-size:15.5px;font-weight:600;line-height:1.45;color:var(--n-900)}
+/* 처리 완료 글(2026-12-07): 끝난 글은 회색 바탕에 제목을 흐리게. 누를 수 있는 줄이라 마우스를 올리면 강조는 그대로 */
+.reqs li.closed .req{background:var(--n-100)}
+.reqs li.closed .req:hover{background:var(--n-150)}
+.reqs li.closed .req-title{font-weight:500;color:var(--n-600)}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 0;margin-top:3px;font-size:13px;color:var(--n-500)}
 .meta > span + span::before{content:"";display:inline-block;width:1px;height:11px;margin:0 10px;background:var(--n-250);vertical-align:-1px}
 .meta .no{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
@@ -343,6 +347,7 @@ form.card textarea{min-height:220px}
 """
 
 STATUS_CLASS = {s: f"s{i}" for i, s in enumerate(board_mod.STATUSES)}
+CLOSED_ITEM = ' class="closed"'   # 목록에서 처리 완료 글을 흐리게(2026-12-07). '.done' 은 저장 알림 줄이 쓰고 있어 다른 이름
 ICON_REPLY = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
               'aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>')
 ICON_PLUS = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">'
@@ -479,7 +484,7 @@ def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None
         same = f'<span class="same">같은 문제 {int(r["votes"])}명</span>' if r.get("votes") else ""
         same += '<span class="shipmark">업데이트 안내 있음</span>' if r.get("notes") else ""
         items.append(
-            f'<li><a class="req" href="/board/{r["id"]}">{status_badge(r["status"])}'
+            f'<li{CLOSED_ITEM if r["status"] == board_mod.DONE_STATUS else ""}><a class="req" href="/board/{r["id"]}">{status_badge(r["status"])}'
             f'<span><span class="req-title">{esc(r["title"])}</span><span class="meta"><span class="no">#{r["id"]}</span>'
             f'<span>{esc(r["target"])}</span><span>{esc(r["author_name"] or "")} {esc(r.get("author_department") or "")}</span>'
             f'<span>{esc(_short(r["created_at"]))}</span>'

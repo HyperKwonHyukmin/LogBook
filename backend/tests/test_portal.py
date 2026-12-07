@@ -1068,3 +1068,16 @@ def test_board_side_status_change(member_server):
     assert status == 302 and headers["Location"].endswith("done=status_same")
     assert "다른 상태를 골라 주세요" in _lab(port, "/board/1?done=status_same", "admin")[2]
     assert _post(port, "/board/1/reply", {"only_status": "1", "status": "보류"}, "kim")[0] == 400 and store.get(1)["status"] == "완료"   # 작성자는 못 바꿈(상태는 무시, 빈 덧붙임은 거절)
+
+
+def test_board_list_dims_done_requests():
+    """처리 상태가 '완료'인 글만 목록에서 흐리게 보인다(2026-12-07)."""
+    from app.portal import board as board_mod, views
+    rows = [{"id": i + 1, "status": s, "title": f"글{i + 1}", "target": "LogBook", "author_name": "김", "author_department": "",
+             "created_at": "2026-12-07 10:00", "reply_count": 0, "last_reply_at": None, "last_dev": 0, "votes": 0, "notes": 0}
+            for i, s in enumerate(board_mod.STATUSES)]
+    html = views.board_list(rows, {"name": "김", "is_admin": False}).decode("utf-8")
+    items = re.findall(r'<li( class="closed")?><a class="req" href="/board/(\d+)">', html)
+    assert len(items) == len(board_mod.STATUSES)
+    closed = {int(n) for mark, n in items if mark}
+    assert closed == {board_mod.STATUSES.index(board_mod.DONE_STATUS) + 1}

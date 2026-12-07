@@ -29,6 +29,7 @@ BOARD_FILE = HERE.parents[2] / "backend" / "logs" / "portal" / "board.sqlite3"
 
 TARGETS = ("WorkBench", "LogBook", "Hi-TESS 전체", "기타")
 STATUSES = ("접수", "검토 중", "진행 중", "완료", "보류")
+DONE_STATUS = "완료"   # 목록에서 끝난 글로 흐리게 보이는 상태(관리자만 바꾼다)
 # 개발자(관리자) 답변과 상태 변경은 화면과 알림 메일에서 이 이름 하나로 보인다(2026-12-03 사용자 결정: 문의 창구를 개인이 아니라 Hi-TESS 로).
 # 저장은 그대로(replies.author_id, author_name) 두고 보일 때만 바꾼다. 누가 답했는지는 DB 에 남는다.
 ANSWER_NAME = "Hi-TESS"
