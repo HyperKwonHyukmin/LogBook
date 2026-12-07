@@ -726,6 +726,9 @@ class ConsoleApp:
         self._paint_view_buttons()
         if key == "trend":
             self.root.after(50, self._render_trend)
+        if key == "logs":
+            # 숨겨진 동안 채운 글은 see("end") 가 먹지 않는다(145 캡처: 로그 탭을 처음 열면 맨 위가 보였다)
+            self.root.after(50, lambda: self.log_text.see("end"))
 
     def _paint_view_buttons(self):
         problems = sum((s.today or {}).get("problems", 0) for s in self.snaps)
