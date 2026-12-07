@@ -52,7 +52,8 @@ def test_whoami(client, make_user, db):
     assert r.status_code == 200
     body = r.json()
     assert body["employee_id"] == "A300001" and body["is_admin"] is True and body["state"] == "member" and set(body) == {
-        "state", "employee_id", "name", "department", "level", "is_admin"}
+        "state", "employee_id", "name", "department", "level", "is_admin", "wb_admin"}
+    assert body["wb_admin"] is False          # LogBook LV3 이지만 WorkBench 관리자는 아니다(협의체 입구는 이 값을 본다)
     assert client.get("/api/portal/whoami").status_code == 401
     assert client.get("/api/portal/whoami", headers={"X-Portal-Token": token + "x"}).status_code == 401
     r = client.get("/api/portal/whoami", headers={"X-Portal-Token": portal_auth.sign("A399999", 1)})

@@ -198,6 +198,21 @@ def test_render_updates_escapes_and_links():
     assert "모두 23건" in portal.render_updates(many)
 
 
+def test_render_lb_updates_links_and_limit(tmp_path):
+    """메인 페이지의 LogBook 업데이트 안내(2026-12-07): /lbupdates/<id> 로 넘기고 최근 3건만, 요약은 이스케이프."""
+    notes = tmp_path / "notes.json"
+    notes.write_text(json.dumps({"items": [
+        {"id": f"2026-11-2{i}-n{i}", "date": f"2026-11-2{i}", "title": f"안내 {i}", "summary": "<img src=x>" if i == 4 else ""}
+        for i in range(5)]}), encoding="utf-8")
+    items = portal.load_lb_notes(notes)
+    html = portal.render_lb_updates(items)
+    assert html.count("<li>") == 3 and 'href="/lbupdates/2026-11-24-n4"' in html and "2026-11-21-n1" not in html
+    assert "<img" not in html and "&lt;img src=x&gt;" in html and "모두 5건" in html
+    assert "news-none" in portal.render_lb_updates([])
+    many = [{"id": f"n{i}", "date": "2026-11-01", "title": f"안내 {i}"} for i in range(portal.NOTE_CHOICES)]
+    assert f"{portal.NOTE_CHOICES}건 넘게" in portal.render_lb_updates(many)   # 읽기가 NOTE_CHOICES 건에서 잘린다
+
+
 def test_fetched_keeps_previous_value_on_failure():
     """WorkBench 가 꺼져 있으면 직전 값을 그대로 쓴다(목록이 갑자기 비지 않게)."""
     cache = portal.Fetched(portal.parse_updates, {"total": 1, "items": [{"id": "a"}]})
@@ -405,6 +420,11 @@ def lab_server(tmp_path, monkeypatch):
     people = {
         "lab-admin": {"employee_id": "A1", "name": "연구실관리자", "department": "구조시스템연구실", "level": 3, "is_admin": True},
         "lab-member": {"employee_id": "A2", "name": "연구원", "department": "구조시스템연구실", "level": 2, "is_admin": False},
+        # 협의체 입구는 WorkBench 관리자(wb_admin) 기준(2026-12-07): LogBook LV3 만 있는 사람은 못 가고, WB 관리자는 LV 와 상관없이 간다
+        "lb-only-admin": {"employee_id": "A4", "name": "자료관리자", "department": "구조시스템연구실", "level": 3,
+                          "is_admin": True, "wb_admin": False},
+        "wb-admin": {"employee_id": "A5", "name": "WB관리자", "department": "구조시스템연구실", "level": 2,
+                     "is_admin": False, "wb_admin": True},
         "outsider": {"employee_id": "A3", "name": "<외부>", "department": "설계부", "level": 3, "is_admin": True},
     }
     asked = []
@@ -461,20 +481,26 @@ def test_lab_only_for_department(lab_server):
     status, _, text = _lab(port, "/lab/council", "outsider")           # 다른 부서는 관리자여도 협의체로 못 간다
     assert status == 403 and "구조시스템연구실만 접근 가능합니다." in text
     status, _, text = _lab(port, "/lab", "lab-member")
-    assert status == 200 and "구조해석 자동화 협의체 과제 관리" in text and "지금 계정은 관리자가 아닙니다" in text
+    assert status == 200 and "구조해석 자동화 협의체 과제 관리" in text and "지금 계정은 WorkBench 관리자가 아닙니다" in text
     assert stats.recent(1)[0][1]["go"] == {"lab": 1}
 
 
 def test_lab_council_only_for_admin(lab_server):
     port, _, stats = lab_server
     status, _, text = _lab(port, "/lab/council", "lab-member")
-    assert status == 403 and "관리자 등급만 들어갈 수 있습니다" in text
+    assert status == 403 and "WorkBench 관리자만 들어갈 수 있습니다" in text
+    status, _, text = _lab(port, "/lab/council", "lb-only-admin")
+    assert status == 403 and "WorkBench 관리자만 들어갈 수 있습니다" in text
+    status, _, text = _lab(port, "/lab", "lb-only-admin")
+    assert '<a class="btn off" href="/lab/council">' in text
+    status, headers, _ = _lab(port, "/lab/council", "wb-admin")
+    assert status == 302 and headers["Location"] == "https://wb.test:9091/council/"
     status, headers, _ = _lab(port, "/lab/council", "lab-admin")
     assert status == 302 and headers["Location"] == "https://wb.test:9091/council/"
     status, _, text = _lab(port, "/lab", "lab-admin")
-    assert status == 200 and "지금 계정은 관리자가 아닙니다" not in text and '<a class="btn" href="/lab/council">' in text
+    assert status == 200 and "지금 계정은 WorkBench 관리자가 아닙니다" not in text and '<a class="btn" href="/lab/council">' in text
     assert _lab(port, "/council")[1]["Location"] == "/lab/council"    # 먼저 알린 짧은 주소는 확인을 거친다
-    assert stats.recent(1)[0][1]["go"]["council"] == 1
+    assert stats.recent(1)[0][1]["go"]["council"] == 2                # wb-admin, lab-admin 두 번 넘김
 
 
 def test_lab_ops_for_all_lab_members(lab_server):
@@ -972,6 +998,10 @@ def test_shipped_config_and_page():
     assert "{{DOWNLOADS}}" in html and 'href="/board"' in html and 'id="download"' in html
     assert "{{WB_VERSION_LINE}}" in html and "/static/hero.js?v={{ASSET_V}}" in html and "{{WB_UPDATES}}" in html
     assert 'href="/wbupdates"' in html and 'href="#updates"' in html
+    # LogBook 업데이트 안내와 개발 연대기(2026-12-07): 짧은 주소와 페이지 입구
+    assert cfg.redirects["lbupdates"] == {"port": 9095, "scheme": "http", "path": "update-notes"}
+    assert cfg.redirects["history"] == {"port": 9091, "scheme": "http", "path": "history"}
+    assert "{{LB_UPDATES}}" in html and 'href="/lbupdates"' in html and 'href="/history"' in html
     assert 'href="/lab"' in html and 'href="/council"' not in html and 'id="lab"' not in html
     assert 'id="flow"' not in html and "일의 흐름" not in html
     for key in ("{{WB_STATUS}}", "{{LB_STATUS}}", "{{WB_NEWS}}", "{{CONTACT}}", "{{MATERIALS:WorkBench}}", "{{MATERIALS:LogBook}}",

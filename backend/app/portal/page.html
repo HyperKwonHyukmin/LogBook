@@ -176,6 +176,13 @@ section{position:relative}
 .prog .go:hover .arrow,.updates .go:hover .arrow,.boardintro .go:hover .arrow{transform:translateX(4px)} .prog .go:hover .down{transform:translateY(2px)}
 .prog .how,.updates .how{margin-top:14px;font-size:13.5px;color:var(--n-500)}
 .updates .how code{color:var(--n-700)}
+.updates .go.alt{background:transparent;color:var(--brand);box-shadow:inset 0 0 0 1px var(--n-300)}
+.updates .go.alt:hover{background:var(--n-50);color:var(--brand-hover)}
+.news-h{margin:0 0 12px;font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--n-500)}
+.news-h ~ .news-h{margin-top:40px}
+.sec-head .chron{margin-top:14px;font-size:14.5px;line-height:1.7;color:var(--n-600)}
+.sec-head .chron a{color:var(--brand);font-weight:600;text-decoration:none}
+.sec-head .chron a:hover{text-decoration:underline}
 .list{list-style:none;margin:0;padding:0;columns:2;column-gap:48px}
 .list li{break-inside:avoid;padding:13px 0;border-bottom:1px solid var(--n-200)}
 .list b{display:block;font-size:15.5px;font-weight:600;color:var(--n-900);letter-spacing:-.005em}
@@ -436,6 +443,7 @@ footer a:hover{color:var(--on-navy)}
         <p class="eyebrow"><span>01</span>프로그램 안내</p>
         <h2 id="programs-title">해석은 한 번으로 끝나지 않습니다. <span>다음 호선은 지난 호선의 모델과 판단에서 시작합니다.</span></h2>
         <p class="sub">WorkBench 에서 끝낸 해석은 LogBook 으로 넘어가 호선, 구역, 대상별로 쌓이고, 다음에 비슷한 일을 맡은 사람이 그 자료에서 출발합니다.</p>
+        <p class="chron"><a href="/history">Hi-TESS 개발 연대기</a> 처음부터 지금까지 무엇을 어떤 순서로 만들어 왔는지 봅니다.</p>
       </div>
       {{MATERIALS:Hi-TESS}}
     </div>
@@ -502,14 +510,19 @@ footer a:hover{color:var(--on-navy)}
   <div class="wrap">
     <div>
       <p class="eyebrow"><span>03</span>업데이트 안내</p>
-      <h2 id="updates-title">WorkBench 에서 바뀐 사용 방법</h2>
-      <p class="what">새 버전에서 사용 방법이 바뀐 내용을 프로그램별로 정리한 안내입니다. 로그인 없이 브라우저에서 열립니다.</p>
-      <a class="go" href="/wbupdates">업데이트 안내 모두 보기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      <h2 id="updates-title">프로그램마다 바뀐 사용 방법</h2>
+      <p class="what">새 버전에서 사용 방법이 바뀐 내용을 프로그램별로 정리한 안내입니다. WorkBench 안내는 로그인 없이 열리고, LogBook 안내는 LogBook 에 들어간 뒤 열립니다.</p>
+      <a class="go" href="/wbupdates">WorkBench 안내 모두 보기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       <p class="how">짧은 주소 <code>hitess.hd.com/wbupdates</code></p>
+      <a class="go alt" href="/lbupdates">LogBook 안내 모두 보기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      <p class="how">짧은 주소 <code>hitess.hd.com/lbupdates</code></p>
       {{WB_NEWS}}
     </div>
     <div>
+      <h3 class="news-h">WorkBench</h3>
       {{WB_UPDATES}}
+      <h3 class="news-h">LogBook</h3>
+      {{LB_UPDATES}}
     </div>
   </div>
 </section>
@@ -550,6 +563,16 @@ footer a:hover{color:var(--on-navy)}
         <code>hitess.hd.com/wbupdates</code>
         <span class="to">WorkBench 업데이트 안내</span>
         <button class="copy" type="button" data-copy="http://hitess.hd.com/wbupdates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><span>주소 복사</span></button>
+      </li>
+      <li>
+        <code>hitess.hd.com/lbupdates</code>
+        <span class="to">LogBook 업데이트 안내</span>
+        <button class="copy" type="button" data-copy="http://hitess.hd.com/lbupdates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><span>주소 복사</span></button>
+      </li>
+      <li>
+        <code>hitess.hd.com/history</code>
+        <span class="to">Hi-TESS 개발 연대기</span>
+        <button class="copy" type="button" data-copy="http://hitess.hd.com/history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg><span>주소 복사</span></button>
       </li>
     </ul>
   </div>

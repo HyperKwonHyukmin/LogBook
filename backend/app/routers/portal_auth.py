@@ -146,6 +146,9 @@ def whoami(x_portal_token: str | None = Header(default=None), db: Session = Depe
         if user is not None and user.status != "active":
             raise HTTPException(status_code=401, detail="portal_user_inactive")
         return {"employee_id": employee_id, "state": "member", "name": wb.name or "", "department": wb.department or "",
-                "level": 3 if wb.is_admin else 1, "is_admin": bool(wb.is_admin)}
+                "level": 3 if wb.is_admin else 1, "is_admin": bool(wb.is_admin), "wb_admin": bool(wb.is_admin)}
     out = user_to_dict(user)
-    return {"state": "member"} | {key: out[key] for key in ("employee_id", "name", "department", "level", "is_admin")}
+    # wb_admin = WorkBench 관리자 여부(2026-12-07). is_admin 은 LogBook LV3 라서, WorkBench 가 지키는 화면(협의체 /council/)의
+    # 입구는 wb_admin 으로 판단한다
+    return ({"state": "member"} | {key: out[key] for key in ("employee_id", "name", "department", "level", "is_admin")}
+            | {"wb_admin": bool(wb.is_admin)})

@@ -402,7 +402,9 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if str(user.get("department") or "").strip() not in lab["departments"]:
             return self._page(HTTPStatus.FORBIDDEN, views.message("연구실 전용", "구조시스템연구실만 접근 가능합니다.", user, self.page.font), send_body)
-        admin = bool(user.get("is_admin"))
+        # 협의체 화면(9091 /council/)은 WorkBench 관리자만 연다. 입구도 같은 기준(2026-12-07) — LogBook LV3 와 어긋나면
+        # 입구는 통과하고 화면에서 거절되거나 그 반대였다. 옛 whoami(wb_admin 없음)면 예전처럼 is_admin
+        admin = bool(user.get("wb_admin", user.get("is_admin")))
         if path == "/lab/ops":                      # 80 — 연구실 운영(연구실 전원). 9095 화면도 쿠키와 소속을 다시 확인한다
             if not lab["ops"]:
                 return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("연구실 전용", "연구실 운영 화면 주소가 설정되지 않았습니다.", user, self.page.font), send_body)
@@ -411,7 +413,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/lab/council":
             if not admin:
                 return self._page(HTTPStatus.FORBIDDEN, views.message(
-                    "연구실 전용", "구조해석 자동화 협의체 과제 관리는 관리자 등급만 들어갈 수 있습니다.", user, self.page.font), send_body)
+                    "연구실 전용", "구조해석 자동화 협의체 과제 관리는 WorkBench 관리자만 들어갈 수 있습니다.", user, self.page.font), send_body)
             if not lab["council_url"]:
                 return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("연구실 전용", "협의체 화면 주소가 설정되지 않았습니다.", user, self.page.font), send_body)
             self._count(go="council")
@@ -1119,7 +1121,8 @@ def load_lb_notes(path: Path | None = None) -> list[dict]:
         nid, date, title = str(it.get("id") or ""), str(it.get("date") or ""), str(it.get("title") or "").strip()
         if LB_NOTE_ID_RE.fullmatch(nid) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) and title and nid not in seen:
             seen.add(nid)
-            out.append({"id": nid, "date": date, "title": title[:200]})
+            # summary 는 메인 페이지 목록(render_lb_updates)이 쓴다. 게시판 연결 칸은 id, date, title 만 본다
+            out.append({"id": nid, "date": date, "title": title[:200], "summary": str(it.get("summary") or "").strip()[:240]})
     out.sort(key=lambda c: c["date"], reverse=True)
     _lb_cache.update(key=key, items=out[:NOTE_CHOICES])
     return _lb_cache["items"]
@@ -1139,6 +1142,28 @@ def render_updates(found: dict) -> str:
         rows.append(f'<li><a href="/wbupdates/{esc(item["id"])}"><time datetime="{esc(item["date"])}">{esc(item["date"])}</time>'
                     f'<span class="body">{app}<b>{esc(item["title"])}</b>{summary}</span></a></li>')
     more = f'<p class="news-more">WorkBench 업데이트 안내에 모두 {found["total"]}건이 있습니다.</p>' if found["total"] > len(rows) else ""
+    return '<ol class="news">' + "".join(rows) + "</ol>" + more
+
+
+LB_UPDATES_SHOWN = 3
+
+
+def render_lb_updates(items: list[dict], shown: int = LB_UPDATES_SHOWN) -> str:
+    """메인 페이지의 'LogBook 업데이트 안내' 목록(2026-12-07). 링크는 /lbupdates/<id> → 9095 /update-notes/<id>
+    (LogBook 안내는 로그인한 뒤 열린다, WorkBench 안내와 입구가 다르다)."""
+    import html as _html
+
+    esc = _html.escape
+    if not items:
+        return '<p class="news-none">아직 LogBook 업데이트 안내가 없습니다.</p>'
+    rows = []
+    for item in items[:shown]:
+        summary = f'<span class="sum">{esc(item["summary"])}</span>' if item.get("summary") else ""
+        rows.append(f'<li><a href="/lbupdates/{esc(item["id"])}"><time datetime="{esc(item["date"])}">{esc(item["date"])}</time>'
+                    f'<span class="body"><b>{esc(item["title"])}</b>{summary}</span></a></li>')
+    # load_lb_notes 는 최근 NOTE_CHOICES 건까지만 돌려주므로 그 이상이면 'N건 넘게'로 적는다.
+    total = f"{len(items)}건 넘게" if len(items) >= NOTE_CHOICES else f"모두 {len(items)}건이"
+    more = f'<p class="news-more">LogBook 업데이트 안내에 {total} 있습니다.</p>' if len(items) > len(rows) else ""
     return '<ol class="news">' + "".join(rows) + "</ol>" + more
 
 
@@ -1180,7 +1205,7 @@ class Page:
         news = render_updates(self.updates.get(config.updates_url))
         state = self.status.get()
         values = {
-            "{{WB_VERSION_LINE}}": line, "{{WB_UPDATES}}": news,
+            "{{WB_VERSION_LINE}}": line, "{{WB_UPDATES}}": news, "{{LB_UPDATES}}": render_lb_updates(load_lb_notes()),
             "{{WB_NEWS}}": render_news(self.news.get(config.news_url)),
             "{{WB_STATUS}}": render_status(state.get("workbench"), "WorkBench"),
             "{{LB_STATUS}}": render_status(state.get("logbook"), "LogBook"),
@@ -1224,8 +1249,9 @@ STATS_SAVE_SEC = 30.0
 # 여기에 없는 이름도 세어지며 화면에는 '그 밖'으로 모인다(예전에는 wbnews, lbmanual 이 보이지 않았다)
 STATS_DOORS = (
     ("프로그램", (("logbook", "LogBook", "넘긴 횟수"), ("download", "다운로드", "받기를 시작한 횟수"),
-                 ("wbupdates", "WorkBench 업데이트 안내", "넘긴 횟수"), ("lbmanual", "LogBook 설명서", "넘긴 횟수"),
-                 ("wbnews", "WorkBench 소식지", "넘긴 횟수"))),
+                 ("wbupdates", "WorkBench 업데이트 안내", "넘긴 횟수"), ("lbupdates", "LogBook 업데이트 안내", "넘긴 횟수"),
+                 ("lbmanual", "LogBook 설명서", "넘긴 횟수"), ("wbnews", "WorkBench 소식지", "넘긴 횟수"),
+                 ("history", "개발 연대기", "넘긴 횟수"))),
     ("소통", (("board", "사용자 게시판", "목록을 연 횟수"),)),
     ("연구실", (("lab", "연구실 전용", "화면을 연 횟수"), ("labops", "연구실 운영", "넘긴 횟수"), ("council", "협의체", "넘긴 횟수"))),
     ("자료", (("docs", "관련 자료", "자료를 연 횟수"),)),
