@@ -94,6 +94,11 @@ cd C:\Coding\Logbook\backend
 
 ## 6. 프로세스 띄우기 — Server Manager(145 기본)
 
+> **2026-12-07 부터 145 는 Hi-TESS 서버 콘솔로 띄운다(계획 81).** 저장소 맨 위 `HiTESS_Console.bat` 하나가 WorkBench 와 LogBook 관리 프로그램을
+> 창 없이(`--hidden`) 띄우고 두 서버의 상태, Update, 재시작, 로그를 한 창에 보인다. 콘솔을 닫아도 서버는 돈다. 관리 창은 콘솔의 [관리 창]으로 연다.
+> 처음 한 번: `backend\server_console\console.local.example.json` 을 `console.local.json` 으로 복사(WorkBench 경로, git 밖).
+> 시작 프로그램은 `install-autostart.ps1` 이 콘솔 바로가기로 바꾼다(옛 관리 창 바로가기는 지움). 아래의 `Logbook_Server.bat` 단독 실행도 그대로 된다.
+
 `Logbook_Server.bat` 를 두 번 누르면 창 하나가 API·Worker·Index(보고서 색인 워커, 41 에서 추가) 셋을 띄운다.
 
 - 창 위의 점(●) 셋이 각 프로세스 상태다. 끝나면 3초 뒤 다시 띄우고, 연달아 죽으면 점점 길게 기다린다(각자 따로).
@@ -104,7 +109,7 @@ cd C:\Coding\Logbook\backend
 - 로그: `backend\logs\uvicorn\`·`worker\`·`report-index\` 의 `YYYYMMDD.log`, 사건 기록 `backend\logs\server_events.jsonl`.
   30일 지난 일자 로그는 Manager 가 시작할 때 지운다.
 - 이미 떠 있으면 두 번째 창은 경고만 하고 닫힌다(`backend\logs\server_manager.pid`).
-- **자동 시작은 로그온 때만**이다. `install-autostart.ps1` 이 시작 프로그램(`shell:startup`)에 바로가기를 만든다.
+- **자동 시작은 로그온 때만**이다. `install-autostart.ps1` 이 시작 프로그램(`shell:startup`)에 바로가기를 만든다(2026-12-07 부터 서버 콘솔 바로가기).
   145 를 재부팅하면 **누군가 그 계정으로 로그온해야** 서비스가 뜬다. 재부팅 뒤에는 원격 데스크톱으로 한 번 로그온한다.
 
 ## 6-2. (대안) 작업 스케줄러 등록

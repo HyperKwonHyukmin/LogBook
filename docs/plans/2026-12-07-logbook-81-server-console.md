@@ -1,6 +1,6 @@
 # 81 Hi-TESS 서버 콘솔 (145 의 두 서버를 창 하나로)
 
-작성 2026-12-07, 상태: **1, 2, 3단계 구현**(2026-12-07, WorkBench 쪽은 다른 세션의 커밋 `a722595` 에 함께 들어가 145 에 배포, LogBook 쪽 커밋 뒤 4단계), 관련: 41(Server Manager 가 Index 를 띄움), 77(Hi-TESS 메인 페이지, Portal)
+작성 2026-12-07, 상태: **145 반영**(2026-12-07, 콘솔로 두 서버 운영 중. 시작 프로그램 교체와 와치독 등록 남음. WorkBench 쪽은 다른 세션의 커밋 `a722595` 에 함께 들어갔다), 관련: 41(Server Manager 가 Index 를 띄움), 77(Hi-TESS 메인 페이지, Portal)
 
 ## 배경
 사용자 요청(2026-12-07): "WorkBench 서버와 LogBook 서버를 따로 실행하여 열어야 되고 창도 개별 창이니까 찾아서 배치해야 하고 등등의 문제가 너무 번거롭다. 서버를 합치자는 말은 아니다. 하나의 창에서 관리하고 싶다. 하나만 켜도 두 서버가 모두 켜지고, 이 창에서 각 서버의 상태를 확인할 수 있고, 이 창 하나만 보면 확인되도록."
@@ -133,6 +133,13 @@
 4. 시작 프로그램을 콘솔 하나로: `install-autostart.ps1` 이 'Hi-TESS 서버 콘솔' 바로가기를 만들고 옛 'Hi-TESS LogBook' 바로가기를 지운다. WorkBench 쪽에 시작 프로그램 바로가기가 따로 있으면 그것도 뺀다(`shell:startup` 을 보고). `HiTessWatchdog` 작업은 그대로 둔다.
 5. 확인: 콘솔에서 LogBook Update, WorkBench 재시작, 콘솔 닫았다 다시 열기(서버는 그대로), 관리 프로그램 하나를 작업 관리자로 끝내기(콘솔이 다시 띄움).
 6. 문서: `ops/README.md` 6절, 이 저장소 `CLAUDE.md` '배포 (145)', WorkBench 운영 문서.
+
+#### 4단계 결과 (2026-12-07)
+- 145 WorkBench Update 첫 시도는 `HiTESS_Server.bat` 이 '수정됨'이라 pull 이 거부됐다. 내용 차이는 없고 줄바꿈 표시만 달랐다(`git diff` 빈 결과) → `git checkout -- HiTessWorkBenchBackEnd/HiTESS_Server.bat` 후 다시 Update. 옛 관리 프로그램이라 그 사이 서버가 꺼진 채 남았다(3단계에서 고친 결함 그대로).
+- 145 경로: WorkBench `C:\KHM\HiTessWorkbench\HiTessWorkBenchGit`, LogBook `C:\KHM\Logbook`. WorkBenchEnv 는 백엔드 안쪽과 한 단계 위 둘 다 있다(관리 프로그램, 와치독, 콘솔 모두 안쪽을 쓴다).
+- 콘솔을 처음 켰을 때 WorkBench 가 '옛 방식(창 모드)'이었다(Update 전 옛 코드는 `--hidden` 을 무시하고 창으로 뜬다). Update 뒤 창을 닫고 [관리 프로그램 다시 띄우기] → 두 서버 정상(WorkBench `9b6373e`, 해석 수 표시로 local-status 동작 확인, LogBook `34eadd0`).
+- `install-autostart.ps1` 을 콘솔 바로가기로 바꿈(옛 `Logbook_Server.bat`, `HiTESS_Server.bat` 바로가기는 대상 이름으로 찾아 지움). 가짜 시작 폴더로 시험.
+- 남은 것: 145 에서 `install-autostart.ps1` 실행, LogBook 와치독 등록(`ops/install-watchdog.ps1`), 와치독으로 되살린 관리 프로그램이 10분 넘게 사는지, 콘솔 단추로 Update 와 재시작 한 번씩.
 
 ### 나중에 (써 보고 정한다)
 - GitHub 보다 몇 커밋 뒤처졌는지(콘솔이 10분마다 `git fetch`, Update 중에는 하지 않음).
