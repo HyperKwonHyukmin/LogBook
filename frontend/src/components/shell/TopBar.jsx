@@ -273,8 +273,9 @@ export default function TopBar({ user, onLogout }) {
           { label: '새 자료 표시 설정', icon: BellDot, onSelect: () => setNewsSettings(true) },
           // 63 — 내 자료에 온 의견과 내 글에 달린 답글
           { label: unread ? `새 의견 ${unread > 99 ? '99+' : unread}` : '받은 의견', icon: MessageSquare, onSelect: () => navigate('/notes?tab=received') },   // 75 — 나의 메모 › 받은 의견
-          // 70 — 업데이트 안내(공유 주소 /update-notes/<id>), 이 브라우저에서 안 본 안내가 있으면 수를 붙인다
-          { label: newNotes ? `업데이트 안내 (새 글 ${newNotes})` : '업데이트 안내', icon: Megaphone, onSelect: () => navigate('/update-notes') },
+          // 70 — 업데이트 안내, 이 브라우저에서 안 본 안내가 있으면 수를 붙인다. 글은 메인 페이지 공개 페이지라 새 탭으로 연다
+          // (/update-notes 가 본 기록을 남기고 넘긴다. 이 탭의 숫자는 storage 이벤트로 지워진다, 2026-12-07)
+          { label: newNotes ? `업데이트 안내 (새 글 ${newNotes})` : '업데이트 안내', icon: Megaphone, onSelect: () => window.open('/update-notes', '_blank', 'noopener') },
           { label: '사용 설명서', icon: CircleHelp, onSelect: () => setManualOpen(true) },
           { label: '로그아웃', icon: LogOut, onSelect: onLogout },
         ]}

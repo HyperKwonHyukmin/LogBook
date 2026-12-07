@@ -36,7 +36,7 @@ ANSWER_NAME = "Hi-TESS"
 TITLE_MAX, CONTENT_MAX, ANSWER_MAX = 120, 5000, 5000
 # 업데이트 안내 출처(계획 78): 화면 이름과 메인 페이지(80번)에서 여는 길. WorkBench 는 짧은 주소, LogBook 은 /logbook 넘기기가 뒤 경로를 붙인다
 NOTE_SOURCES = {"wb": "WorkBench", "lb": "LogBook"}
-NOTE_PATHS = {"wb": "/wbupdates/", "lb": "/logbook/update-notes/"}
+NOTE_PATHS = {"wb": "/wbupdates/", "lb": "/lbupdates/"}   # lb = 로그인 없는 공개 페이지(2026-12-07, lb_updates.py)
 IMAGE_MAX = 10 * 1024 * 1024        # 그림 한 장
 IMAGES_PER_POST = 6                 # 한 번에 붙이는 그림 수
 # 답변 기다림: 마지막 대화가 Hi-TESS(개발자) 것이 아니다(대화가 없으면 예전 한 칸 답변으로 본다). r = requests 별칭

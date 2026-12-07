@@ -60,6 +60,9 @@ export default function App() {
     <AuthProvider>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        {/* 70 — 업데이트 안내는 메인 페이지 공개 페이지(hitess.hd.com/lbupdates)로 넘긴다. 로그인 없이 열리게 로그인 문 밖에 둔다(2026-12-07) */}
+        <Route path="/update-notes" element={<UpdateNotesPage />} />
+        <Route path="/update-notes/:noteId" element={<UpdateNotesPage />} />
         <Route element={<RequireAuth />}>
           <Route element={<AppShell />}>
             <Route index element={<SearchPage />} />
@@ -81,9 +84,6 @@ export default function App() {
             <Route path="comments" element={<Navigate to="/notes?tab=received" replace />} />
             {/* 64 — 나의 메모(왼쪽 메뉴) */}
             <Route path="notes" element={<NotesPage />} />
-            {/* 70 — 업데이트 안내(누구나 읽음, 주소가 공유 링크) */}
-            <Route path="update-notes" element={<UpdateNotesPage />} />
-            <Route path="update-notes/:noteId" element={<UpdateNotesPage />} />
             {/* 살펴보기 — 갖춤 현황·관계 지도를 메뉴 하나 아래 탭으로(2026-11-05) */}
             <Route element={<SectionTabs label="자료 현황" items={EXPLORE_TABS} />}>
               <Route path="coverage" element={<Suspense fallback={null}><CoveragePage /></Suspense>} />

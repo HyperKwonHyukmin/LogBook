@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Megaphone } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { CopyLinkButton, KindBadge } from '../../components/updates/NoteArticle.jsx';
@@ -8,7 +7,7 @@ import EmptyState from '../../components/ui/EmptyState.jsx';
 import { ErrorNote, Page, PageHeader } from '../../components/ui/Page.jsx';
 import { RowsSkeleton } from '../../components/ui/Skeleton.jsx';
 import { errorText } from '../../lib/labels.js';
-import { notePath, noteUrl } from '../../lib/updateNotes.js';
+import { noteUrl } from '../../lib/updateNotes.js';
 
 /**
  * 70 — 관리 › 업데이트 안내. 안내마다 공유 주소를 보이고 복사한다(메일, 메신저로 사용자에게).
@@ -29,8 +28,8 @@ export default function UpdateNotesAdminPage() {
   return (
     <Page className="max-w-[1120px]">
       <PageHeader title="업데이트 안내"
-        description="사용자에게 보낼 사용법 안내와 공유 주소입니다. 주소를 메일이나 메신저에 붙여 넣으면 받는 사람이 로그인한 뒤 그 안내로 바로 갑니다."
-        actions={<Link to="/update-notes" className={buttonClass('secondary', 'sm')}>사용자 화면으로 보기</Link>} />
+        description="사용자에게 보낼 사용법 안내와 공유 주소입니다. 안내는 메인 페이지 공개 페이지(로그인 없음)에서 열리므로, 주소를 메일이나 메신저에 붙여 넣으면 받는 사람이 바로 봅니다."
+        actions={<a href={noteUrl()} target="_blank" rel="noreferrer" className={buttonClass('secondary', 'sm')}>사용자 화면으로 보기</a>} />
       {error && <ErrorNote className="mb-4" action={<Button size="sm" variant="secondary" onClick={load}>다시 시도</Button>}>{error}</ErrorNote>}
       {list === null && <RowsSkeleton rows={4} label="업데이트 안내를 불러오는 중" />}
       {list !== null && !error && list.length === 0 && (
@@ -53,7 +52,7 @@ export default function UpdateNotesAdminPage() {
                   <td className="whitespace-nowrap py-3 pr-3 font-mono text-meta text-n-600">{it.date}</td>
                   <td className="py-3 pr-3">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Link to={notePath(it.id)} className="font-medium text-n-900 hover:text-brand">{it.title}</Link>
+                      <a href={noteUrl(it.id)} target="_blank" rel="noreferrer" className="font-medium text-n-900 hover:text-brand">{it.title}</a>
                       <KindBadge kind={it.kind} />
                     </div>
                     {it.summary && <p className="mt-0.5 text-meta text-n-600">{it.summary}</p>}

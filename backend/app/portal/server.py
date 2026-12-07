@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import board as board_mod
+from . import lb_updates
 from . import mailer as mailer_mod
 from . import views
 
@@ -53,7 +54,8 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 # LogBook 화면이 쓰는 글꼴 파일(빌드 결과 frontend/dist/assets)만 내준다. 그 밖의 assets 는 404
 FONT_FILE_RE = re.compile(r"^(PretendardVariable\.subset\.\d+|jetbrains-mono-[a-z-]+-\d00-normal)-[A-Za-z0-9_-]+\.woff2?$")
 FONT_FAMILIES = ("Pretendard Variable", "JetBrains Mono")
-RESERVED = {"assets", "healthz", "static", "stats", "lab", "council", "docs", "board", "join", "download", "wbdownload"}
+RESERVED = {"assets", "healthz", "static", "stats", "lab", "council", "docs", "board", "join", "download", "wbdownload",
+            "lbupdates"}   # lbupdates = LogBook 업데이트 안내 공개 페이지(2026-12-07, 이 프로그램이 직접 그린다 — lb_updates.py)
 # /static/ 아래에서 내주는 이름(폴더는 한 단까지). 점으로 시작하는 이름, 역슬래시, 상위 폴더(..)는 여기서 걸러진다
 STATIC_RE = re.compile(r"(?:[a-z0-9][a-z0-9._-]*/)?[a-z0-9][A-Za-z0-9._-]*\.(js|css|svg|png|webp|woff2|bin)")
 STATIC_TYPES = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "svg": "image/svg+xml",
@@ -262,6 +264,10 @@ class Handler(BaseHTTPRequestHandler):
         host = host_name(self.headers.get("Host"))
         legacy = self.config.get().legacy.get(host)
         if legacy is not None and path != "/healthz":
+            # /lbupdates 는 LogBook 앱이 접속한 이름 그대로 80번으로 보낸다(updateNotes.js noteUrl). 예전 이름이면 9095 가 아니라
+            # 기본 이름(hosts[0])의 같은 안내로 보낸다 — 이 이름으로 그리면 로고, 게시판 링크, 링크 복사가 모두 9095 로 샌다
+            if path == "/lbupdates" or path.startswith("/lbupdates/"):
+                return self._redirect(f"http://{self.config.get().hosts[0]}{path}" + (f"?{query}" if query else ""))
             self._count(legacy=True)
             return self._redirect(target_url(legacy, host, path.lstrip("/"), query))
         if path in ("/", "/index.html"):
@@ -283,6 +289,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._download(path, query, send_body)
         if path == "/wbdownload":                  # 먼저 알린 짧은 주소 → 회원 확인을 거친다
             return self._redirect("/download/workbench")
+        if path == "/lbupdates" or path.startswith("/lbupdates/"):
+            return self._lb_updates(path[len("/lbupdates"):].strip("/"), send_body)
         if path == "/stats":
             body = self._stats_body(query)
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-store")
@@ -314,6 +322,20 @@ class Handler(BaseHTTPRequestHandler):
             return self._not_found(send_body)
         self._count(go=name.lower())
         self._redirect(target_url(spec, request_host(self.headers.get("Host"), self.config.hosts), rest, query))
+
+    def _lb_updates(self, rest: str, send_body: bool):
+        """LogBook 업데이트 안내 공개 페이지(로그인 없음). rest = '' | '<안내 id>' | 'img/<그림>'."""
+        if rest.startswith("img/"):
+            found = lb_updates.image_file(rest[len("img/"):])
+            if found is None:
+                return self._not_found(send_body)
+            return self._send_file(found[0], found[1], send_body=send_body, cache="public, max-age=3600")
+        if rest and not lb_updates.NOTE_ID.fullmatch(rest):
+            return self._not_found(send_body)
+        if send_body:
+            self._count(go="lbupdates")
+        body, _ = lb_updates.render(lb_updates.load_notes(), rest, self.page.font)
+        return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-cache")
 
     def _doc(self, name: str, send_body: bool):
         """관련 자료 한 건. portal.json materials 에 적힌 파일만 내준다(폴더에 있다고 다 내주지 않는다)."""
@@ -1149,8 +1171,8 @@ LB_UPDATES_SHOWN = 3
 
 
 def render_lb_updates(items: list[dict], shown: int = LB_UPDATES_SHOWN) -> str:
-    """메인 페이지의 'LogBook 업데이트 안내' 목록(2026-12-07). 링크는 /lbupdates/<id> → 9095 /update-notes/<id>
-    (LogBook 안내는 로그인한 뒤 열린다, WorkBench 안내와 입구가 다르다)."""
+    """메인 페이지의 'LogBook 업데이트 안내' 목록(2026-12-07). 링크는 /lbupdates/<id> — 이 프로그램이 로그인 없이 직접
+    그리는 공개 페이지(lb_updates.py). WorkBench 안내(/wbupdates)와 공간은 따로다."""
     import html as _html
 
     esc = _html.escape
@@ -1249,7 +1271,7 @@ STATS_SAVE_SEC = 30.0
 # 여기에 없는 이름도 세어지며 화면에는 '그 밖'으로 모인다(예전에는 wbnews, lbmanual 이 보이지 않았다)
 STATS_DOORS = (
     ("프로그램", (("logbook", "LogBook", "넘긴 횟수"), ("download", "다운로드", "받기를 시작한 횟수"),
-                 ("wbupdates", "WorkBench 업데이트 안내", "넘긴 횟수"), ("lbupdates", "LogBook 업데이트 안내", "넘긴 횟수"),
+                 ("wbupdates", "WorkBench 업데이트 안내", "넘긴 횟수"), ("lbupdates", "LogBook 업데이트 안내", "화면을 연 횟수"),
                  ("lbmanual", "LogBook 설명서", "넘긴 횟수"), ("wbnews", "WorkBench 소식지", "넘긴 횟수"),
                  ("history", "개발 연대기", "넘긴 횟수"))),
     ("소통", (("board", "사용자 게시판", "목록을 연 횟수"),)),

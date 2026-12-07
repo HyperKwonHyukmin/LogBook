@@ -999,7 +999,7 @@ def test_shipped_config_and_page():
     assert "{{WB_VERSION_LINE}}" in html and "/static/hero.js?v={{ASSET_V}}" in html and "{{WB_UPDATES}}" in html
     assert 'href="/wbupdates"' in html and 'href="#updates"' in html
     # LogBook 업데이트 안내와 개발 연대기(2026-12-07): 짧은 주소와 페이지 입구
-    assert cfg.redirects["lbupdates"] == {"port": 9095, "scheme": "http", "path": "update-notes"}
+    assert "lbupdates" not in cfg.redirects and "lbupdates" in portal.RESERVED   # 넘기지 않고 직접 그린다(lb_updates.py)
     assert cfg.redirects["history"] == {"port": 9091, "scheme": "http", "path": "history"}
     assert "{{LB_UPDATES}}" in html and 'href="/lbupdates"' in html and 'href="/history"' in html
     assert 'href="/lab"' in html and 'href="/council"' not in html and 'id="lab"' not in html
@@ -1070,7 +1070,7 @@ def test_board_note_link_only_linker_and_button(member_server, mail_outbox, tmp_
     mail_outbox.drain()
     assert mail_outbox.box == []                                                  # 연결은 메일을 보내지 않는다(2026-12-04 사용자 결정)
     _, _, other = _lab(port, "/board/1", "lee")
-    assert 'href="/logbook/update-notes/2026-12-04-search"' in other and "업데이트 안내에서 확인" in other
+    assert 'href="/lbupdates/2026-12-04-search"' in other and "업데이트 안내에서 확인" in other
     assert "검색 &lt;빨라짐&gt;" in other and "<빨라짐>" not in other
     assert "업데이트 안내 있음" in _lab(port, "/board", "lee")[2]
     assert _post(port, "/board/1/notes", {"note": "lb:2026-12-04-search"}, "admin")[1]["Location"].endswith("done=linked_same#notes")
@@ -1111,3 +1111,67 @@ def test_board_list_dims_done_requests():
     assert len(items) == len(board_mod.STATUSES)
     closed = {int(n) for mark, n in items if mark}
     assert closed == {board_mod.STATUSES.index(board_mod.DONE_STATUS) + 1}
+
+
+# ── LogBook 업데이트 안내 공개 페이지(2026-12-07, lb_updates.py) ─────────────────────
+def _png(width: int, height: int = 10) -> bytes:
+    import struct
+    return b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + struct.pack(">II", width, height) + b"\x08\x02\x00\x00\x00" + b"\x00" * 8
+
+
+def test_lb_updates_render_note_and_list(tmp_path):
+    """한 건 화면: 구획(문단, 단계와 단계 그림, 그림, 사실, 점, 주의), 앱 열기 링크, 목록 표시, 글 이스케이프, 그림 절반 폭."""
+    from app.portal import lb_updates
+    img = tmp_path / "img"
+    img.mkdir()
+    (img / "step.png").write_bytes(_png(800))
+    notes = tmp_path / "notes.json"
+    notes.write_text(json.dumps({"items": [
+        {"id": "2026-11-24-solid", "date": "2026-11-24", "kind": "새 기능", "title": "솔리드 <b>미리보기</b>", "summary": "겉면",
+         "links": [{"label": "업무별 모음", "path": "/targets"}, {"label": "나쁨", "path": "javascript:alert(1)"}],
+         "sections": [{"heading": "바깥 면", "body": ["본문 <i>문단</i>"], "steps": ["첫 단계", {"text": "둘째", "image": {"src": "step.png", "alt": "단계 그림", "caption": "① 여기"}}],
+                       "facts": [{"label": "어디서", "text": "자료 화면"}], "points": ["점 하나"], "note": "주의 한 줄",
+                       "image": {"src": "../secret.png"}}]},
+        {"id": "2026-10-30-old", "date": "2026-10-30", "title": "옛 안내"},
+        {"id": "BAD ID", "date": "2026-12-01", "title": "버림"},
+    ]}), encoding="utf-8")
+    items = lb_updates.load_notes(notes)
+    assert [it["id"] for it in items] == ["2026-11-24-solid", "2026-10-30-old"]
+    page, shown = lb_updates.render(items, "", img_dir=img)
+    html = page.decode("utf-8")
+    assert shown == "2026-11-24-solid" and "솔리드 &lt;b&gt;미리보기&lt;/b&gt;" in html and "본문 &lt;i&gt;문단&lt;/i&gt;" in html
+    assert 'src="/lbupdates/img/step.png"' in html and 'width="400"' in html and "secret.png" not in html
+    assert 'href="/logbook/targets"' in html and "javascript:" not in html
+    assert "<dt>어디서</dt><dd>자료 화면</dd>" in html and "점 하나" in html and "주의 한 줄" in html and "① 여기" in html
+    assert 'href="/lbupdates/2026-11-24-solid" aria-current="page"' in html and "2026년 10월" in html
+    assert 'href="/wbupdates"' in html and "data-copy" in html
+    other, shown = lb_updates.render(items, "2026-10-30-old", img_dir=img)
+    assert shown == "2026-10-30-old" and 'href="/lbupdates/2026-10-30-old" aria-current="page"' in other.decode("utf-8")
+    missing, shown = lb_updates.render(items, "no-such", img_dir=img)
+    assert shown == "2026-11-24-solid" and "찾는 안내가 없어 최신 안내를 보여 줍니다" in missing.decode("utf-8")
+    empty, shown = lb_updates.render([], "", img_dir=img)
+    assert shown == "" and "아직 올라온 안내가 없습니다" in empty.decode("utf-8")
+    assert lb_updates.image_file("step.png", img) is not None
+    for bad in ("../notes.json", "x.svg", ".hidden.png", "none.png", "a/b.png"):
+        assert lb_updates.image_file(bad, img) is None, bad
+
+
+def test_lb_updates_through_server(running):
+    """로그인 없이 열린다. 목록, 한 건, 그림은 200, 틀린 id 와 그림 이름은 404. 짧은 주소로 넘기지 않는다."""
+    from app.portal import lb_updates
+    items = lb_updates.load_notes()
+    assert items, "저장소 notes.json 에 안내가 있어야 한다"
+    status, headers, body = _get(running, "/lbupdates")
+    assert status == 200 and "LogBook 업데이트 안내" in body.decode("utf-8")
+    assert f'href="/lbupdates/{items[0]["id"]}" aria-current="page"' in body.decode("utf-8")
+    status, _, body = _get(running, f"/lbupdates/{items[-1]['id']}")
+    assert status == 200 and f'href="/lbupdates/{items[-1]["id"]}" aria-current="page"' in body.decode("utf-8")
+    pic = next(p.name for p in lb_updates.IMG_DIR.iterdir() if p.suffix == ".png")
+    status, headers, body = _get(running, f"/lbupdates/img/{pic}")
+    assert status == 200 and headers["Content-Type"] == "image/png" and body[:4] == b"\x89PNG"
+    for bad in ("/lbupdates/BAD_ID", "/lbupdates/img/..%2Fnotes.json", "/lbupdates/img/notes.json", "/lbupdates/a/b"):
+        assert _get(running, bad)[0] == 404, bad
+    # 예전 이름(logbook.hd.com)으로 온 /lbupdates 는 9095 가 아니라 기본 이름의 공개 페이지로 보낸다(그 이름으로 그리면 링크가 9095 로 샌다)
+    status, headers, _ = _get(running, f"/lbupdates/{items[0]['id']}", host="logbook.hd.com")
+    assert status == 302 and headers["Location"] == f"http://{portal.DEFAULT_HOSTS[0]}/lbupdates/{items[0]['id']}"
+    assert _get(running, "/lbupdatesx", host="logbook.hd.com")[0] == 302

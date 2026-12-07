@@ -1,6 +1,7 @@
 # 70 업데이트 안내(Update Note)
 
 상태: 구현(2026-11-24). 사용자 요청: "WorkBench 처럼 LogBook 도 관리 페이지에 Update Note 를 신설, 업데이트 내용을 넣고 각 페이지 링크를 사용자에게 공유".
+2026-12-07 바뀜(사용자 결정 "LogBook 업데이트 안내를 WorkBench 와 같은 공간으로 꺼내되 공간은 독립적으로"): 글은 메인 페이지 공개 페이지 `hitess.hd.com/lbupdates`, `/lbupdates/<id>`, 그림 `/lbupdates/img/<이름>` 이 그린다(80 Portal, `backend/app/portal/lb_updates.py`, 로그인 없음, 서버에서 다 그림). 앱의 `/update-notes` 와 `/update-notes/<id>` 는 로그인 문 밖으로 옮겨, 로그인한 사람이면 최신 안내를 본 것으로 적고 공개 페이지로 넘긴다(옛 공유 주소도 그대로 열림). 계정 메뉴 '업데이트 안내'는 새 탭. 관리 화면의 공유 주소는 공개 페이지 주소. 앱의 안내 글 그리기(`NoteArticle` 본문)는 지웠다. 한 건 API `/api/update-notes/<id>` 는 남았지만 앱이 더 부르지 않는다.
 
 ## 무엇
 바뀐 사용법을 사용자에게 알리는 안내 글. 안내 한 건마다 공유 주소가 있어 메일이나 메신저에 붙여 보낸다.

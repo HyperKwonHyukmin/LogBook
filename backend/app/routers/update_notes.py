@@ -3,6 +3,8 @@
 WorkBench 의 '업데이트 안내'(/updates, UpdateWeb/updates.json)를 본떴다. 내용은 app/update_notes/notes.json
 (새 안내가 맨 앞), 그림은 같은 폴더 img/. 작성 화면은 없다 — 파일을 고쳐 커밋하고 145 Update(프런트 빌드 불필요).
 개발 기록인 업데이트 이력(46, changelog.json, LV3)과 다르다: 이것은 로그인한 사람 누구나 읽는다.
+2026-12-07 부터 글은 메인 페이지 공개 페이지(80 /lbupdates, portal/lb_updates.py, 로그인 없음)가 그린다. 앱은 목록 API 만 쓴다
+(안 본 안내 숫자, 관리 화면). 한 건 API 는 앱이 더 부르지 않는다.
 그림은 <img> 가 Bearer 토큰을 못 보내므로 로그인 없이 준다(안내용 화면 그림뿐이다).
 """
 import json

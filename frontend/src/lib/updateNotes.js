@@ -1,19 +1,23 @@
 /**
- * 70 업데이트 안내(Update Note) — 공유 주소, 그림 주소, 달 묶음, 새 안내 표시.
- * 내용은 서버 app/update_notes/notes.json(GET /api/update-notes). WorkBench 의 '업데이트 안내'를 본떴다.
+ * 70 업데이트 안내(Update Note) — 공유 주소, 달 묶음, 새 안내 표시.
+ * 내용은 서버 app/update_notes/notes.json(GET /api/update-notes). 글은 메인 페이지 공개 페이지(80 /lbupdates, 로그인 없음,
+ * backend/app/portal/lb_updates.py)가 그린다(2026-12-07). 앱에는 안 본 안내 숫자와 관리 화면 목록만 남는다.
  */
 export const SEEN_KEY = 'logbook_update_notes_seen';
 /** 본 기록이 바뀌면 같은 탭의 계정 메뉴가 새 글 수를 다시 센다. */
 export const SEEN_EVENT = 'logbook:update-notes-seen';
 
-/** 앱 안 경로 — 로그인 전이면 로그인 뒤 이 주소로 돌아온다(RequireAuth 의 from). */
-export const notePath = (id) => `/update-notes/${encodeURIComponent(id)}`;
+/** 앱 안 경로 — 공개 페이지로 넘기는 화면(옛 공유 주소도 이 경로라 그대로 열린다). */
+export const notePath = (id) => (id ? `/update-notes/${encodeURIComponent(id)}` : '/update-notes');
 
-/** 메일과 메신저에 붙여 넣을 전체 주소. */
-export const noteUrl = (id, origin = window.location.origin) => `${origin}${notePath(id)}`;
-
-/** 그림은 로그인 없이 받는 주소(<img> 는 토큰을 못 보낸다). */
-export const noteImageSrc = (src) => `/api/update-notes/img/${encodeURIComponent(src)}`;
+/**
+ * 공개 페이지 주소. 메인 페이지(80번)는 LogBook(9095)과 같은 이름의 기본 포트에 있다 — 접속한 이름 그대로 쓴다
+ * (hitess.hd.com:9095 → hitess.hd.com, 10.14.42.145:9095 → 10.14.42.145).
+ */
+export function noteUrl(id, loc = window.location) {
+  const base = `${loc.protocol}//${loc.hostname}/lbupdates`;
+  return id ? `${base}/${encodeURIComponent(id)}` : base;
+}
 
 /** 목록(최근 순) → [{ month: 'YYYY-MM', label: 'YYYY년 M월', items }]. */
 export function groupByMonth(items) {
