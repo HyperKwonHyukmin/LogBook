@@ -179,7 +179,10 @@ def event_level(rec):
     if name == "console":
         return "bad" if detail.get("bad") else ""
     if name == "control_request":
-        return "" if detail.get("ok", True) else "bad"
+        # 'Update 진행 중이라 받지 않음' 같은 거절은 관리 프로그램이 제대로 막은 것이라 문제가 아니다
+        if detail.get("ok", True) or "받지 않음" in str(detail.get("message", "")):
+            return ""
+        return "bad"
     if name == "watchdog_revive_result":
         return "" if detail.get("recovered") else "bad"
     if name in _BAD_EVENTS or name.endswith(_BAD_SUFFIXES):

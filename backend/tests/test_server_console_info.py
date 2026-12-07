@@ -34,6 +34,8 @@ def test_event_level_and_today_counts():
     assert sv.event_level({"event": "worker_start"}) == "quiet"
     assert sv.event_level({"event": "api_restart_done"}) == ""
     assert sv.event_level({"event": "control_request", "detail": {"ok": False}}) == "bad"
+    assert sv.event_level({"event": "control_request",
+                           "detail": {"ok": False, "message": "Update 진행 중이라 받지 않음"}}) == ""
     assert sv.event_level({"event": "console", "detail": {"bad": True}}) == "bad"
     events = [{"ts": "2026-12-07T09:00:00+09:00", "event": "portal_crash"},
               {"ts": "2026-12-07T09:00:03+09:00", "event": "portal_restart_done"},

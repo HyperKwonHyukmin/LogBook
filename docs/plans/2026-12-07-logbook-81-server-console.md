@@ -139,7 +139,11 @@
 - 145 경로: WorkBench `C:\KHM\HiTessWorkbench\HiTessWorkBenchGit`, LogBook `C:\KHM\Logbook`. WorkBenchEnv 는 백엔드 안쪽과 한 단계 위 둘 다 있다(관리 프로그램, 와치독, 콘솔 모두 안쪽을 쓴다).
 - 콘솔을 처음 켰을 때 WorkBench 가 '옛 방식(창 모드)'이었다(Update 전 옛 코드는 `--hidden` 을 무시하고 창으로 뜬다). Update 뒤 창을 닫고 [관리 프로그램 다시 띄우기] → 두 서버 정상(WorkBench `9b6373e`, 해석 수 표시로 local-status 동작 확인, LogBook `34eadd0`).
 - `install-autostart.ps1` 을 콘솔 바로가기로 바꿈(옛 `Logbook_Server.bat`, `HiTESS_Server.bat` 바로가기는 대상 이름으로 찾아 지움). 가짜 시작 폴더로 시험.
-- 남은 것: 145 에서 `install-autostart.ps1` 실행, LogBook 와치독 등록(`ops/install-watchdog.ps1`), 와치독으로 되살린 관리 프로그램이 10분 넘게 사는지, 콘솔 단추로 Update 와 재시작 한 번씩.
+- 145 `install-autostart.ps1` 실행(15:45): 옛 바로가기 이름은 예상한 'Hi-TESS LogBook.lnk' 가 아니라 'Logbook_Server.bat - 바로 가기.lnk', 'HiTESS_Server.bat - 바로 가기.lnk' 였다. 대상 파일 이름으로 찾게 해 두어 둘 다 지워지고 'Hi-TESS 서버 콘솔.lnk' 하나만 남았다.
+- 145 `LogBookWatchdog` 등록(실행 계정 CF40Admin, 5분 반복 + 로그온 시). WorkBench `HiTessWatchdog` 은 그대로(이번 Update 로 숨김 모드로 되살린다).
+- 콘솔 확장(2036c8b)을 145 에서 확인: LogBook 로컬 전용 주소(작업 대기, Worker 신호, 보고서 색인 264/실패 6, 공유 폴더), 웹페이지 칸(PC 8대, 게시판, 메일 정상) 모두 실제 값으로 보였다.
+  그때 사건 기록에서 찾은 콘솔 결함: LogBook Update 중에 [모두 켜기]를 누르면 거절된 요청이 '문제'로 세이고, 이미 켜진 서버에도 켜기를 보냈다 → 꺼 둔 서버나 꺼진 프로세스가 있는 서버에만 보내고, 'Update 중이라 받지 않음' 같은 거절은 문제에서 뺐다.
+- 남은 것: 와치독으로 되살린 관리 프로그램이 10분 넘게 사는지(재부팅이나 관리 프로그램을 작업 관리자로 끝내서 확인), 콘솔 단추로 재시작 한 번.
 
 #### 콘솔 확장: 정보와 기록 (2026-12-07, 사용자 요청 '더 많은 정보와 정확한 로그, 웹페이지 정보')
 - 배치: 맨 위 한 줄 판정(모두 정상 / 문제 n건 / 살펴볼 것 n건, 그 아래 목록) → 세 칸 [WorkBench | LogBook | Hi-TESS 웹페이지] → 아래 탭 [사건 기록 | 로그 | 오늘 추이].

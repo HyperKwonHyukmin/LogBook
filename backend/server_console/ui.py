@@ -305,8 +305,9 @@ class ServerPanel:
         reqs = st.get("requests") or []
         if reqs:
             r = reqs[0]
+            refused = "받지 않음" in str(r.get("message", ""))
             items.append(("마지막 요청", f"{sv.fmt_time(r.get('at'))[:5]} {r.get('action')}: {r.get('message')}",
-                          None if r.get("ok", True) else RED))
+                          None if r.get("ok", True) else (YELLOW if refused else RED)))
         if snap.status and snap.state == sv.STALE and snap.status_age is not None:
             items.append(("상태 파일", f"{int(snap.status_age)}초 전 것", RED))
         return items
@@ -1022,9 +1023,17 @@ class ConsoleApp:
             p._send("stop_all")
 
     def on_start_all(self):
+        # 꺼 둔 서버나 꺼진 프로세스가 있는 서버에만 보낸다. Update 중인 서버는 건너뛴다(2026-12-07 145: Update 중에 눌러 거절됨)
         for p, s in zip(self.panels, self.snaps):
+            st = s.status or {}
             if s.state == sv.OK:
-                p._send("start_all")
+                if st.get("update", {}).get("running"):
+                    self.note(f"{p.cfg.label}: Update 중이라 켜기를 건너뜁니다")
+                    continue
+                if st.get("intentional_stop") or any(x.get("state") != "running" for x in st.get("processes") or []):
+                    p._send("start_all")
+                else:
+                    self.note(f"{p.cfg.label}: 이미 모두 켜져 있습니다")
             elif s.state == sv.DOWN and not s.problem:
                 self.run_bg(f"{p.cfg.label} 관리 프로그램 띄우기", lambda cfg=p.cfg: sv.launch_manager(cfg))
 
