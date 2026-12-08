@@ -19,16 +19,19 @@ describe('SiteBar', () => {
     expect(within(nav).getByRole('link', { name: /전략 지도/ })).toHaveAttribute('href', url('/lab/strategy'));
     expect(within(nav).queryByRole('link', { name: /협의체/ })).toBeNull();
     expect(within(nav).queryByText('관리자 전용')).toBeNull();
+    expect(within(nav).queryByRole('link', { name: /연구실 전용 첫 화면/ })).toBeNull();
     expect(within(nav).queryByRole('link', { name: /문제 해결 사례/ })).toBeNull();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(within(nav).queryByRole('link', { name: /연구실 운영/ })).toBeNull();
   });
 
-  it('관리자에게는 연구실 전용 안에 관리자 전용 칸, 협의체는 새 탭', () => {
+  it('관리자에게는 한 목록에 다섯 항목, 관리자만 여는 항목은 열쇠 표시', () => {
     render(<SiteBar me={{ name: '관리자', wb_admin: true, is_admin: true }} />);
     fireEvent.click(screen.getByRole('button', { name: /연구실 전용/ }));
     expect(screen.getByRole('link', { name: /협의체 과제 관리/ })).toHaveAttribute('target', '_blank');
-    expect(screen.getByText('관리자 전용')).toBeInTheDocument();
+    const panel = document.getElementById('sitebar-lab');
+    expect(within(panel).getAllByRole('link').map((a) => a.querySelector('b').textContent))
+      .toEqual(['연구실 운영', '전략 지도', '협의체 과제 관리관리자 전용', '문제 해결 사례관리자 전용', '사용 통계관리자 전용']);
     expect(screen.getByRole('link', { name: /문제 해결 사례/ })).toHaveAttribute('href', url('/cases'));
     expect(screen.getByRole('link', { name: /사용 통계/ })).toHaveAttribute('href', url('/insights'));
   });

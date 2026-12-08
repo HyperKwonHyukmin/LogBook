@@ -357,7 +357,8 @@ SITE_NAV_CSS = """/* 사이트 메뉴(2026-12-08): 모든 Hi-TESS 화면 맨 위
 .sn-panel{position:absolute;top:100%;right:-10px;z-index:60;min-width:272px;padding:6px;border-radius:10px;background:var(--n-0);box-shadow:0 14px 34px rgba(0,22,51,.2),0 0 0 1px rgba(0,22,51,.08);opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity .15s,transform .15s,visibility .15s}
 .sn-dd.open .sn-panel{opacity:1;visibility:visible;transform:none}
 .sn-dd.open .caret{transform:rotate(180deg)}
-.sn-sec{margin:6px 12px 2px;padding-top:10px;border-top:1px solid var(--n-200);font-size:12px;font-weight:600;color:var(--n-500)}
+.sn-panel b .lock{margin:0;color:var(--n-500)}
+.sn-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .sn-panel a{display:block;padding:10px 12px;border-radius:7px;text-decoration:none;color:var(--n-900)}
 .sn-panel a:hover{background:var(--n-50)}
 .sn-panel a[aria-current]{background:var(--n-50);box-shadow:inset 3px 0 0 var(--mint)}
@@ -390,11 +391,10 @@ ICON_NEWTAB = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 PUBLIC_MENU = (("/#programs", "프로그램 안내", "programs"), ("/#download", "다운로드", "download"),
                ("/#updates", "업데이트 안내", "updates"), ("/board", "사용자 게시판", "board"))
 # 협의체는 WorkBench 서버(https) 화면이라 새 탭으로 연다 — 메뉴 아래에 끼우면(iframe) 다른 사이트라 WorkBench 쪽 로그인 쿠키가 막힐 수 있다
-LAB_MENU = (("/lab", "연구실 전용 첫 화면", "들어갈 수 있는 공간을 한눈에"),
-            ("/lab/ops", "연구실 운영", "연구원 현황, 회의와 보고, 현업과 기술"),
+LAB_MENU = (("/lab/ops", "연구실 운영", "연구원 현황, 회의와 보고, 현업과 기술"),
             ("/lab/strategy", "전략 지도", "Hi-TESS 의 철학부터 2030년의 모습까지"),
             ("/lab/council", "협의체 과제 관리", "WorkBench 화면, 새 탭에서 열림"))
-# 관리자 전용: 문제 해결 사례는 LogBook 관리자(is_admin), 사용 통계는 WorkBench 관리자(wb_admin) — 각 화면의 관문과 같은 기준
+# 관리자 전용(메뉴에서는 열쇠 표시): 문제 해결 사례는 LogBook 관리자(is_admin), 사용 통계는 WorkBench 관리자(wb_admin) — 각 화면의 관문과 같은 기준
 ADMIN_MENU = (("/cases", "문제 해결 사례", "현장 문제를 해석으로 푼 기록", "is_admin"),
               ("/insights", "사용 통계", "WorkBench 와 LogBook 사용 현황", "wb_admin"))
 NEW_TAB = {"/lab/council"}
@@ -430,16 +430,16 @@ def site_nav(user: dict | None, here: str = "") -> str:
     if not user.get("lab_member"):     # 확인했는데 연구실 밖: 눌러도 막히는 길이라 열쇠를 숨긴다
         return f'<nav class="sitenav" aria-label="Hi-TESS">{links}</nav>'
 
-    def item(href, label, desc):
+    def item(href, label, desc, admin=False):
         cur = ' aria-current="page"' if here == href else ""
         tab = ' target="_blank" rel="noopener"' if href in NEW_TAB else ""
-        return f'<a href="{href}"{cur}{tab}><b>{label}{ICON_NEWTAB if href in NEW_TAB else ""}</b><span>{desc}</span></a>'
+        key = f'{ICON_KEY}<i class="sn-sr">관리자 전용</i>' if admin else ""
+        return f'<a href="{href}"{cur}{tab}><b>{label}{key}{ICON_NEWTAB if href in NEW_TAB else ""}</b><span>{desc}</span></a>'
 
+    # 한 목록(2026-12-08 사용자 결정): 연구실 운영, 전략 지도, 협의체, 문제 해결 사례, 사용 통계. 관리자만 여는 항목은 열쇠 표시
     council = bool(user.get("wb_admin", user.get("is_admin")))
-    lab = "".join(item(*m) for m in LAB_MENU if m[0] != "/lab/council" or council)
-    admin = admin_items(user)
-    if admin:
-        lab += '<p class="sn-sec">관리자 전용</p>' + "".join(item(*m) for m in admin)
+    lab = "".join(item(*m, admin=m[0] == "/lab/council") for m in LAB_MENU if m[0] != "/lab/council" or council)
+    lab += "".join(item(*m, admin=True) for m in admin_items(user))
     key = (f'<div class="sn-dd" data-dd><button type="button" class="sn-a sn-key{on}" aria-expanded="false" aria-controls="sn-lab">'
            f'{ICON_KEY}연구실 전용{ICON_CARET}</button><div class="sn-panel" id="sn-lab">{lab}</div></div>')
     return f'<nav class="sitenav" aria-label="Hi-TESS">{links}{key}</nav>{NAV_SCRIPT}'

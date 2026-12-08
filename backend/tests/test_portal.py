@@ -552,12 +552,18 @@ def test_site_nav_expands_lab_for_lab_members(lab_server):
     assert [m for m in ("프로그램 안내", "다운로드", "업데이트 안내", "사용자 게시판") if m in nav] == ["프로그램 안내", "다운로드", "업데이트 안내", "사용자 게시판"]
     assert nav.index("프로그램 안내") < nav.index("다운로드") < nav.index("업데이트 안내") < nav.index("사용자 게시판") < nav.index("연구실 전용")
     assert '<div class="sn-dd" data-dd><button type="button"' in nav and 'aria-expanded="false"' in nav
-    assert '<a href="/lab/ops">' in nav and '<a href="/lab/strategy">' in nav and '<a href="/lab" aria-current="page">' in nav
-    assert 'href="/lab/council"' not in member and "관리자 전용" not in member   # wb_admin 아님: 메뉴에도 방에도 없음
+    assert '<a href="/lab/ops">' in nav and '<a href="/lab/strategy">' in nav and 'href="/lab"' not in nav and "sn-key on" in nav
+    assert 'href="/lab/council"' not in member and "관리자 전용" not in nav     # wb_admin 아님: 메뉴에도 방에도 없음
     _, _, admin = _lab(port, "/lab", "wb-admin")
     anav = admin[admin.index('<nav class="sitenav"'):admin.index("</nav>")]
     assert '<a href="/lab/council" target="_blank" rel="noopener">' in anav
-    assert '<p class="sn-sec">관리자 전용</p>' in anav and anav.index("관리자 전용") < anav.index('href="/insights"')
+    # 한 목록: 연구실 운영, 전략 지도, 협의체, (사례), 사용 통계 — 관리자만 여는 항목은 열쇠 표시
+    order = [anav.index(h) for h in ('href="/lab/ops"', 'href="/lab/strategy"', 'href="/lab/council"', 'href="/insights"')]
+    assert order == sorted(order) and "sn-sec" not in anav
+    council_item = anav[anav.index('href="/lab/council"'):anav.index("</a>", anav.index('href="/lab/council"'))]
+    insights_item = anav[anav.index('href="/insights"'):anav.index("</a>", anav.index('href="/insights"'))]
+    ops_item = anav[anav.index('href="/lab/ops"'):anav.index("</a>", anav.index('href="/lab/ops"'))]
+    assert 'class="lock"' in council_item and 'class="lock"' in insights_item and 'class="lock"' not in ops_item
     rooms = admin[admin.index('class="l-rooms"'):]                          # 연구실 전용 첫 화면에도 같은 목록의 방으로
     assert '<a class="room" href="/insights">' in rooms and rooms.index('href="/lab/council"') < rooms.index('href="/insights"')
     assert 'href="/cases"' not in rooms                                        # LogBook 관리자 아님(wb-admin 시험 사용자)
