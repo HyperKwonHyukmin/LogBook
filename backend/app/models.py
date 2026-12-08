@@ -822,6 +822,18 @@ class LabMember(Base):
     in_bucket = Column(Boolean, nullable=False, default=True)
 
 
+class UsageDaily(Base):
+    """84 — 사용 집계: 날짜, 사번, 종류(usage.KINDS)마다 하루 한 줄과 횟수. Hi-TESS 통합 통계(관리자 화면)의 LogBook 칸 원천.
+    개별 행동(무엇을 찾았나, 어느 자료인가)은 남기지 않는다. registry.json 재구축 대상이 아니다(사용 흔적이라 되살릴 원천이 없다)."""
+
+    __tablename__ = "usage_daily"
+
+    day = Column(Date, primary_key=True)
+    employee_id = Column(String(20), primary_key=True)
+    kind = Column(String(20), primary_key=True)
+    n = Column(Integer, nullable=False, default=0)
+
+
 # ---- 15: is_admin(호환 열) = 실효 LV3 ----
 # is_admin 은 예전 코드·테스트가 쓰던 호환 열이다. 저장 직전에 level·wb_admin 으로 맞춘다(읽는 코드는 없다).
 from sqlalchemy import event  # noqa: E402

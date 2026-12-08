@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import access, audit, models
+from .. import access, audit, models, usage
 from ..database import get_db
 from ..dependencies import client_ip, get_storage, require_auth
 from ..entries import service
@@ -103,7 +103,9 @@ def task_options(db: Session = Depends(get_db), user: models.User = Depends(requ
 @router.get("/entries/{entry_id}")
 def get_entry(entry_id: str, db: Session = Depends(get_db), storage: StoragePaths = Depends(get_storage),
               user: models.User = Depends(require_auth)):
-    return _detail(db, storage, _entry(db, entry_id, user), user)
+    detail = _detail(db, storage, _entry(db, entry_id, user), user)
+    usage.bump(user.employee_id, "entry_open")     # 84 — 자료 화면과 검색 미리보기 모두
+    return detail
 
 
 @router.get("/entries/{entry_id}/history")

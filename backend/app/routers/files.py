@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.orm import Session
 
-from .. import access, models
+from .. import access, models, usage
 from ..convert.job import SERVABLE_STATES, model_paths
 from ..database import get_db
 from ..dependencies import _check_workbench, get_storage, require_auth
@@ -75,6 +75,7 @@ def create_link(file_id: int, inline: bool = False, db: Session = Depends(get_db
     db.add(tok)
     db.commit()
     url = f"/api/files/{f.id}/content?t={tok.token}" + ("&inline=1" if inline else "")
+    usage.bump(user.employee_id, "preview" if inline else "download")   # 84 — 링크를 만든 횟수(전송 완료가 아님)
     return {"url": url, "expires_at": tok.expires_at.isoformat()}
 
 

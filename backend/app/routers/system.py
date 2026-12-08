@@ -55,6 +55,18 @@ def local_status(request: Request, db: Session = Depends(get_db), storage: Stora
     }
 
 
+@router.get("/system/usage-summary")
+def usage_summary(request: Request, days: int = Query(default=90, ge=1, le=400), db: Session = Depends(get_db)):
+    """84 — Hi-TESS 통합 통계(메인 페이지 관리자 화면)가 모아 가는 LogBook 사용 합계. local-status 처럼 이 PC 에서만.
+    사번, 이름, 자료, 검색어는 내보내지 않는다. 부서는 사람이 MIN_DEPT_USERS 명 이상인 곳만 이름을 보이고 나머지는 '그 밖'."""
+    host = request.client.host if request.client else ""
+    if host not in LOCAL_HOSTS:
+        raise HTTPException(status_code=403, detail="이 PC 에서만 볼 수 있습니다.")
+    from ..usage_summary import summary
+
+    return summary(db, days)
+
+
 def _index_counts():
     """보고서 색인(41) 건수. 색인을 열 수 없으면 None."""
     from .reports import get_report_index

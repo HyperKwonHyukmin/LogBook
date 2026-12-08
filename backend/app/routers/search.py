@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from .. import models
+from .. import models, usage
 from ..database import get_db
 from ..dependencies import require_auth
 from ..search import SearchQuery, get_search
@@ -42,6 +42,8 @@ def search(q: str = "", unit: str = Query(default="entry", pattern="^(entry|file
                         group_limit=group_limit, group_offset=group_offset)
     # 11 — group 이 있으면 결과를 그 속성 값으로 묶는다(문서 보기에서만): groups[{value,label,count,items}].
     # group_value(값, 없음 묶음은 "__none__")를 함께 보내면 그 묶음 하나의 행을 limit/offset 으로 준다('더 보기').
+    if offset == 0 and group_value is None and (query.q or filters):   # 84 — 새로 찾은 첫 쪽만 센다('더 보기'는 빼고)
+        usage.bump(user.employee_id, "search")
     return get_search().search(db, query)
 
 

@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from . import access, models, roles, sessions, wb_users
+from . import access, models, roles, sessions, usage, wb_users
 from .config import settings
 from .database import get_db
 from .storage.paths import StoragePaths
@@ -34,7 +34,9 @@ def require_auth(
     if not employee_id:
         raise HTTPException(status_code=401, detail="session_invalid")
     user = db.query(models.User).filter_by(employee_id=employee_id).one()
-    return _check_workbench(db, user, request.url.path)
+    user = _check_workbench(db, user, request.url.path)
+    usage.visit(user.employee_id)          # 84 — 그날 들어온 사람(하루 한 번만 쓴다)
+    return user
 
 
 def _check_workbench(db: Session, user: models.User, path: str = "") -> models.User:
