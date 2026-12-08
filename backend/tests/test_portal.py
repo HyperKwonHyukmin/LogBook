@@ -1322,7 +1322,7 @@ def test_cases_page_for_admin(cases_server):
     assert "<script>x</script>" not in text and "<h3>첫 사례 &lt;script&gt;x&lt;/script&gt;</h3>" in text   # 글은 이스케이프
     assert text.index('href="/cases/c1"') < text.index('href="/cases/c0"')                          # 최신 사례가 먼저
     assert "Bad ID" not in text and "버림" not in text and 'id="case-title"' not in text
-    assert '<img src="/cases/files/c1/a.png"' in text and "해석 영상</span>" in text and "<b>79</b>" in text
+    assert '<img src="/cases/files/c1/a.png"' in text and "해석 영상" not in text and "<b>79</b>" in text   # 목록 썸네일에 영상 표식 없음
     # 연구실 밖 관리자: 화면은 열리지만 메뉴에는 열쇠가 없다(관리자 전용 칸은 연구실 전용 안, 2026-12-08 사용자 결정)
     assert "연구실 전용" not in text[text.index('<nav class="sitenav"'):text.index("</nav>")]
     # 사례 화면
@@ -1353,7 +1353,7 @@ def test_cases_index_years_and_thumbs():
     text = body.decode("utf-8")
     assert shown == "" and "사례 3건" in text
     assert text.index('<h2 id="y2027">2027</h2>') < text.index('<h2 id="y2026">2026</h2>')
-    assert '<img src="/cases/files/a/t.png"' in text and "해석 영상</span>" in text and "p.jpg" not in text
+    assert '<img src="/cases/files/a/t.png"' in text and "해석 영상" not in text and "p.jpg" not in text
     assert '<img src="/cases/files/b/w.png"' in text and '<h3>머리 문장</h3><p class="nm">비교 그림만</p>' in text
     assert '<span class="lb">응력</span>' in text and '<span class="lb">글자</span>' not in text      # 이전과 이후가 다 있는 첫 수치
     assert '<span class="th none" aria-hidden="true">' in text and "x.png" not in text

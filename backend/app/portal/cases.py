@@ -312,8 +312,8 @@ def _key_metric(c: dict) -> str:
 
 def _card(c: dict) -> str:
     cid, thumb = c["id"], _thumb(c)
-    play = (f'<span class="play"><svg width="9" height="10" viewBox="0 0 9 10" aria-hidden="true"><path d="M1 1.2v7.6L8 5z" fill="currentColor"/></svg>해석 영상</span>' if _video(cid, c.get("video")) else "")
-    th = (f'<span class="th"><img src="{thumb}" alt="" loading="lazy" decoding="async">{play}</span>' if thumb
+    # 목록 그림은 썸네일일 뿐이라 영상 표식을 얹지 않는다(2026-12-08 사용자 지적: 여기서 재생되는 것처럼 보였다)
+    th = (f'<span class="th"><img src="{thumb}" alt="" loading="lazy" decoding="async"></span>' if thumb
           else f'<span class="th none" aria-hidden="true"></span>')
     meta = [f'<span class="date">{esc(c["date"])}</span>']
     meta += [f'<span class="ctag">{esc(str(c["hull"]))}호선</span>'] if c.get("hull") else []
@@ -412,7 +412,6 @@ main.cases{max-width:none;padding:0}
 .clist .th{position:relative;display:block;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:var(--navy-900)}
 .clist .th img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .5s cubic-bezier(.16,1,.3,1)}
 .clist .card:hover .th img{transform:scale(1.035)}
-.clist .play{position:absolute;left:10px;bottom:10px;display:inline-flex;align-items:center;gap:7px;height:24px;padding:0 10px;border-radius:12px;background:rgb(0 24 59 / .85);color:var(--on-navy);font-size:12px;font-weight:600}
 .clist .cmeta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:var(--n-500)}
 .clist .cmeta .ctag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:4px;background:var(--n-100);color:var(--n-700);font-size:12px;font-weight:600}
 .clist h3{margin-top:10px;font-size:21px;line-height:1.42;letter-spacing:-.018em;color:var(--n-900);text-wrap:balance}
