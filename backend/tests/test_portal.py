@@ -534,7 +534,7 @@ def test_lab_strategy_for_lab_members(lab_server, tmp_path):
     cfg.write_text(json.dumps(data), encoding="utf-8")
     status, headers, text = _lab(port, "/lab/strategy", "lab-member")    # 사이트 메뉴 아래에 지도를 끼운 틀(2026-12-08)
     assert status == 200 and '<main id="main" tabindex="-1" class="frame">' in text and 'src="/lab/strategy/view"' in text
-    assert 'class="sitenav"' in text and '<a href="/lab/strategy" aria-current="page">' in text
+    assert 'class="sitenav"' in text and '<a class="sn-a sn-key on" href="/lab">' in text
     status, headers, text = _lab(port, "/lab/strategy/view", "lab-member")
     assert status == 200 and "<h1>전략 지도</h1>" in text and "{{FONT_CSS}}" not in text
     assert headers["Cache-Control"] == "no-store"
@@ -543,27 +543,20 @@ def test_lab_strategy_for_lab_members(lab_server, tmp_path):
     assert stats.recent(1)[0][1]["go"]["strategy"] == 1                  # 틀 화면만 센다(지도 본문은 세지 않음)
 
 
-def test_site_nav_expands_lab_for_lab_members(lab_server):
-    """사이트 메뉴(2026-12-08): 왼쪽은 메인 페이지 구역 순서의 공개 메뉴, 오른쪽 열쇠 '연구실 전용'은 연구실 사람에게만
-    누르면 펼쳐지고, 그 안의 '관리자 전용' 칸은 관리자에게만. 협의체는 WorkBench 관리자에게만 새 탭으로."""
+def test_site_nav_lab_key_links_to_lab(lab_server):
+    """사이트 메뉴(2026-12-08): 왼쪽은 메인 페이지 구역 순서의 공개 메뉴, 오른쪽 열쇠 '연구실 전용'은 연구실 첫 화면 링크
+    (2026-12-09 사용자 결정: 펼침 목록 없음). 관리자 화면은 연구실 첫 화면의 '관리자 전용' 구역에서 연다."""
     port, asked, _ = lab_server
     _, _, member = _lab(port, "/lab", "lab-member")
     nav = member[member.index('<nav class="sitenav"'):member.index("</nav>")]
     assert [m for m in ("프로그램 안내", "다운로드", "업데이트 안내", "사용자 게시판") if m in nav] == ["프로그램 안내", "다운로드", "업데이트 안내", "사용자 게시판"]
     assert nav.index("프로그램 안내") < nav.index("다운로드") < nav.index("업데이트 안내") < nav.index("사용자 게시판") < nav.index("연구실 전용")
-    assert '<div class="sn-dd" data-dd><button type="button"' in nav and 'aria-expanded="false"' in nav
-    assert '<a href="/lab/ops">' in nav and '<a href="/lab/strategy">' in nav and 'href="/lab"' not in nav and "sn-key on" in nav
-    assert 'href="/lab/council"' not in member and "관리자 전용" not in nav     # wb_admin 아님: 메뉴에도 방에도 없음
+    assert '<a class="sn-a sn-key on" href="/lab" aria-current="page">' in nav
+    assert "<button" not in nav and "aria-expanded" not in nav and 'href="/lab/ops"' not in nav and "<script" not in nav
+    assert 'href="/lab/council"' not in member                         # wb_admin 아님: 방에도 없음(흐린 행)
     _, _, admin = _lab(port, "/lab", "wb-admin")
     anav = admin[admin.index('<nav class="sitenav"'):admin.index("</nav>")]
-    assert '<a href="/lab/council" target="_blank" rel="noopener">' in anav
-    # 한 목록: 연구실 운영, 전략 지도, 협의체, (사례), 사용 통계 — 관리자만 여는 항목은 열쇠 표시
-    order = [anav.index(h) for h in ('href="/lab/ops"', 'href="/lab/strategy"', 'href="/lab/council"', 'href="/insights"')]
-    assert order == sorted(order) and "sn-sec" not in anav
-    council_item = anav[anav.index('href="/lab/council"'):anav.index("</a>", anav.index('href="/lab/council"'))]
-    insights_item = anav[anav.index('href="/insights"'):anav.index("</a>", anav.index('href="/insights"'))]
-    ops_item = anav[anav.index('href="/lab/ops"'):anav.index("</a>", anav.index('href="/lab/ops"'))]
-    assert 'class="lock"' in council_item and 'class="lock"' in insights_item and 'class="lock"' not in ops_item
+    assert 'href="/insights"' not in anav and 'href="/lab/council"' not in anav
     rooms = admin[admin.index('l-body"'):]                           # 연구실 전용 첫 화면: 관리자 전용 구역의 행으로
     assert '<h2 class="l-sec">' in rooms and '<a class="l-row" href="/insights">' in rooms
     assert rooms.index('href="/lab/council"') < rooms.index("관리자 전용") < rooms.index('href="/insights"')
@@ -580,11 +573,11 @@ def test_site_nav_expands_lab_for_lab_members(lab_server):
     assert asked[before:] == ["lab-member"]
     lab_user = {"name": "연구원", "department": "구조시스템연구실", "lab_member": True}
     nav = portal.views.site_nav(lab_user, "/")
-    assert "data-dd" in nav and 'href="/cases"' not in nav and "aria-current" not in nav and "관리자 전용" not in nav
+    assert '<a class="sn-a sn-key" href="/lab">' in nav and "aria-current" not in nav
     nav = portal.views.site_nav({**lab_user, "is_admin": True}, "/cases")
-    assert 'href="/cases" aria-current="page"' in nav and 'href="/insights"' not in nav and "sn-key on" in nav
-    unknown = portal.views.site_nav(None, "/")                          # 누군지 모름: 열쇠는 확인하러 가는 링크
-    assert '<a class="sn-a sn-key" href="/lab">' in unknown and "data-dd" not in unknown and 'href="/cases"' not in unknown
+    assert '<a class="sn-a sn-key on" href="/lab">' in nav and 'href="/cases"' not in nav
+    unknown = portal.views.site_nav(None, "/")                          # 누군지 모름: 같은 링크, /lab 이 확인하러 보낸다
+    assert '<a class="sn-a sn-key" href="/lab">' in unknown and 'href="/cases"' not in unknown
     assert 'href="/board" data-sec="board" aria-current="page"' in portal.views.site_nav(None, "/board")
 
 

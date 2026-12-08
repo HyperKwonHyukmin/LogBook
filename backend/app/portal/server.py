@@ -487,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._with_lab(user)
 
     def _with_lab(self, user: dict | None) -> dict | None:
-        """사이트 메뉴가 '연구실 전용'을 펼칠지 알도록 소속을 표시한다(views.site_nav, 2026-12-08)."""
+        """사이트 메뉴가 '연구실 전용' 열쇠를 보일지 알도록 소속을 표시한다(views.site_nav, 2026-12-08)."""
         if not user:
             return user
         member = str(user.get("department") or "").strip() in self.config.get().lab["departments"]

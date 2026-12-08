@@ -256,7 +256,7 @@ export default function LabOpsApp() {
       )}
       <header>
         {/* 위: Hi-TESS 사이트 메뉴(모든 화면 공통), 아래: 연구실 운영 탭(2026-12-08) */}
-        <SiteBar me={me} />
+        <SiteBar />
         <div className="border-b border-n-200 bg-n-0">
         <div className="mx-auto flex h-12 max-w-[1440px] items-center gap-6 px-6">
           <h1 className="text-body font-semibold text-n-900">연구실 운영</h1>
