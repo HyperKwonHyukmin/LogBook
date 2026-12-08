@@ -492,13 +492,13 @@ def test_lab_council_only_for_admin(lab_server):
     status, _, text = _lab(port, "/lab/council", "lb-only-admin")
     assert status == 403 and "WorkBench 관리자만 들어갈 수 있습니다" in text
     status, _, text = _lab(port, "/lab", "lb-only-admin")
-    assert '<a class="btn off" href="/lab/council">' in text
+    assert '<div class="room locked" aria-disabled="true">' in text and 'href="/lab/council"' not in text   # 못 들어가는 방은 링크로 두지 않는다
     status, headers, _ = _lab(port, "/lab/council", "wb-admin")
     assert status == 302 and headers["Location"] == "https://wb.test:9091/council/"
     status, headers, _ = _lab(port, "/lab/council", "lab-admin")
     assert status == 302 and headers["Location"] == "https://wb.test:9091/council/"
     status, _, text = _lab(port, "/lab", "lab-admin")
-    assert status == 200 and "지금 계정은 WorkBench 관리자가 아닙니다" not in text and '<a class="btn" href="/lab/council">' in text
+    assert status == 200 and "지금 계정은 WorkBench 관리자가 아닙니다" not in text and '<a class="room" href="/lab/council">' in text
     assert _lab(port, "/council")[1]["Location"] == "/lab/council"    # 먼저 알린 짧은 주소는 확인을 거친다
     assert stats.recent(1)[0][1]["go"]["council"] == 2                # wb-admin, lab-admin 두 번 넘김
 
@@ -507,7 +507,7 @@ def test_lab_ops_for_all_lab_members(lab_server):
     """80 — 연구실 운영은 연구실 전원(관리자 아니어도). 9095 화면으로 넘긴다."""
     port, _, stats = lab_server
     status, _, text = _lab(port, "/lab", "lab-member")
-    assert '<a class="btn" href="/lab/ops">' in text
+    assert '<a class="room big" href="/lab/ops">' in text
     status, headers, _ = _lab(port, "/lab/ops", "lab-member")
     assert status == 302 and headers["Location"] == "http://hitess.hd.com:9095/lab-ops/"
     assert _lab(port, "/lab/ops")[1]["Location"] == "http://hitess.hd.com:9095/portal/login?next=/lab/ops"
@@ -520,7 +520,7 @@ def test_lab_strategy_for_lab_members(lab_server, tmp_path):
     """전략 지도는 연구실 전원. 파일은 git 밖이라 portal.json lab.strategy_file 로 가리키고, 글꼴 자리에 메인 페이지 글꼴을 넣는다."""
     port, _, stats = lab_server
     status, _, text = _lab(port, "/lab", "lab-member")
-    assert '<a class="btn" href="/lab/strategy">' in text
+    assert '<a class="room" href="/lab/strategy">' in text
     assert _lab(port, "/lab/strategy")[1]["Location"] == "http://hitess.hd.com:9095/portal/login?next=/lab/strategy"
     status, _, text = _lab(port, "/lab/strategy", "outsider")
     assert status == 403 and "전략" not in text

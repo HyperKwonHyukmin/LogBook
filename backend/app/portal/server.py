@@ -516,7 +516,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect(lab["council_url"])
         if send_body:
             self._count(go="lab")
-        return self._page(HTTPStatus.OK, views.lab_page(user, self.page.font, council=admin), send_body)
+        try:                                        # 전략 지도 갱신일(파일 시각). 없으면 화면이 '아직 서버에 없음'으로 알린다
+            mtime = (Path(lab["strategy_file"]) if lab["strategy_file"] else STRATEGY_FILE).stat().st_mtime
+            strategy_date = time.strftime("%Y-%m-%d", time.localtime(mtime))
+        except OSError:
+            strategy_date = ""
+        return self._page(HTTPStatus.OK, views.lab_page(user, self.page.font, council=admin, strategy_date=strategy_date), send_body)
 
     # ── 사용자 게시판 ──────────────────────────────────────────────
     def _board_get(self, path: str, query: str, send_body: bool):
