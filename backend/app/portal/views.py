@@ -345,15 +345,19 @@ form.card textarea{min-height:220px}
 """
 
 SITE_NAV_CSS = """/* 사이트 메뉴(2026-12-08): 모든 Hi-TESS 화면 맨 위에 같은 메뉴. 연구실 사람에게는 '연구실 전용'이 펼쳐진다 */
-.sitenav{display:flex;align-self:stretch;gap:24px;margin-right:auto}
+.sitenav{display:flex;align-self:stretch;gap:24px;flex:1;min-width:0}
 .sitenav .sn-a{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;color:var(--on-navy-muted);text-decoration:none;font-size:14px;font-weight:500;box-shadow:inset 0 -2px 0 transparent;transition:color .15s}
 .sitenav .sn-a:hover{color:var(--on-navy)}
 .sitenav .sn-a[aria-current]{color:var(--on-navy);box-shadow:inset 0 -2px 0 var(--mint)}
+.sitenav button.sn-a{padding:0;border:0;background:none;font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.sitenav .sn-a.on{color:var(--on-navy);box-shadow:inset 0 -2px 0 var(--mint)}
+.sitenav .lock{width:14px;height:14px;margin-right:3px}
 .sitenav .caret{width:14px;height:14px;opacity:.75;transition:transform .15s}
-.sn-dd{position:relative;display:flex}
-.sn-panel{position:absolute;top:100%;left:-14px;z-index:60;min-width:272px;padding:6px;border-radius:10px;background:var(--n-0);box-shadow:0 14px 34px rgba(0,22,51,.2),0 0 0 1px rgba(0,22,51,.08);opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity .15s,transform .15s,visibility .15s}
-.sn-dd:hover .sn-panel,.sn-dd:focus-within .sn-panel{opacity:1;visibility:visible;transform:none}
-.sn-dd:hover .caret,.sn-dd:focus-within .caret{transform:rotate(180deg)}
+.sn-dd{position:relative;display:flex;margin-left:auto}   /* 열쇠 메뉴는 오른쪽 끝(공개 메뉴와 떼어 둔다) */
+.sn-panel{position:absolute;top:100%;right:-10px;z-index:60;min-width:272px;padding:6px;border-radius:10px;background:var(--n-0);box-shadow:0 14px 34px rgba(0,22,51,.2),0 0 0 1px rgba(0,22,51,.08);opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity .15s,transform .15s,visibility .15s}
+.sn-dd.open .sn-panel{opacity:1;visibility:visible;transform:none}
+.sn-dd.open .caret{transform:rotate(180deg)}
+.sn-sec{margin:6px 12px 2px;padding-top:10px;border-top:1px solid var(--n-200);font-size:12px;font-weight:600;color:var(--n-500)}
 .sn-panel a{display:block;padding:10px 12px;border-radius:7px;text-decoration:none;color:var(--n-900)}
 .sn-panel a:hover{background:var(--n-50)}
 .sn-panel a[aria-current]{background:var(--n-50);box-shadow:inset 3px 0 0 var(--mint)}
@@ -381,43 +385,64 @@ ICON_CARET = ('<svg class="caret" viewBox="0 0 24 24" fill="none" stroke="curren
               'stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>')
 ICON_NEWTAB = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
                'aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>')
-# 연구실 전용 아래 화면(주소, 이름, 한 줄 설명). 협의체는 WorkBench 서버(https) 화면이라 새 탭으로 연다 —
-# 메뉴 아래에 끼우면(iframe) 다른 사이트라 WorkBench 쪽 로그인 쿠키가 막힐 수 있다
-LAB_MENU = (("/lab/ops", "연구실 운영", "연구원 현황, 회의와 보고, 현업과 기술"),
+# 사이트 메뉴(2026-12-08 사용자 결정): 왼쪽은 메인 페이지 구역 순서대로 누구나 보는 메뉴, 오른쪽 열쇠 '연구실 전용'은
+# 연구실 사람에게만 누르면 펼쳐지고, 그 안의 '관리자 전용' 칸은 관리자에게만 보인다. 주소 안내는 메인 아래쪽에만 둔다.
+PUBLIC_MENU = (("/#programs", "프로그램 안내", "programs"), ("/#download", "다운로드", "download"),
+               ("/#updates", "업데이트 안내", "updates"), ("/board", "사용자 게시판", "board"))
+# 협의체는 WorkBench 서버(https) 화면이라 새 탭으로 연다 — 메뉴 아래에 끼우면(iframe) 다른 사이트라 WorkBench 쪽 로그인 쿠키가 막힐 수 있다
+LAB_MENU = (("/lab", "연구실 전용 첫 화면", "들어갈 수 있는 공간을 한눈에"),
+            ("/lab/ops", "연구실 운영", "연구원 현황, 회의와 보고, 현업과 기술"),
             ("/lab/strategy", "전략 지도", "Hi-TESS 의 철학부터 2030년의 모습까지"),
             ("/lab/council", "협의체 과제 관리", "WorkBench 화면, 새 탭에서 열림"))
+# 관리자 전용: 문제 해결 사례는 LogBook 관리자(is_admin), 사용 통계는 WorkBench 관리자(wb_admin) — 각 화면의 관문과 같은 기준
+ADMIN_MENU = (("/cases", "문제 해결 사례", "현장 문제를 해석으로 푼 기록", "is_admin"),
+              ("/insights", "사용 통계", "WorkBench 와 LogBook 사용 현황", "wb_admin"))
 NEW_TAB = {"/lab/council"}
+ICON_KEY = ('<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+            'stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>')
+# 열쇠 메뉴 여닫기(누르면 펼침, 바깥을 누르거나 Esc 면 닫힘). 메뉴 바로 뒤에 한 번만 붙는다
+NAV_SCRIPT = ("<script>(function(){var d=document.querySelector('[data-dd]');if(!d)return;var b=d.querySelector('button');"
+              "function s(o){d.classList.toggle('open',o);b.setAttribute('aria-expanded',o?'true':'false');}"
+              "b.addEventListener('click',function(e){e.stopPropagation();s(!d.classList.contains('open'));});"
+              "document.addEventListener('click',function(e){if(!d.contains(e.target))s(false);});"
+              "document.addEventListener('keydown',function(e){if(e.key==='Escape'&&d.classList.contains('open')){s(false);b.focus();}});"
+              "})();</script>")
+
+
+def admin_items(user: dict | None) -> list[tuple[str, str, str]]:
+    """그 사람이 볼 수 있는 관리자 전용 화면(주소, 이름, 설명). 연구실 전용 첫 화면의 관리자 칸도 같이 쓴다."""
+    if not user:
+        return []
+    return [(href, label, desc) for href, label, desc, key in ADMIN_MENU if user.get(key)]
 
 
 def site_nav(user: dict | None, here: str = "") -> str:
     """Hi-TESS 모든 화면 맨 위 메뉴(2026-12-08 사용자 요청: 화면마다 메뉴가 달라 길이 끊겼다).
-    연구실 사람(user.lab_member)에게만 '연구실 전용'이 펼쳐지고, 나머지에게는 링크 하나다.
     연구실 운영 앱(frontend/src/labops/SiteBar.jsx)에도 같은 메뉴가 있다 — 항목을 바꾸면 같이 고친다."""
-    def link(href, label, current=False):
-        cur = ' aria-current="page"' if current or here == href else ""
-        return f'<a class="sn-a" href="{href}"{cur}>{label}</a>'
+    current = {"/board": "/board", "/lbupdates": "/#updates"}.get(here, "")
+    cur_attr = ' aria-current="page"'
+    links = "".join(f'<a class="sn-a" href="{href}" data-sec="{sec}"{cur_attr if href == current else ""}>{label}</a>'
+                    for href, label, sec in PUBLIC_MENU)
+    on = " on" if here == "/lab" or here.startswith("/lab/") or here.startswith("/cases") or here == "/insights" else ""
+    if user is None:          # 누군지 모름: 열쇠만 보이고 누르면 Windows 계정 확인으로 간다(연구실 사람이 들어올 문)
+        key = f'<div class="sn-dd"><a class="sn-a sn-key{on}" href="/lab">{ICON_KEY}연구실 전용</a></div>'
+        return f'<nav class="sitenav" aria-label="Hi-TESS">{links}{key}</nav>'
+    if not user.get("lab_member"):     # 확인했는데 연구실 밖: 눌러도 막히는 길이라 열쇠를 숨긴다
+        return f'<nav class="sitenav" aria-label="Hi-TESS">{links}</nav>'
 
-    in_lab = here == "/lab" or here.startswith("/lab/")
-    if user and user.get("lab_member"):
-        council = bool(user.get("wb_admin", user.get("is_admin")))
-        items = []
-        for href, label, desc in LAB_MENU:
-            if href == "/lab/council" and not council:
-                continue
-            cur = ' aria-current="page"' if here == href else ""
-            tab = ' target="_blank" rel="noopener"' if href in NEW_TAB else ""
-            items.append(f'<a href="{href}"{cur}{tab}><b>{label}{ICON_NEWTAB if href in NEW_TAB else ""}</b><span>{desc}</span></a>')
-        cur = ' aria-current="page"' if in_lab else ""
-        lab = (f'<div class="sn-dd"><a class="sn-a" href="/lab"{cur}>연구실 전용{ICON_CARET}</a>'
-               f'<div class="sn-panel">{"".join(items)}</div></div>')
-    else:
-        lab = link("/lab", "연구실 전용", in_lab)
-    # 문제 해결 사례(계획 83)는 지금 관리자만 연다 — 메뉴도 관리자에게만(누르면 막히는 링크를 남에게 보이지 않게)
-    cases = link("/cases", "문제 해결 사례", here.startswith("/cases")) if user and user.get("is_admin") else ""
-    # 사용 통계(계획 84)는 WorkBench 관리자만(협의체와 같은 기준) — LogBook 관리자 등급(is_admin)으로 보이지 않는다
-    insights = link("/insights", "사용 통계") if user and user.get("wb_admin") else ""
-    return (f'<nav class="sitenav" aria-label="Hi-TESS">{link("/board", "사용자 게시판")}{lab}'
-            f'{link("/#download", "다운로드")}{cases}{insights}</nav>')
+    def item(href, label, desc):
+        cur = ' aria-current="page"' if here == href else ""
+        tab = ' target="_blank" rel="noopener"' if href in NEW_TAB else ""
+        return f'<a href="{href}"{cur}{tab}><b>{label}{ICON_NEWTAB if href in NEW_TAB else ""}</b><span>{desc}</span></a>'
+
+    council = bool(user.get("wb_admin", user.get("is_admin")))
+    lab = "".join(item(*m) for m in LAB_MENU if m[0] != "/lab/council" or council)
+    admin = admin_items(user)
+    if admin:
+        lab += '<p class="sn-sec">관리자 전용</p>' + "".join(item(*m) for m in admin)
+    key = (f'<div class="sn-dd" data-dd><button type="button" class="sn-a sn-key{on}" aria-expanded="false" aria-controls="sn-lab">'
+           f'{ICON_KEY}연구실 전용{ICON_CARET}</button><div class="sn-panel" id="sn-lab">{lab}</div></div>')
+    return f'<nav class="sitenav" aria-label="Hi-TESS">{links}{key}</nav>{NAV_SCRIPT}'
 
 
 def shell(title: str, body: str, font: str = "", here: str = "", user: dict | None = None, narrow: bool = False,
@@ -975,6 +1000,15 @@ a.room:focus-visible{outline:3px solid var(--brand-ring);outline-offset:3px;bord
 @media (prefers-reduced-motion:reduce){.room,.room .art svg,.room .go svg{transition:none}a.room:hover{transform:none}a.room:hover .art svg{transform:none}}
 @media (max-width:900px){.l-rooms{grid-template-columns:1fr}.room.big{grid-template-columns:1fr}.room.big .art{order:0;min-height:0;aspect-ratio:480/220}
   .room.big .txt{padding:26px 28px}}
+.l-admin{margin-top:44px;padding-top:28px;border-top:1px solid var(--n-200)}
+.l-admin h2{display:flex;align-items:center;gap:6px;margin:0 0 14px;font-size:15px;font-weight:600;color:var(--n-700)}
+.l-admin h2 svg{width:15px;height:15px}
+.l-admin div{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.l-admin a{position:relative;display:flex;flex-direction:column;gap:4px;padding:16px 48px 16px 18px;border:1px solid var(--n-200);border-radius:10px;background:var(--n-0);color:var(--n-900);text-decoration:none;transition:border-color .15s,background .15s}
+.l-admin a:hover{border-color:var(--n-300);background:var(--n-50)}
+.l-admin b{font-size:15px;font-weight:600}
+.l-admin span{font-size:13px;color:var(--n-500)}
+.l-admin a svg{position:absolute;right:18px;top:50%;width:16px;height:16px;transform:translateY(-50%);color:var(--n-500)}
 @media (max-width:640px){.lab .w{padding-left:18px;padding-right:18px}}
 </style>"""
 
@@ -994,6 +1028,15 @@ def _room(key: str, href: str, title: str, desc: str, go: str, meta: list[str], 
     return f'<a class="{cls}" href="{href}">{inner}<span class="go">{esc(go)}{ARROW}</span></div></a>'
 
 
+def _admin_section(user: dict) -> str:
+    """연구실 전용 안의 '관리자 전용' 칸(2026-12-08 사용자 결정). 사이트 메뉴의 같은 칸과 항목이 같다(admin_items)."""
+    items = admin_items(user)
+    if not items:
+        return ""
+    links = "".join(f'<a href="{href}"><b>{esc(label)}</b><span>{esc(desc)}</span>{ARROW}</a>' for href, label, desc in items)
+    return f'<section class="l-admin" aria-labelledby="l-admin-t"><h2 id="l-admin-t">{LOCK}관리자 전용</h2><div>{links}</div></section>'
+
+
 def lab_page(user: dict, font: str = "", council: bool = False, strategy_date: str = "") -> bytes:
     name = esc(str(user.get("name") or ""))
     dept = esc(str(user.get("department") or "구조시스템연구실"))
@@ -1009,7 +1052,7 @@ def lab_page(user: dict, font: str = "", council: bool = False, strategy_date: s
                      locked_note="" if council else "WorkBench 관리자만 들어갈 수 있습니다. 지금 계정은 WorkBench 관리자가 아닙니다."))
     body = (LAB_STYLE + f'<header class="l-hero"><div class="w"><h1>연구실 전용</h1>'
             f'<p class="lead">구조시스템연구실 구성원만 보는 공간입니다.</p>{who}</div></header>'
-            f'<div class="w"><div class="l-rooms">{rooms}</div></div>')
+            f'<div class="w"><div class="l-rooms">{rooms}</div>{_admin_section(user)}</div>')
     page = shell("연구실 전용", body, font, "/lab", user)
     return page.replace(b'<main id="main" tabindex="-1">', b'<main id="main" tabindex="-1" class="lab">', 1)
 

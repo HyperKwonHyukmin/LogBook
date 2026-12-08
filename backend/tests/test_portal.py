@@ -544,15 +544,24 @@ def test_lab_strategy_for_lab_members(lab_server, tmp_path):
 
 
 def test_site_nav_expands_lab_for_lab_members(lab_server):
-    """사이트 메뉴(2026-12-08): 연구실 사람에게만 '연구실 전용'이 펼쳐지고, 협의체는 WorkBench 관리자에게만 새 탭으로 보인다."""
+    """사이트 메뉴(2026-12-08): 왼쪽은 메인 페이지 구역 순서의 공개 메뉴, 오른쪽 열쇠 '연구실 전용'은 연구실 사람에게만
+    누르면 펼쳐지고, 그 안의 '관리자 전용' 칸은 관리자에게만. 협의체는 WorkBench 관리자에게만 새 탭으로."""
     port, asked, _ = lab_server
     _, _, member = _lab(port, "/lab", "lab-member")
-    assert '<div class="sn-dd">' in member and '<a href="/lab/ops">' in member and '<a href="/lab/strategy">' in member
-    assert 'href="/lab/council"' not in member                          # wb_admin 아님: 메뉴에도 방에도 링크 없음
+    nav = member[member.index('<nav class="sitenav"'):member.index("</nav>")]
+    assert [m for m in ("프로그램 안내", "다운로드", "업데이트 안내", "사용자 게시판") if m in nav] == ["프로그램 안내", "다운로드", "업데이트 안내", "사용자 게시판"]
+    assert nav.index("프로그램 안내") < nav.index("다운로드") < nav.index("업데이트 안내") < nav.index("사용자 게시판") < nav.index("연구실 전용")
+    assert '<div class="sn-dd" data-dd><button type="button"' in nav and 'aria-expanded="false"' in nav
+    assert '<a href="/lab/ops">' in nav and '<a href="/lab/strategy">' in nav and '<a href="/lab" aria-current="page">' in nav
+    assert 'href="/lab/council"' not in member and "관리자 전용" not in member   # wb_admin 아님: 메뉴에도 방에도 없음
     _, _, admin = _lab(port, "/lab", "wb-admin")
-    assert '<a href="/lab/council" target="_blank" rel="noopener">' in admin
-    _, _, outsider = _lab(port, "/lab", "outsider")                     # 다른 부서: 펼침 없이 링크 하나
-    assert 'class="sitenav"' in outsider and '<div class="sn-dd">' not in outsider and '<a class="sn-a" href="/lab">' in outsider
+    anav = admin[admin.index('<nav class="sitenav"'):admin.index("</nav>")]
+    assert '<a href="/lab/council" target="_blank" rel="noopener">' in anav
+    assert '<p class="sn-sec">관리자 전용</p>' in anav and anav.index("관리자 전용") < anav.index('href="/insights"')
+    assert 'class="l-admin"' in admin                                          # 연구실 전용 첫 화면에도 같은 칸
+    _, _, outsider = _lab(port, "/lab", "outsider")                     # 확인했는데 연구실 밖: 열쇠를 숨긴다
+    onav = outsider[outsider.index('<nav class="sitenav"'):outsider.index("</nav>")]
+    assert "사용자 게시판" in onav and "연구실 전용" not in onav and 'class="sn-dd"' not in onav
     # 누구나 여는 화면(메인 페이지)은 쿠키가 있을 때만 묻고 30초 동안 기억한다
     before = len(asked)
     _lab(port, "/")
@@ -560,9 +569,14 @@ def test_site_nav_expands_lab_for_lab_members(lab_server):
     _lab(port, "/", "lab-member")
     _lab(port, "/", "lab-member")
     assert asked[before:] == ["lab-member"]
-    nav = portal.views.site_nav({"name": "연구원", "department": "구조시스템연구실", "lab_member": True}, "/")
-    assert "sn-dd" in nav and 'href="/cases"' not in nav and "aria-current" not in nav
-    assert "sn-dd" not in portal.views.site_nav(None, "/") and 'href="/cases"' not in portal.views.site_nav(None, "/")
+    lab_user = {"name": "연구원", "department": "구조시스템연구실", "lab_member": True}
+    nav = portal.views.site_nav(lab_user, "/")
+    assert "data-dd" in nav and 'href="/cases"' not in nav and "aria-current" not in nav and "관리자 전용" not in nav
+    nav = portal.views.site_nav({**lab_user, "is_admin": True}, "/cases")
+    assert 'href="/cases" aria-current="page"' in nav and 'href="/insights"' not in nav and "sn-key on" in nav
+    unknown = portal.views.site_nav(None, "/")                          # 누군지 모름: 열쇠는 확인하러 가는 링크
+    assert '<a class="sn-a sn-key" href="/lab">' in unknown and "data-dd" not in unknown and 'href="/cases"' not in unknown
+    assert 'href="/board" data-sec="board" aria-current="page"' in portal.views.site_nav(None, "/board")
 
 
 def test_lab_bad_cookie_and_logbook_down(lab_server):
@@ -1300,7 +1314,8 @@ def test_cases_page_for_admin(cases_server):
     assert text.index('href="/cases/c1"') < text.index('href="/cases/c0"')                          # 최신 사례가 먼저
     assert "Bad ID" not in text and "버림" not in text and 'id="case-title"' not in text
     assert '<img src="/cases/files/c1/a.png"' in text and "해석 영상</span>" in text and "<b>79</b>" in text
-    assert 'href="/cases" aria-current="page"' in text                                               # 관리자 메뉴의 사례 링크
+    # 연구실 밖 관리자: 화면은 열리지만 메뉴에는 열쇠가 없다(관리자 전용 칸은 연구실 전용 안, 2026-12-08 사용자 결정)
+    assert "연구실 전용" not in text[text.index('<nav class="sitenav"'):text.index("</nav>")]
     # 사례 화면
     status, _, body = _cases_get(port, "/cases/c1", "admin")
     text = body.decode("utf-8")

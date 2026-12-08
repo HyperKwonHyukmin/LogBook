@@ -626,6 +626,21 @@ footer a:hover{color:var(--on-navy)}
     box.addEventListener('close', function () { frame.src = 'about:blank'; if (opener) opener.focus(); });
   }
 
+  // 메뉴에 지금 보는 구역을 표시한다(사이트 메뉴의 data-sec 과 구역 id 가 같다). 메뉴에 없는 구역(소개, 주소 안내)에서는 지운다
+  var secLinks = document.querySelectorAll('.sitenav [data-sec]');
+  if (secLinks.length && 'IntersectionObserver' in window) {
+    var secMap = {};
+    secLinks.forEach(function (a) { secMap[a.getAttribute('data-sec')] = a; });
+    var spy = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        secLinks.forEach(function (a) { a.removeAttribute('aria-current'); });
+        if (secMap[e.target.id]) secMap[e.target.id].setAttribute('aria-current', 'location');
+      });
+    }, { rootMargin: '-45% 0px -50% 0px' });
+    document.querySelectorAll('[data-hero], main section[id], body > section[id]').forEach(function (s) { spy.observe(s); });
+  }
+
   var top = document.querySelector('[data-top]');
   if (top) top.addEventListener('click', function (e) { e.preventDefault(); window.scrollTo({ top: 0 }); });
 })();
