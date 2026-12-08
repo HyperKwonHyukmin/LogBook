@@ -555,7 +555,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/lab/strategy":             # 사이트 메뉴 아래에 지도를 끼운 화면(2026-12-08). 지도 자체는 /view 가 내준다
                 if send_body:
                     self._count(go="strategy")
-                return self._page(HTTPStatus.OK, views.frame_page("전략 지도", "/lab/strategy/view", user, self.page.font, "/lab/strategy"), send_body)
+                return self._page(HTTPStatus.OK, views.frame_page("Hi-TESS 전략 지도", "/lab/strategy/view", user, self.page.font, "/lab/strategy"), send_body)
             body = body.replace(b"{{FONT_CSS}}", self.page.font.encode("utf-8"))    # 글꼴은 메인 페이지가 /assets/ 에서 내준다
             # 사이트 메뉴 아래에 끼워 보이므로 지도 머리말의 Hi-TESS 로고는 숨긴다(로고가 두 번 보이지 않게, 2026-12-08).
             # 지도 저장소(hitess-strategy-map)의 .bar .logo 구조에 기댄다 — 바뀌면 로고가 다시 보일 뿐 깨지지는 않는다

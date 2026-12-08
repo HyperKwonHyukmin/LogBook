@@ -392,7 +392,7 @@ PUBLIC_MENU = (("/#programs", "프로그램 안내", "programs"), ("/#download",
                ("/#updates", "업데이트 안내", "updates"), ("/board", "사용자 게시판", "board"))
 # 협의체는 WorkBench 서버(https) 화면이라 새 탭으로 연다 — 메뉴 아래에 끼우면(iframe) 다른 사이트라 WorkBench 쪽 로그인 쿠키가 막힐 수 있다
 LAB_MENU = (("/lab/ops", "연구실 운영", "연구원 현황, 회의와 보고, 현업과 기술"),
-            ("/lab/strategy", "전략 지도", "Hi-TESS 의 철학부터 2030년의 모습까지"),
+            ("/lab/strategy", "Hi-TESS 전략 지도", "철학부터 2030년의 모습까지"),
             ("/lab/council", "협의체 과제 관리", "WorkBench 화면, 새 탭에서 열림"))
 # 관리자 전용(메뉴에서는 열쇠 표시): 문제 해결 사례는 LogBook 관리자(is_admin), 사용 통계는 WorkBench 관리자(wb_admin) — 각 화면의 관문과 같은 기준
 ADMIN_MENU = (("/cases", "문제 해결 사례", "현장 문제를 해석으로 푼 기록", "is_admin"),
@@ -991,7 +991,7 @@ def lab_page(user: dict, font: str = "", council: bool = False, strategy_date: s
     strat = f'갱신 <span class="date">{esc(strategy_date)}</span>' if strategy_date else "아직 서버에 없음"
     rows = (_row("ops", "/lab/ops", "연구실 운영", "Teams 주간업무보고로 연구원 현황, 회의와 보고, 현업과 기술 과제를 봅니다.",
                  "Teams 주간업무보고", big=True)
-            + _row("strategy", "/lab/strategy", "전략 지도", "Hi-TESS 의 철학부터 2030년의 모습까지 다섯 장으로 봅니다.", strat)
+            + _row("strategy", "/lab/strategy", "Hi-TESS 전략 지도", "철학부터 2030년의 모습까지 다섯 장으로 봅니다.", strat)
             + _row("council", "/lab/council", "협의체 과제 관리", "부서별 자동화 수요 과제와 진행 기록을 과제, 보드, 타임라인으로 봅니다.",
                    f"{LOCK}WorkBench 관리자", new_tab=True,
                    locked_note="" if council else "WorkBench 관리자만 들어갈 수 있습니다. 지금 계정은 WorkBench 관리자가 아닙니다."))

@@ -31,7 +31,7 @@ describe('SiteBar', () => {
     expect(screen.getByRole('link', { name: /협의체 과제 관리/ })).toHaveAttribute('target', '_blank');
     const panel = document.getElementById('sitebar-lab');
     expect(within(panel).getAllByRole('link').map((a) => a.querySelector('b').textContent))
-      .toEqual(['연구실 운영', '전략 지도', '협의체 과제 관리관리자 전용', '문제 해결 사례관리자 전용', '사용 통계관리자 전용']);
+      .toEqual(['연구실 운영', 'Hi-TESS 전략 지도', '협의체 과제 관리관리자 전용', '문제 해결 사례관리자 전용', '사용 통계관리자 전용']);
     expect(screen.getByRole('link', { name: /문제 해결 사례/ })).toHaveAttribute('href', url('/cases'));
     expect(screen.getByRole('link', { name: /사용 통계/ })).toHaveAttribute('href', url('/insights'));
   });

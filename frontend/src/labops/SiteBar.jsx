@@ -19,7 +19,7 @@ const PUBLIC_MENU = [
 // 협의체는 WorkBench 서버(https) 화면이라 새 탭으로 연다(Hi-TESS 탭은 그대로 남는다).
 const LAB_MENU = [
   { path: '/lab/ops', label: '연구실 운영', desc: '연구원 현황, 회의와 보고, 현업과 기술' },
-  { path: '/lab/strategy', label: '전략 지도', desc: 'Hi-TESS 의 철학부터 2030년의 모습까지' },
+  { path: '/lab/strategy', label: 'Hi-TESS 전략 지도', desc: '철학부터 2030년의 모습까지' },
   { path: '/lab/council', label: '협의체 과제 관리', desc: 'WorkBench 화면, 새 탭에서 열림', newTab: true, need: 'wb_admin', admin: true },
 ];
 
