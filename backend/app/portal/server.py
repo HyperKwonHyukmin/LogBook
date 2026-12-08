@@ -277,7 +277,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-cache")
         if path.startswith("/docs/"):
             return self._doc(path[len("/docs/"):], send_body)
-        if path in ("/lab", "/lab/", "/lab/council", "/lab/ops", "/lab/ops/", "/lab/logout", "/council"):
+        if path in ("/lab", "/lab/", "/lab/council", "/lab/ops", "/lab/ops/", "/lab/strategy", "/lab/logout", "/council"):
             return self._lab(path.rstrip("/") or "/lab", query, send_body)
         if re.fullmatch(r"/board/files/\d+", path):
             return self._board_file(int(path.rsplit("/", 1)[1]), query, send_body)
@@ -432,6 +432,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("연구실 전용", "연구실 운영 화면 주소가 설정되지 않았습니다.", user, self.page.font), send_body)
             self._count(go="labops")
             return self._redirect(target_url(lab["ops"], request_host(self.headers.get("Host"), self.config.get().hosts), "", ""))
+        if path == "/lab/strategy":                 # 전략 지도(연구실 전원). 파일은 git 밖: LogBook 이 공개 저장소라 내용을 넣지 않는다
+            try:
+                body = Path(lab["strategy_file"]).read_bytes() if lab["strategy_file"] else STRATEGY_FILE.read_bytes()
+            except OSError:
+                return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("연구실 전용", "전략 지도 파일이 아직 서버에 없습니다.", user, self.page.font), send_body)
+            if send_body:
+                self._count(go="strategy")
+            body = body.replace(b"{{FONT_CSS}}", self.page.font.encode("utf-8"))    # 글꼴은 메인 페이지가 /assets/ 에서 내준다
+            return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-store")
         if path == "/lab/council":
             if not admin:
                 return self._page(HTTPStatus.FORBIDDEN, views.message(
@@ -1275,7 +1284,8 @@ STATS_DOORS = (
                  ("lbmanual", "LogBook 설명서", "넘긴 횟수"), ("wbnews", "WorkBench 소식지", "넘긴 횟수"),
                  ("history", "개발 연대기", "넘긴 횟수"))),
     ("소통", (("board", "사용자 게시판", "목록을 연 횟수"),)),
-    ("연구실", (("lab", "연구실 전용", "화면을 연 횟수"), ("labops", "연구실 운영", "넘긴 횟수"), ("council", "협의체", "넘긴 횟수"))),
+    ("연구실", (("lab", "연구실 전용", "화면을 연 횟수"), ("labops", "연구실 운영", "넘긴 횟수"),
+                  ("strategy", "전략 지도", "화면을 연 횟수"), ("council", "협의체", "넘긴 횟수"))),
     ("자료", (("docs", "관련 자료", "자료를 연 횟수"),)),
 )
 STATS_COLUMNS = tuple((key, label) for _, doors in STATS_DOORS for key, label, _ in doors)   # 날짜별 표의 열
@@ -1284,6 +1294,8 @@ LEGACY_CLEAR_DAYS = 14             # 예전 주소(logbook.hd.com)가 이만큼 
 
 
 # ── 연구실 전용(/lab) ─────────────────────────────────────────────
+# 전략 지도(E:\hitess-strategy-map 의 tools/build-portal.mjs 가 만든 한 파일 HTML). portal.json lab.strategy_file 로 바꿀 수 있다
+STRATEGY_FILE = REPO_ROOT / "backend" / "logs" / "portal" / "strategy-map.html"   # git 밖(.gitignore 의 backend/logs/)
 LAB_COOKIE = "hitess_portal"       # LogBook routers/portal_auth.py 가 남기는 쿠키(포트를 가리지 않아 80번도 받는다)
 LAB_REASONS = {
     "unavailable": "이 PC 에서는 Windows 계정으로 자동 확인을 할 수 없습니다. 회사 도메인에 로그인한 사내 PC 에서 다시 열어 주세요.",
@@ -1313,6 +1325,7 @@ def parse_lab(raw) -> dict:
         # 80 — 연구실 운영 화면(9095 lab-ops/). 끝의 / 는 화면 주소의 일부라 붙인다
         "ops": {"port": ops_port, "scheme": "http", "path": ops_path + "/"}
         if isinstance(ops_port, int) and 0 < ops_port < 65536 and ops_path and re.fullmatch(r"[A-Za-z0-9._~/-]*", ops_path) else None,
+        "strategy_file": str(lab.get("strategy_file") or "").strip(),   # 비면 STRATEGY_FILE
     }
     for key in ("whoami_url", "council_url"):
         if not re.fullmatch(r"https?://[^\s\"'<>]+", out[key]):

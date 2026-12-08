@@ -516,6 +516,28 @@ def test_lab_ops_for_all_lab_members(lab_server):
     assert stats.recent(1)[0][1]["go"]["labops"] == 1
 
 
+def test_lab_strategy_for_lab_members(lab_server, tmp_path):
+    """전략 지도는 연구실 전원. 파일은 git 밖이라 portal.json lab.strategy_file 로 가리키고, 글꼴 자리에 메인 페이지 글꼴을 넣는다."""
+    port, _, stats = lab_server
+    status, _, text = _lab(port, "/lab", "lab-member")
+    assert '<a class="btn" href="/lab/strategy">' in text
+    assert _lab(port, "/lab/strategy")[1]["Location"] == "http://hitess.hd.com:9095/portal/login?next=/lab/strategy"
+    status, _, text = _lab(port, "/lab/strategy", "outsider")
+    assert status == 403 and "전략" not in text
+    status, _, text = _lab(port, "/lab/strategy", "lab-member")          # 파일이 없으면 안내만
+    assert status == 503 and "전략 지도 파일이 아직 서버에 없습니다." in text
+    html = tmp_path / "strategy-map.html"
+    html.write_text("<style>{{FONT_CSS}}</style><h1>전략 지도</h1>", encoding="utf-8")
+    cfg = tmp_path / "portal.json"
+    data = json.loads(cfg.read_text(encoding="utf-8"))
+    data["lab"]["strategy_file"] = str(html)
+    cfg.write_text(json.dumps(data), encoding="utf-8")
+    status, headers, text = _lab(port, "/lab/strategy", "lab-member")
+    assert status == 200 and "<h1>전략 지도</h1>" in text and "{{FONT_CSS}}" not in text
+    assert headers["Cache-Control"] == "no-store"
+    assert stats.recent(1)[0][1]["go"]["strategy"] == 1
+
+
 def test_lab_bad_cookie_and_logbook_down(lab_server):
     port, _, _ = lab_server
     status, headers, _ = _lab(port, "/lab", "forged")
