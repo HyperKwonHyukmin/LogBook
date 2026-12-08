@@ -1265,19 +1265,49 @@ def test_cases_need_login_and_admin(cases_server):
 
 def test_cases_page_for_admin(cases_server):
     port, _ = cases_server
+    # /cases 는 목록: 최근 사례가 위, 대표 그림(영상 포스터), 대표 수치, 영상 표시
     status, headers, body = _cases_get(port, "/cases", "admin")
     text = body.decode("utf-8")
     assert status == 200 and headers["Cache-Control"] == "no-store"
-    assert "<script>x</script>" not in text and "첫 사례 &lt;script&gt;" in text          # 글은 이스케이프
-    assert 'href="/cases/c1" aria-current="page"' in text and 'href="/cases/c0"' in text   # 최신 사례가 먼저
-    assert "Bad ID" not in text and "버림" not in text
+    assert "<script>x</script>" not in text and "<h3>첫 사례 &lt;script&gt;x&lt;/script&gt;</h3>" in text   # 글은 이스케이프
+    assert text.index('href="/cases/c1"') < text.index('href="/cases/c0"')                          # 최신 사례가 먼저
+    assert "Bad ID" not in text and "버림" not in text and 'id="case-title"' not in text
+    assert '<img src="/cases/files/c1/a.png"' in text and "해석 영상</span>" in text and "<b>79</b>" in text
+    assert 'href="/cases" aria-current="page"' in text                                               # 관리자 메뉴의 사례 링크
+    # 사례 화면
+    status, _, body = _cases_get(port, "/cases/c1", "admin")
+    text = body.decode("utf-8")
+    assert status == 200 and 'id="case-title">첫 사례 &lt;script&gt;' in text and 'class="back" href="/cases"' in text
     assert 'src="/cases/files/c1/v.mp4"' in text and 'poster="/cases/files/c1/a.png"' in text
     assert "<b>79</b>" in text and "약 78% 감소" in text and 'href="/logbook/e/12"' in text
-    assert 'class="figs"' in text and "secret" not in text                                   # 폴더 밖 그림은 그리지 않음
-    assert 'href="/cases" aria-current="page"' in text                                       # 관리자 메뉴의 사례 링크
+    assert 'class="in fig"' in text and "secret" not in text                                         # 폴더 밖 그림은 그리지 않음
+    assert 'href="/cases/c0"' in text and "모든 사례 보기(2건)" in text                                  # 다른 사례
     status, _, body = _cases_get(port, "/cases/zz", "admin")
-    assert status == 200 and "찾는 사례가 없어" in body.decode("utf-8")
+    assert status == 200 and "찾는 사례가 없어 목록을" in body.decode("utf-8") and 'href="/cases/c1"' in body.decode("utf-8")
     assert _cases_get(port, "/cases/Bad%20ID", "admin")[0] == 404
+
+
+def test_cases_index_years_and_thumbs():
+    """목록: 해마다 묶고, 대표 그림은 thumb → 포스터 → 절의 첫 그림(비교 칸 포함), 없으면 빈 틀."""
+    from app.portal import cases as cases_mod
+
+    items = [
+        {"id": "a", "date": "2027-01-05", "title": "새해", "thumb": "t.png", "video": {"src": "v.mp4", "poster": "p.jpg"}},
+        {"id": "b", "date": "2026-12-07", "title": "비교 그림만", "headline": "머리 문장",
+         "sections": [{"layout": "compare", "columns": [{"image": {"src": "w.png"}}]}],
+         "metrics": [{"label": "글자", "before": "", "after": "1"}, {"label": "응력", "before": "360", "after": "79", "unit": "MPa"}]},
+        {"id": "c", "date": "2026-11-01", "title": "그림 없음", "thumb": "../x.png"},
+    ]
+    body, shown = cases_mod.render(items, "", "", {"name": "관리자", "is_admin": True})
+    text = body.decode("utf-8")
+    assert shown == "" and "사례 3건" in text
+    assert text.index('<h2 id="y2027">2027</h2>') < text.index('<h2 id="y2026">2026</h2>')
+    assert '<img src="/cases/files/a/t.png"' in text and "해석 영상</span>" in text and "p.jpg" not in text
+    assert '<img src="/cases/files/b/w.png"' in text and '<h3>머리 문장</h3><p class="nm">비교 그림만</p>' in text
+    assert '<span class="lb">응력</span>' in text and '<span class="lb">글자</span>' not in text      # 이전과 이후가 다 있는 첫 수치
+    assert '<span class="th none" aria-hidden="true">' in text and "x.png" not in text
+    tail = text.split("</style>")[-1]
+    assert "·" not in tail and "—" not in tail
 
 
 def test_cases_files_and_video_range(cases_server):
@@ -1303,6 +1333,52 @@ def test_cases_files_and_video_range(cases_server):
     for bad in ("/cases/files/c1/../secret.png", "/cases/files/c1/%2e%2e/secret.png", "/cases/files/../secret.png",
                 "/cases/files/c1/a.svg", "/cases/files/c1/none.png", "/cases/files/c1"):
         assert _cases_get(port, bad, "admin")[0] == 404, bad
+
+
+
+def test_cases_scene_layout():
+    """장면형 구성(2026-12-08): 머리 문장과 경과, 기준선이 있는 눈금, 증거 짝, 두 칸 비교, 상태 알약, 끝맺음."""
+    from app.portal import cases as cases_mod
+
+    case = {
+        "id": "c9", "date": "2026-12-07", "hull": "4289", "title": "원래 제목", "by": "연구실 <b>",
+        "headline": "사고 사흘 만에 <i>원인</i>을 밝혔습니다", "emphasis": ["사흘 만에", "em", "<i>원인</i>", "없는 말"],
+        "timeline": [{"when": "12.04", "text": "손상", "tone": "bad"}, {"gap": "사흘"}, {"when": "12.07", "text": "보고", "tone": "x"}],
+        "metrics_title": "눈금 제목",
+        "metrics": [{"label": "최대 응력", "before": "360", "after": "79", "unit": "MPa", "limit": "355", "limit_label": "항복 355 MPa",
+                     "scale": "400", "before_label": "사고 당시", "after_status": "소성 없음"},
+                    {"label": "모멘트", "before": "약 413", "after": "155"}, {"label": "글자뿐", "before": "큼", "after": "작음"}],
+        "sections": [
+            {"layout": "pair", "heading": "증거", "images": [{"src": "a.png", "tag": "실제 손상"}, {"src": "b.png", "fit": "contain"}]},
+            {"layout": "compare", "heading": "비교", "columns": [
+                {"tone": "before", "title": "사고 당시", "image": {"src": "a.png"}, "result": {"src": "b.png"}, "facts": [{"label": "응력", "text": "360"}]},
+                {"tone": "evil\"", "title": "개선"}, {"title": "셋째는 버림"}]},
+            {"heading": "대책", "status": "제안 단계", "steps": ["하나"]},
+        ],
+    }
+    other = {"id": "c1", "date": "2026-11-01", "title": "다른 사례", "hull": "1234"}
+    body, shown = cases_mod.render([case, other], "c9", "", {"name": "관리자", "is_admin": True})
+    text = body.decode("utf-8")
+    assert shown == "c9"
+    # 머리 문장: 강조는 이스케이프한 글 위에서만, 태그 글자('em')나 겹치는 구절로 마크업이 깨지지 않는다
+    assert ('<h1 id="case-title">사고 <em>사흘 만에</em> <em>&lt;i&gt;원인&lt;/i&gt;</em>을 밝혔습니다</h1>') in text
+    assert text.count("<h1") == 1 and '<p class="name">원래 제목</p>' in text and "관리자만 공개" in text
+    assert '<li class="bad"><span class="when">12.04</span>' in text and '<li class="gap">사흘</li>' in text and 'class="x"' not in text
+    # 눈금: 막대 길이는 적힌 숫자에서, 기준선에 닿은 이전 값만 빨갛게. 숫자를 못 읽으면 막대 없이 글자만
+    assert 'class="track before over" style="grid-row:1" aria-hidden="true"><i style="width:90.00%">' in text
+    assert 'class="track after" style="grid-row:2" aria-hidden="true"><i style="width:19.75%">' in text
+    assert 'class="lim" style="--x:88.75%"><span>항복 355 MPa</span>' in text and "<span>400 MPa</span>" in text
+    assert '<i style="width:82.60%">' in text and "<b>약 413</b>" in text and "<span>500</span>" in text       # 눈금 끝은 둥근 수
+    assert "<b>큼</b>" in text and text.count('<i style="width:0%">') == 2
+    assert ">사고 당시</span>" in text and ">이후</span>" in text and "눈금 제목" in text
+    assert 'class="pair" style="--n:2"' in text and "<figcaption><b>실제 손상</b></figcaption>" in text and '<figure class="contain">' in text
+    assert 'class="col before"><div class="top pic">' in text and 'class="res"><figure>' in text
+    assert "evil" not in text and "셋째는 버림" not in text
+    assert '<span class="pill"><i aria-hidden="true"></i>제안 단계</span>' in text
+    assert 'href="/cases/c1"' in text and 'href="/cases/c9"' not in text and "다른 사례" in text      # 보고 있는 사례는 다른 사례에서 뺀다
+    assert "<dt>수행</dt><dd>연구실 &lt;b&gt;</dd>" in text and "LogBook 원자료" not in text
+    tail = text.split("</style>")[-1]
+    assert "·" not in tail and "—" not in tail                                          # 틀이 가운뎃점, 줄표를 만들지 않는다
 
 
 def test_cases_empty_and_wiring(tmp_path):
