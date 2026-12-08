@@ -198,6 +198,10 @@ def test_api_needs_portal_cookie_and_lab_department(client, wb, lab_cfg, make_us
     make_user("A900001", name="연구실", is_admin=True)
     wb("A900001", name="연구실", department="구조시스템연구실")
     assert client.get("/api/lab-ops/me", headers=auth_headers("A900001")).status_code == 401   # LogBook 사번 로그인으로는 안 열린다
+    _login(client, "A900001")                       # 사이트 메뉴용 관리자 표시(2026-12-08): LogBook LV3 는 사례, WB 관리자만 협의체
+    me = client.get("/api/lab-ops/me").json()
+    assert me["is_admin"] is True and me["wb_admin"] is False
+    client.cookies.clear()
     wb("A2", name="설계", department="선장설계부")
     _login(client, "A2")
     assert client.get("/api/lab-ops/status").json()["detail"] == "lab_not_lab_member"
@@ -214,7 +218,7 @@ def test_api_member_views_editor_uploads(client, wb, lab_cfg):
     data = xlsx([task("T1", "풍저항", "김윤환", note="검토")])
     _login(client, "A2")
     me = client.get("/api/lab-ops/me").json()
-    assert me["name"] == "연구원" and me["can_edit"] is False
+    assert me["name"] == "연구원" and me["can_edit"] is False and me["is_admin"] is False and me["wb_admin"] is False
     r = client.post("/api/lab-ops/imports", files={"file": ("w.xlsx", data)})
     assert r.status_code == 403 and r.json()["detail"] == "lab_editor_only"
     assert client.get("/api/lab-ops/status").json()["week"] is None

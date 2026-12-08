@@ -215,7 +215,7 @@ document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener(
 </script>"""
 
 
-def render(items: list[dict], note_id: str, font: str = "", img_dir: Path = IMG_DIR) -> tuple[bytes, str]:
+def render(items: list[dict], note_id: str, font: str = "", img_dir: Path = IMG_DIR, user: dict | None = None) -> tuple[bytes, str]:
     """(페이지, 실제로 보인 안내 id). 없는 id 면 최신 안내를 보이며 알린다(죽은 링크 없음)."""
     from . import views
 
@@ -224,7 +224,7 @@ def render(items: list[dict], note_id: str, font: str = "", img_dir: Path = IMG_
             '<p><a href="/wbupdates">WorkBench 업데이트 안내</a></p></div>')
     if not items:
         body = head + '<p class="none">아직 올라온 안내가 없습니다.</p>'
-        return views.shell("LogBook 업데이트 안내", STYLE + body, font).replace(b'<main id="main" tabindex="-1">', b'<main id="main" tabindex="-1" class="lbu">', 1), ""
+        return views.shell("LogBook 업데이트 안내", STYLE + body, font, user=user).replace(b'<main id="main" tabindex="-1">', b'<main id="main" tabindex="-1" class="lbu">', 1), ""
     note = next((it for it in items if it["id"] == note_id), None)
     moved = ""
     if note is None:
@@ -234,5 +234,5 @@ def render(items: list[dict], note_id: str, font: str = "", img_dir: Path = IMG_
     body = (head + f'<div class="grid"><nav class="notes" aria-label="안내 목록">{_nav(items, note["id"])}</nav>'
             f'<div class="doc">{moved}{_article(note, img_dir)}</div></div>')
     title = f'{str(note["title"]).strip()} - LogBook 업데이트 안내'
-    page = views.shell(title, STYLE + body, font, script=SCRIPT)
+    page = views.shell(title, STYLE + body, font, user=user, script=SCRIPT)
     return page.replace(b'<main id="main" tabindex="-1">', b'<main id="main" tabindex="-1" class="lbu">', 1), note["id"]

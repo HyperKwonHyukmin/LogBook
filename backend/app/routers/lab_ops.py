@@ -13,7 +13,8 @@ router = APIRouter(prefix="/api/lab-ops", tags=["lab-ops"])
 
 @router.get("/me")
 def me(user: LabUser = Depends(require_lab_user)):
-    return {"employee_id": user.employee_id, "name": user.name, "department": user.department, "can_edit": user.can_edit}
+    return {"employee_id": user.employee_id, "name": user.name, "department": user.department, "can_edit": user.can_edit,
+            "wb_admin": user.wb_admin, "is_admin": user.is_admin}
 
 
 @router.get("/status")

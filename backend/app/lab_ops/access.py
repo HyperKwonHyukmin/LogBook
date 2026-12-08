@@ -55,6 +55,8 @@ class LabUser:
     name: str
     department: str
     can_edit: bool
+    wb_admin: bool = False      # 사이트 메뉴의 협의체 항목(WorkBench 관리자만, 2026-12-08)
+    is_admin: bool = False      # 사이트 메뉴의 문제 해결 사례(LogBook LV3 와 같은 기준, portal_auth.whoami)
 
 
 def require_lab_user(request: Request, db: Session = Depends(get_db)) -> LabUser:
@@ -75,8 +77,12 @@ def require_lab_user(request: Request, db: Session = Depends(get_db)) -> LabUser
     department = (wb.department or "").strip()
     if not cfg["departments"] or department not in cfg["departments"]:
         raise HTTPException(status_code=403, detail="lab_not_lab_member")
+    # 관리자 판단은 메인 페이지 whoami 와 같다: LogBook 행이 있으면 실효 등급 3, 없으면 WorkBench 관리자 여부
+    from ..access import level_of    # 순환 import 를 피해 여기서
+
+    admin = level_of(user) >= 3 if user is not None else bool(wb.is_admin)
     return LabUser(employee_id=employee_id, name=wb.name or "", department=department,
-                   can_edit=employee_id in cfg["editors"])
+                   can_edit=employee_id in cfg["editors"], wb_admin=bool(wb.is_admin), is_admin=admin)
 
 
 def require_lab_editor(user: LabUser = Depends(require_lab_user)) -> LabUser:

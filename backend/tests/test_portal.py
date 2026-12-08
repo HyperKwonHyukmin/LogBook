@@ -498,7 +498,7 @@ def test_lab_council_only_for_admin(lab_server):
     status, headers, _ = _lab(port, "/lab/council", "lab-admin")
     assert status == 302 and headers["Location"] == "https://wb.test:9091/council/"
     status, _, text = _lab(port, "/lab", "lab-admin")
-    assert status == 200 and "지금 계정은 WorkBench 관리자가 아닙니다" not in text and '<a class="room" href="/lab/council">' in text
+    assert status == 200 and "지금 계정은 WorkBench 관리자가 아닙니다" not in text and '<a class="room" href="/lab/council" target="_blank" rel="noopener">' in text
     assert _lab(port, "/council")[1]["Location"] == "/lab/council"    # 먼저 알린 짧은 주소는 확인을 거친다
     assert stats.recent(1)[0][1]["go"]["council"] == 2                # wb-admin, lab-admin 두 번 넘김
 
@@ -532,10 +532,37 @@ def test_lab_strategy_for_lab_members(lab_server, tmp_path):
     data = json.loads(cfg.read_text(encoding="utf-8"))
     data["lab"]["strategy_file"] = str(html)
     cfg.write_text(json.dumps(data), encoding="utf-8")
-    status, headers, text = _lab(port, "/lab/strategy", "lab-member")
+    status, headers, text = _lab(port, "/lab/strategy", "lab-member")    # 사이트 메뉴 아래에 지도를 끼운 틀(2026-12-08)
+    assert status == 200 and '<main id="main" tabindex="-1" class="frame">' in text and 'src="/lab/strategy/view"' in text
+    assert 'class="sitenav"' in text and '<a href="/lab/strategy" aria-current="page">' in text
+    status, headers, text = _lab(port, "/lab/strategy/view", "lab-member")
     assert status == 200 and "<h1>전략 지도</h1>" in text and "{{FONT_CSS}}" not in text
     assert headers["Cache-Control"] == "no-store"
-    assert stats.recent(1)[0][1]["go"]["strategy"] == 1
+    assert _lab(port, "/lab/strategy/view")[1]["Location"] == "http://hitess.hd.com:9095/portal/login?next=/lab/strategy"
+    assert _lab(port, "/lab/strategy/view", "outsider")[0] == 403
+    assert stats.recent(1)[0][1]["go"]["strategy"] == 1                  # 틀 화면만 센다(지도 본문은 세지 않음)
+
+
+def test_site_nav_expands_lab_for_lab_members(lab_server):
+    """사이트 메뉴(2026-12-08): 연구실 사람에게만 '연구실 전용'이 펼쳐지고, 협의체는 WorkBench 관리자에게만 새 탭으로 보인다."""
+    port, asked, _ = lab_server
+    _, _, member = _lab(port, "/lab", "lab-member")
+    assert '<div class="sn-dd">' in member and '<a href="/lab/ops">' in member and '<a href="/lab/strategy">' in member
+    assert 'href="/lab/council"' not in member                          # wb_admin 아님: 메뉴에도 방에도 링크 없음
+    _, _, admin = _lab(port, "/lab", "wb-admin")
+    assert '<a href="/lab/council" target="_blank" rel="noopener">' in admin
+    _, _, outsider = _lab(port, "/lab", "outsider")                     # 다른 부서: 펼침 없이 링크 하나
+    assert 'class="sitenav"' in outsider and '<div class="sn-dd">' not in outsider and '<a class="sn-a" href="/lab">' in outsider
+    # 누구나 여는 화면(메인 페이지)은 쿠키가 있을 때만 묻고 30초 동안 기억한다
+    before = len(asked)
+    _lab(port, "/")
+    assert len(asked) == before
+    _lab(port, "/", "lab-member")
+    _lab(port, "/", "lab-member")
+    assert asked[before:] == ["lab-member"]
+    nav = portal.views.site_nav({"name": "연구원", "department": "구조시스템연구실", "lab_member": True}, "/")
+    assert "sn-dd" in nav and 'href="/cases"' not in nav and "aria-current" not in nav
+    assert "sn-dd" not in portal.views.site_nav(None, "/") and 'href="/cases"' not in portal.views.site_nav(None, "/")
 
 
 def test_lab_bad_cookie_and_logbook_down(lab_server):
@@ -1019,7 +1046,7 @@ def test_shipped_config_and_page():
     assert 'href="/download/workbench"' in html and 'href="/logbook"' in html and 'href="/wbdownload"' not in html
     assert "{{DOWNLOADS}}" in html and 'href="/board"' in html and 'id="download"' in html
     assert "{{WB_VERSION_LINE}}" in html and "/static/hero.js?v={{ASSET_V}}" in html and "{{WB_UPDATES}}" in html
-    assert 'href="/wbupdates"' in html and 'href="#updates"' in html
+    assert 'href="/wbupdates"' in html and "{{SITE_NAV}}" in html and "{{SITE_NAV_CSS}}" in html   # 머리말은 다른 화면과 같은 사이트 메뉴(2026-12-08)
     # LogBook 업데이트 안내와 개발 연대기(2026-12-07): 짧은 주소와 페이지 입구
     assert "lbupdates" not in cfg.redirects and "lbupdates" in portal.RESERVED   # 넘기지 않고 직접 그린다(lb_updates.py)
     assert cfg.redirects["history"] == {"port": 9091, "scheme": "http", "path": "history"}

@@ -53,6 +53,16 @@ def test_render_summary_checks_and_escaping():
     assert "·" not in tail and "—" not in tail
 
 
+def test_site_menu_link_only_for_workbench_admins():
+    from app.portal import views
+
+    assert 'href="/insights"' in views.site_nav({"name": "가", "wb_admin": True})
+    assert 'href="/insights"' not in views.site_nav({"name": "나", "is_admin": True, "wb_admin": False})
+    assert 'href="/insights"' not in views.site_nav(None)
+    page = insights.render({"workbench": (WB, ""), "logbook": (LB, "")}, 30, "", {"name": "가", "wb_admin": True}, today=TODAY)
+    assert 'href="/insights" aria-current="page"' in page.decode("utf-8")
+
+
 def test_render_when_a_server_is_down():
     text = insights.render({"workbench": (None, "응답 없음"), "logbook": (LB, "")}, 90, today=TODAY).decode("utf-8")
     assert "WorkBench 응답 없음" in text and "합계를 받지 못했습니다" in text and "aria-current=page>최근 90일" in text

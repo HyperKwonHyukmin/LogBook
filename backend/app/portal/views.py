@@ -42,10 +42,6 @@ header.bar{background:var(--navy-900);color:var(--on-navy)}
 header.bar .in{max-width:1120px;margin:0 auto;padding:0 32px;height:60px;display:flex;align-items:center;gap:28px}
 .home{display:flex;align-items:center;gap:10px;color:var(--on-navy);text-decoration:none;font-size:18px;font-weight:600;white-space:nowrap}
 .home img{width:26px;height:26px}
-header.bar nav{display:flex;gap:22px;margin-right:auto}
-header.bar nav a{white-space:nowrap;color:var(--on-navy-muted);text-decoration:none;font-size:14px;font-weight:500;padding:19px 0;box-shadow:inset 0 -2px 0 transparent}
-header.bar nav a:hover{color:var(--on-navy)}
-header.bar nav a[aria-current]{color:var(--on-navy);box-shadow:inset 0 -2px 0 var(--mint)}
 .me{display:flex;align-items:center;gap:10px;white-space:nowrap;font-size:13.5px;color:var(--on-navy-muted)}
 .me b{color:var(--on-navy);font-weight:600}
 .me a{display:inline-flex;align-items:center;min-height:28px;color:var(--on-navy-muted);font-size:12.5px}
@@ -54,6 +50,8 @@ header.bar nav a[aria-current]{color:var(--on-navy);box-shadow:inset 0 -2px 0 va
 
 main{max-width:1120px;margin:0 auto;padding:40px 32px 80px}
 main.narrow{max-width:800px}
+main.frame{max-width:none;padding:0;height:calc(100vh - 60px)}   /* 다른 화면 한 장을 사이트 메뉴 아래에 끼워 보인다(frame_page) */
+main.frame iframe{display:block;width:100%;height:100%;border:0}
 h1{font-size:26px;line-height:1.3;font-weight:600;letter-spacing:-.022em}
 h2{font-size:17px;font-weight:600;letter-spacing:-.01em}
 .lead{margin-top:6px;font-size:14.5px;line-height:1.65;color:var(--n-600);max-width:46em}
@@ -336,7 +334,7 @@ form.card textarea{min-height:220px}
   .me .dept{display:none}
 }
 @media (max-width:640px){
-  main{padding:28px 18px 64px} header.bar .in{padding:0 16px;gap:14px} header.bar nav{gap:14px;overflow-x:auto} .me{display:none}
+  main{padding:28px 18px 64px} header.bar .in{padding:0 16px;gap:14px} header.bar .sitenav{gap:14px;overflow-x:auto} .me{display:none}
   .home{font-size:16px} .find input[type=search]{width:auto;flex:1} .find{flex-wrap:wrap}
   .req{grid-template-columns:1fr;gap:6px} .side-info{flex-direction:row;align-items:center;gap:10px}
   .grid2,.rooms li{grid-template-columns:1fr}
@@ -345,6 +343,25 @@ form.card textarea{min-height:220px}
   .shipped li{flex-wrap:wrap} .shipped .btn{width:100%}
 }
 """
+
+SITE_NAV_CSS = """/* 사이트 메뉴(2026-12-08): 모든 Hi-TESS 화면 맨 위에 같은 메뉴. 연구실 사람에게는 '연구실 전용'이 펼쳐진다 */
+.sitenav{display:flex;align-self:stretch;gap:24px;margin-right:auto}
+.sitenav .sn-a{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;color:var(--on-navy-muted);text-decoration:none;font-size:14px;font-weight:500;box-shadow:inset 0 -2px 0 transparent;transition:color .15s}
+.sitenav .sn-a:hover{color:var(--on-navy)}
+.sitenav .sn-a[aria-current]{color:var(--on-navy);box-shadow:inset 0 -2px 0 var(--mint)}
+.sitenav .caret{width:14px;height:14px;opacity:.75;transition:transform .15s}
+.sn-dd{position:relative;display:flex}
+.sn-panel{position:absolute;top:100%;left:-14px;z-index:60;min-width:272px;padding:6px;border-radius:10px;background:var(--n-0);box-shadow:0 14px 34px rgba(0,22,51,.2),0 0 0 1px rgba(0,22,51,.08);opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity .15s,transform .15s,visibility .15s}
+.sn-dd:hover .sn-panel,.sn-dd:focus-within .sn-panel{opacity:1;visibility:visible;transform:none}
+.sn-dd:hover .caret,.sn-dd:focus-within .caret{transform:rotate(180deg)}
+.sn-panel a{display:block;padding:10px 12px;border-radius:7px;text-decoration:none;color:var(--n-900)}
+.sn-panel a:hover{background:var(--n-50)}
+.sn-panel a[aria-current]{background:var(--n-50);box-shadow:inset 3px 0 0 var(--mint)}
+.sn-panel b{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+.sn-panel b svg{width:13px;height:13px;color:var(--n-500)}
+.sn-panel span{display:block;margin-top:2px;font-size:12.5px;font-weight:400;color:var(--n-500)}
+"""
+STYLE += SITE_NAV_CSS
 
 STATUS_CLASS = {s: f"s{i}" for i, s in enumerate(board_mod.STATUSES)}
 CLOSED_ITEM = ' class="closed"'   # 목록에서 처리 완료 글을 흐리게(2026-12-07). '.done' 은 저장 알림 줄이 쓰고 있어 다른 이름
@@ -360,14 +377,51 @@ ICON_FLAG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
              'aria-hidden="true"><path d="M5 21V4h11l-1.5 4L16 12H5"/></svg>')
 
 
-def shell(title: str, body: str, font: str = "", here: str = "", user: dict | None = None, narrow: bool = False,
-          script: str = "") -> bytes:
-    def nav(href, label):
-        cur = ' aria-current="page"' if here == href else ""
-        return f'<a href="{href}"{cur}>{label}</a>'
+ICON_CARET = ('<svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+              'stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>')
+ICON_NEWTAB = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+               'aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>')
+# 연구실 전용 아래 화면(주소, 이름, 한 줄 설명). 협의체는 WorkBench 서버(https) 화면이라 새 탭으로 연다 —
+# 메뉴 아래에 끼우면(iframe) 다른 사이트라 WorkBench 쪽 로그인 쿠키가 막힐 수 있다
+LAB_MENU = (("/lab/ops", "연구실 운영", "연구원 현황, 회의와 보고, 현업과 기술"),
+            ("/lab/strategy", "전략 지도", "Hi-TESS 의 철학부터 2030년의 모습까지"),
+            ("/lab/council", "협의체 과제 관리", "WorkBench 화면, 새 탭에서 열림"))
+NEW_TAB = {"/lab/council"}
 
+
+def site_nav(user: dict | None, here: str = "") -> str:
+    """Hi-TESS 모든 화면 맨 위 메뉴(2026-12-08 사용자 요청: 화면마다 메뉴가 달라 길이 끊겼다).
+    연구실 사람(user.lab_member)에게만 '연구실 전용'이 펼쳐지고, 나머지에게는 링크 하나다.
+    연구실 운영 앱(frontend/src/labops/SiteBar.jsx)에도 같은 메뉴가 있다 — 항목을 바꾸면 같이 고친다."""
+    def link(href, label, current=False):
+        cur = ' aria-current="page"' if current or here == href else ""
+        return f'<a class="sn-a" href="{href}"{cur}>{label}</a>'
+
+    in_lab = here == "/lab" or here.startswith("/lab/")
+    if user and user.get("lab_member"):
+        council = bool(user.get("wb_admin", user.get("is_admin")))
+        items = []
+        for href, label, desc in LAB_MENU:
+            if href == "/lab/council" and not council:
+                continue
+            cur = ' aria-current="page"' if here == href else ""
+            tab = ' target="_blank" rel="noopener"' if href in NEW_TAB else ""
+            items.append(f'<a href="{href}"{cur}{tab}><b>{label}{ICON_NEWTAB if href in NEW_TAB else ""}</b><span>{desc}</span></a>')
+        cur = ' aria-current="page"' if in_lab else ""
+        lab = (f'<div class="sn-dd"><a class="sn-a" href="/lab"{cur}>연구실 전용{ICON_CARET}</a>'
+               f'<div class="sn-panel">{"".join(items)}</div></div>')
+    else:
+        lab = link("/lab", "연구실 전용", in_lab)
     # 문제 해결 사례(계획 83)는 지금 관리자만 연다 — 메뉴도 관리자에게만(누르면 막히는 링크를 남에게 보이지 않게)
-    cases = nav("/cases", "문제 해결 사례") if user and user.get("is_admin") else ""
+    cases = link("/cases", "문제 해결 사례", here.startswith("/cases")) if user and user.get("is_admin") else ""
+    # 사용 통계(계획 84)는 WorkBench 관리자만(협의체와 같은 기준) — LogBook 관리자 등급(is_admin)으로 보이지 않는다
+    insights = link("/insights", "사용 통계") if user and user.get("wb_admin") else ""
+    return (f'<nav class="sitenav" aria-label="Hi-TESS">{link("/board", "사용자 게시판")}{lab}'
+            f'{link("/#download", "다운로드")}{cases}{insights}</nav>')
+
+
+def shell(title: str, body: str, font: str = "", here: str = "", user: dict | None = None, narrow: bool = False,
+          script: str = "", main_class: str = "") -> bytes:
     me = ""
     if user and user.get("name"):
         dept = f'<span class="dept">{esc(str(user.get("department") or ""))}</span>' if user.get("department") else ""
@@ -379,8 +433,8 @@ def shell(title: str, body: str, font: str = "", here: str = "", user: dict | No
 <style>{font}{STYLE}</style></head><body>
 <a class="skip" href="#main">본문으로 건너뛰기</a>
 <header class="bar"><div class="in"><a class="home" href="/"><img src="/mark.png" alt="" width="26" height="26">Hi-TESS</a>
-<nav aria-label="Hi-TESS">{nav("/board", "사용자 게시판")}{nav("/lab", "연구실 전용")}{nav("/#download", "다운로드")}{cases}</nav>{me}</div></header>
-<main id="main" tabindex="-1"{' class="narrow"' if narrow else ""}>{body}</main>{script}
+{site_nav(user, here)}{me}</div></header>
+<main id="main" tabindex="-1"{f' class="{main_class}"' if main_class else (' class="narrow"' if narrow else "")}>{body}</main>{script}
 </body></html>"""
     return page.encode("utf-8")
 
@@ -925,7 +979,8 @@ a.room:focus-visible{outline:3px solid var(--brand-ring);outline-offset:3px;bord
 </style>"""
 
 
-def _room(key: str, href: str, title: str, desc: str, go: str, meta: list[str], big: bool = False, locked_note: str = "") -> str:
+def _room(key: str, href: str, title: str, desc: str, go: str, meta: list[str], big: bool = False, locked_note: str = "",
+          new_tab: bool = False) -> str:
     cls = "room" + (" big" if big else "") + (" locked" if locked_note else "")
     chips = "".join(f"<li>{m}</li>" for m in meta)
     inner = (f'<figure class="art">{LAB_ART[key]}</figure><div class="txt"><h2>{esc(title)}</h2><p>{esc(desc)}</p>'
@@ -933,6 +988,9 @@ def _room(key: str, href: str, title: str, desc: str, go: str, meta: list[str], 
     if locked_note:   # 들어갈 수 없는 방은 링크로 두지 않는다(누르면 막히는 길을 만들지 않게)
         return (f'<div class="{cls}" aria-disabled="true">{inner}<p class="note">{LOCK}{esc(locked_note)}</p>'
                 f'<span class="go">{esc(go)}</span></div></div>')
+    if new_tab:       # 다른 서버 화면(협의체)은 새 탭으로 — Hi-TESS 탭은 그대로 남아 돌아올 곳이 있다
+        return (f'<a class="{cls}" href="{href}" target="_blank" rel="noopener">{inner}'
+                f'<span class="go">{esc(go)}{ICON_NEWTAB}</span></div></a>')
     return f'<a class="{cls}" href="{href}">{inner}<span class="go">{esc(go)}{ARROW}</span></div></a>'
 
 
@@ -947,13 +1005,19 @@ def lab_page(user: dict, font: str = "", council: bool = False, strategy_date: s
              + _room("strategy", "/lab/strategy", "Hi-TESS 전략 지도",
                      "Hi-TESS 가 무엇을 믿고 어디로 가는지, 철학부터 2030년의 모습까지 다섯 장으로 봅니다.", "전략 지도 열기", strat_meta)
              + _room("council", "/lab/council", "구조해석 자동화 협의체 과제 관리",
-                     "부서별 자동화 수요 과제와 진행 기록을 과제, 보드, 타임라인으로 봅니다.", "과제 관리 열기", [f"{LOCK}WorkBench 관리자"],
+                     "부서별 자동화 수요 과제와 진행 기록을 과제, 보드, 타임라인으로 봅니다.", "과제 관리 새 탭에서 열기", [f"{LOCK}WorkBench 관리자"], new_tab=True,
                      locked_note="" if council else "WorkBench 관리자만 들어갈 수 있습니다. 지금 계정은 WorkBench 관리자가 아닙니다."))
     body = (LAB_STYLE + f'<header class="l-hero"><div class="w"><h1>연구실 전용</h1>'
             f'<p class="lead">구조시스템연구실 구성원만 보는 공간입니다.</p>{who}</div></header>'
             f'<div class="w"><div class="l-rooms">{rooms}</div></div>')
     page = shell("연구실 전용", body, font, "/lab", user)
     return page.replace(b'<main id="main" tabindex="-1">', b'<main id="main" tabindex="-1" class="lab">', 1)
+
+
+def frame_page(title: str, src: str, user: dict, font: str = "", here: str = "") -> bytes:
+    """다른 화면 한 장(전략 지도)을 사이트 메뉴 아래에 끼워 보인다(2026-12-08). 그 화면의 배치는 iframe 안에서 그대로 돈다."""
+    body = f'<iframe src="{esc(src)}" title="{esc(title)}"></iframe>'
+    return shell(title, body, font, here, user, main_class="frame")
 
 
 # ── 접속 통계(/stats, 2026-12-04 재구성) ─────────────────────────────────
@@ -1039,7 +1103,7 @@ def _num(n) -> str:
     return f"{n:,}" if isinstance(n, int) else (f"{n:.1f}" if isinstance(n, float) else "-")
 
 
-def stats_page(m: dict, font: str = "", board: dict | None = None, login_url: str = "") -> bytes:
+def stats_page(m: dict, font: str = "", board: dict | None = None, login_url: str = "", user: dict | None = None) -> bytes:
     rows, days = m["rows"], m["days"]
     seg = "".join(f'<a href="/stats{"" if d == 30 else f"?days={d}"}"{" aria-current=page" if d == days else ""}>최근 {d}일</a>' for d in (7, 30, 90))
     # 판단 문장
@@ -1148,4 +1212,4 @@ def stats_page(m: dict, font: str = "", board: dict | None = None, login_url: st
     notes = ('<ul class="notes"><li>hitess.hd.com 을 거쳐 간 숫자입니다. 누가 들어왔는지는 남기지 않고, IP 는 저장하지 않습니다.</li>'
              '<li>메인 페이지 열람은 새로 고칠 때마다 셉니다. 사람 수는 서로 다른 PC 로 봅니다.</li>'
              '<li>LogBook 안의 활동과 WorkBench 안의 사용은 각 프로그램에서 봅니다.</li></ul>')
-    return shell("접속 통계", head + chart + grid + table + notes, font, "/stats", script=STATS_STYLE)
+    return shell("접속 통계", head + chart + grid + table + notes, font, "/stats", user, script=STATS_STYLE)

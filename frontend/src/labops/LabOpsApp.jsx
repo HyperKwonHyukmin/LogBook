@@ -12,6 +12,7 @@ import { BOARD_KEYS, TOP_OF } from './board/tabs.js';
 import { SEND_KINDS, plannerLinks } from './board/fromPlanner.js';
 import { BoardLinkContext } from './boardLink.js';
 import { useFileDrop } from './useFileDrop.js';
+import SiteBar, { portalUrl } from './SiteBar.jsx';
 
 const STATUS_TAB = { key: 'status', label: '연구원 현황' };
 const BOARD_TOP = [['meet', '회의와 보고'], ['act', '현업'], ['task', '기술']].map(([key, label]) => ({ key, label }));
@@ -35,7 +36,7 @@ function AccountMenu({ name, items, current }) {
   return (
     <div ref={box} className="relative">
       <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={name + ' 계정 메뉴'} onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1 rounded-md px-2 py-1.5 text-ui text-on-navy-muted hover:bg-navy-800 hover:text-on-navy">
+        className="flex items-center gap-1 rounded-md px-2 py-1.5 text-ui text-n-700 hover:bg-n-50 hover:text-n-900">
         {name}<span aria-hidden="true" className="text-meta">▾</span>
       </button>
       {open && (
@@ -60,10 +61,6 @@ function tabFromHash() {
   const head = window.location.hash.slice(1).split('/')[0];
   if (head === 'imports' || BOARD_KEYS.includes(head)) return head;
   return 'status';
-}
-
-export function portalUrl(path) {
-  return `http://${window.location.hostname}${path}`;
 }
 
 function deniedText(err) {
@@ -225,19 +222,25 @@ export default function LabOpsApp() {
   if (error && !me) {
     if (error.status === 401) {
       return (
+        <>
+        <SiteBar />
         <Notice title="본인 확인이 필요합니다">
           <p>연구실 운영은 Windows 계정으로 확인한 연구실 구성원만 봅니다.</p>
           <a href="/portal/login?next=/lab/ops" className="mt-4 inline-block rounded-md bg-brand px-4 py-2 text-ui font-medium text-white hover:bg-brand-hover">
             Windows 계정으로 확인
           </a>
         </Notice>
+        </>
       );
     }
     return (
-      <Notice title="연구실 운영">
-        <p>{deniedText(error)}</p>
-        <a href={portalUrl('/')} className="mt-4 inline-block text-ui font-medium text-brand hover:underline">Hi-TESS 메인 페이지로</a>
-      </Notice>
+      <>
+        <SiteBar />
+        <Notice title="연구실 운영">
+          <p>{deniedText(error)}</p>
+          <a href={portalUrl('/')} className="mt-4 inline-block text-ui font-medium text-brand hover:underline">Hi-TESS 메인 페이지로</a>
+        </Notice>
+      </>
     );
   }
 
@@ -251,10 +254,12 @@ export default function LabOpsApp() {
           </div>
         </div>
       )}
-      <header className="bg-navy-900 text-on-navy">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-6 px-6">
-          <a href={portalUrl('/lab')} className="text-ui text-on-navy-muted hover:text-on-navy">연구실 전용</a>
-          <h1 className="text-body font-semibold">연구실 운영</h1>
+      <header>
+        {/* 위: Hi-TESS 사이트 메뉴(모든 화면 공통), 아래: 연구실 운영 탭(2026-12-08) */}
+        <SiteBar me={me} />
+        <div className="border-b border-n-200 bg-n-0">
+        <div className="mx-auto flex h-12 max-w-[1440px] items-center gap-6 px-6">
+          <h1 className="text-body font-semibold text-n-900">연구실 운영</h1>
           <nav aria-label="연구실 운영" className="flex h-full items-stretch gap-5">
             {tabs.map((t) => (
               <button
@@ -262,7 +267,7 @@ export default function LabOpsApp() {
                 type="button"
                 onClick={() => choose(t.key)}
                 aria-current={topTab === t.key ? 'page' : undefined}
-                className={`border-b-2 text-ui font-medium transition-colors duration-150 ${topTab === t.key ? 'border-brand-mint text-on-navy' : 'border-transparent text-on-navy-muted hover:text-on-navy'}`}
+                className={`border-b-2 text-ui font-medium transition-colors duration-150 ${topTab === t.key ? 'border-brand text-n-900' : 'border-transparent text-n-600 hover:text-n-900'}`}
               >
                 {t.label}
               </button>
@@ -276,7 +281,7 @@ export default function LabOpsApp() {
                   htmlFor="lab-upload"
                   aria-disabled={busy}
                   title="xlsx 파일을 이 화면에 끌어 놓아도 올라갑니다"
-                  className={`cursor-pointer rounded-md border border-navy-600 px-3 py-1.5 text-ui font-medium hover:bg-navy-800 ${busy ? 'pointer-events-none opacity-60' : ''}`}
+                  className={`cursor-pointer rounded-md border border-n-300 px-3 py-1.5 text-ui font-medium text-n-800 hover:bg-n-50 ${busy ? 'pointer-events-none opacity-60' : ''}`}
                 >
                   {busy ? '올리는 중' : '주간업무보고 올리기'}
                 </label>
@@ -284,6 +289,7 @@ export default function LabOpsApp() {
             )}
             {me && <AccountMenu name={me.name} items={menu} current={tab} />}
           </div>
+        </div>
         </div>
       </header>
       {isBoard ? (

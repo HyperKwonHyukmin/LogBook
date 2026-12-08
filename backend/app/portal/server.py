@@ -276,11 +276,11 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             if send_body:
                 self._count(page=True)
-            body = self.page.render(self.config.get())
+            body = self.page.render(self.config.get(), self._nav_user())
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-cache")
         if path.startswith("/docs/"):
             return self._doc(path[len("/docs/"):], send_body)
-        if path in ("/lab", "/lab/", "/lab/council", "/lab/ops", "/lab/ops/", "/lab/strategy", "/lab/logout", "/council"):
+        if path in ("/lab", "/lab/", "/lab/council", "/lab/ops", "/lab/ops/", "/lab/strategy", "/lab/strategy/view", "/lab/logout", "/council"):
             return self._lab(path.rstrip("/") or "/lab", query, send_body)
         if re.fullmatch(r"/board/files/\d+", path):
             return self._board_file(int(path.rsplit("/", 1)[1]), query, send_body)
@@ -341,7 +341,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._not_found(send_body)
         if send_body:
             self._count(go="lbupdates")
-        body, _ = lb_updates.render(lb_updates.load_notes(), rest, self.page.font)
+        body, _ = lb_updates.render(lb_updates.load_notes(), rest, self.page.font, user=self._nav_user())
         return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-cache")
 
     def _cases(self, rest: str, query: str, send_body: bool):
@@ -484,6 +484,35 @@ class Handler(BaseHTTPRequestHandler):
             self._page(HTTPStatus.FORBIDDEN, views.message(
                 "승인 대기", "가입 신청이 접수되어 관리자 승인을 기다리고 있습니다. 승인되면 바로 쓸 수 있습니다.", user, self.page.font), send_body)
             return None
+        return self._with_lab(user)
+
+    def _with_lab(self, user: dict | None) -> dict | None:
+        """사이트 메뉴가 '연구실 전용'을 펼칠지 알도록 소속을 표시한다(views.site_nav, 2026-12-08)."""
+        if not user:
+            return user
+        member = str(user.get("department") or "").strip() in self.config.get().lab["departments"]
+        return {**user, "lab_member": member}
+
+    def _nav_user(self) -> dict | None:
+        """누구나 여는 화면(메인 페이지, 업데이트 안내)의 메뉴용. 쿠키가 있을 때만 묻고, LogBook 이 느려도 화면이
+        늦지 않게 짧게 기다리며 30초 동안 기억한다. 확인하러 보내지 않는다."""
+        token = read_cookie(self.headers.get("Cookie"), LAB_COOKIE)
+        url = self.config.get().lab["whoami_url"]
+        if not token or not url:
+            return None
+        cache = getattr(self.server, "nav_cache", None)
+        now = time.monotonic()
+        if cache is not None:
+            hit = cache.get(token)
+            if hit and now - hit[0] < NAV_CACHE_SEC:
+                return hit[1]
+        state, user = fetch_identity(url, token, timeout=NAV_TIMEOUT)
+        user = user if state == "ok" and user and str(user.get("state") or "member") == "member" else None
+        user = self._with_lab(user)
+        if cache is not None:
+            if len(cache) > 500:
+                cache.clear()
+            cache[token] = (now, user)
         return user
 
     def _page(self, status, body: bytes, send_body: bool):
@@ -504,7 +533,8 @@ class Handler(BaseHTTPRequestHandler):
         lab = self.config.get().lab
         if not lab["departments"]:
             return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("연구실 전용", "연구실 전용 공간이 아직 설정되지 않았습니다.", font=self.page.font), send_body)
-        user = self._identify(path, query, send_body)
+        # 지도 본문(/view)은 틀 화면 안에서만 불린다 — 확인하러 보낼 때는 틀 화면으로 돌아오게
+        user = self._identify("/lab/strategy" if path == "/lab/strategy/view" else path, query, send_body)
         if user is None:
             return None
         if str(user.get("department") or "").strip() not in lab["departments"]:
@@ -517,14 +547,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("연구실 전용", "연구실 운영 화면 주소가 설정되지 않았습니다.", user, self.page.font), send_body)
             self._count(go="labops")
             return self._redirect(target_url(lab["ops"], request_host(self.headers.get("Host"), self.config.get().hosts), "", ""))
-        if path == "/lab/strategy":                 # 전략 지도(연구실 전원). 파일은 git 밖: LogBook 이 공개 저장소라 내용을 넣지 않는다
+        if path in ("/lab/strategy", "/lab/strategy/view"):   # 전략 지도(연구실 전원). 파일은 git 밖: LogBook 이 공개 저장소라 내용을 넣지 않는다
             try:
                 body = Path(lab["strategy_file"]).read_bytes() if lab["strategy_file"] else STRATEGY_FILE.read_bytes()
             except OSError:
                 return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("연구실 전용", "전략 지도 파일이 아직 서버에 없습니다.", user, self.page.font), send_body)
-            if send_body:
-                self._count(go="strategy")
+            if path == "/lab/strategy":             # 사이트 메뉴 아래에 지도를 끼운 화면(2026-12-08). 지도 자체는 /view 가 내준다
+                if send_body:
+                    self._count(go="strategy")
+                return self._page(HTTPStatus.OK, views.frame_page("전략 지도", "/lab/strategy/view", user, self.page.font, "/lab/strategy"), send_body)
             body = body.replace(b"{{FONT_CSS}}", self.page.font.encode("utf-8"))    # 글꼴은 메인 페이지가 /assets/ 에서 내준다
+            # 사이트 메뉴 아래에 끼워 보이므로 지도 머리말의 Hi-TESS 로고는 숨긴다(로고가 두 번 보이지 않게, 2026-12-08).
+            # 지도 저장소(hitess-strategy-map)의 .bar .logo 구조에 기댄다 — 바뀌면 로고가 다시 보일 뿐 깨지지는 않는다
+            body = body.replace(b"</head>", FRAMED_STRATEGY_CSS + b"</head>", 1)
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-store")
         if path == "/lab/council":
             if not admin:
@@ -609,7 +644,7 @@ class Handler(BaseHTTPRequestHandler):
         login = ""
         if user is None and cfg.lab["login"]:
             login = target_url(cfg.lab["login"], request_host(self.headers.get("Host"), cfg.hosts), "", "next=/stats")
-        return render_stats(self.stats, days, self.page.font, board=board, login_url=login)
+        return render_stats(self.stats, days, self.page.font, board=board, login_url=login, user=user)
 
     def _peek_user(self) -> dict | None:
         """쿠키가 있으면 누구인지만 본다(없거나 무효면 None, 확인하러 보내지 않는다). /stats 처럼 누구나 여는 화면용."""
@@ -618,7 +653,7 @@ class Handler(BaseHTTPRequestHandler):
         if not token or not url:
             return None
         state, user = fetch_identity(url, token)
-        return user if state == "ok" and user and str(user.get("state") or "member") == "member" else None
+        return self._with_lab(user) if state == "ok" and user and str(user.get("state") or "member") == "member" else None
 
     # ── 업데이트 안내 연결(계획 78) ──────────────────────────────────
     def _can_link(self, user: dict) -> bool:
@@ -1311,13 +1346,14 @@ class Page:
         self.docs_dir = docs_dir
         text = page_file.read_text(encoding="utf-8")
         self.font = font_css(assets)
-        self._template = text.replace("{{FONT_CSS}}", self.font).replace("{{ASSET_V}}", asset_version(static_dir))
+        self._template = (text.replace("{{FONT_CSS}}", self.font).replace("{{ASSET_V}}", asset_version(static_dir))
+                          .replace("{{SITE_NAV_CSS}}", views.SITE_NAV_CSS))
         self.versions = VersionCache()
         self.updates = Fetched(parse_updates, {"total": 0, "items": [], "choices": []})
         self.news = Fetched(parse_news, {})
         self.status = StatusCache()
 
-    def render(self, config: Config) -> bytes:
+    def render(self, config: Config, user: dict | None = None) -> bytes:
         import html as _html
 
         version = self.versions.get(config.version_url)
@@ -1334,6 +1370,7 @@ class Page:
             **{f"{{{{MATERIALS:{name}}}}}": render_materials(config.materials, self.docs_dir, name)
                for name in (*MATERIAL_PROGRAMS, "Hi-TESS")},
             "{{DOWNLOADS}}": render_downloads(config.downloads, version),
+            "{{SITE_NAV}}": views.site_nav(user, "/"),        # 다른 화면과 같은 메뉴(2026-12-08)
         }
         text = self._template
         for key, value in values.items():
@@ -1385,7 +1422,10 @@ LEGACY_CLEAR_DAYS = 14             # 예전 주소(logbook.hd.com)가 이만큼 
 
 # ── 연구실 전용(/lab) ─────────────────────────────────────────────
 # 전략 지도(E:\hitess-strategy-map 의 tools/build-portal.mjs 가 만든 한 파일 HTML). portal.json lab.strategy_file 로 바꿀 수 있다
+FRAMED_STRATEGY_CSS = b"<style>.bar .logo img,.bar .logo b{display:none}</style>"
 STRATEGY_FILE = REPO_ROOT / "backend" / "logs" / "portal" / "strategy-map.html"   # git 밖(.gitignore 의 backend/logs/)
+NAV_CACHE_SEC = 30.0               # 누구나 여는 화면의 메뉴용 신원 기억(초). LogBook 이 느려도 메인 페이지가 늦지 않게
+NAV_TIMEOUT = 1.0                  # 그때 LogBook 에 묻는 시간 한도(초). 넘으면 메뉴만 접힌 채로 보인다
 LAB_COOKIE = "hitess_portal"       # LogBook routers/portal_auth.py 가 남기는 쿠키(포트를 가리지 않아 80번도 받는다)
 LAB_REASONS = {
     "unavailable": "이 PC 에서는 Windows 계정으로 자동 확인을 할 수 없습니다. 회사 도메인에 로그인한 사내 PC 에서 다시 열어 주세요.",
@@ -1698,9 +1738,9 @@ def board_model(board) -> dict:
 
 
 def render_stats(stats: Stats, days: int = 30, font: str = "", board: dict | None = None, login_url: str = "",
-                 clock: str | None = None) -> bytes:
+                 clock: str | None = None, user: dict | None = None) -> bytes:
     """/stats — 숫자뿐이라 주소를 아는 사람은 누구나 본다(2026-11-30 사용자 결정). 게시판 현황(board)은 관리자에게만 넘긴다."""
-    return views.stats_page(stats_model(stats, days, clock), font, board=board, login_url=login_url)
+    return views.stats_page(stats_model(stats, days, clock), font, board=board, login_url=login_url, user=user)
 
 
 class PortalServer(ThreadingHTTPServer):
@@ -1710,6 +1750,7 @@ class PortalServer(ThreadingHTTPServer):
 
     def __init__(self, *args, **kwargs):
         self.stop = threading.Event()      # 포트를 못 열면 부모가 server_close 를 부르므로 먼저 만든다
+        self.nav_cache: dict[str, tuple[float, dict | None]] = {}   # 쿠키 값 → (때, 사용자). Handler._nav_user
         super().__init__(*args, **kwargs)
 
     def server_close(self):

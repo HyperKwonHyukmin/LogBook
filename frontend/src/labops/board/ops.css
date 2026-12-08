@@ -9,7 +9,7 @@
   --danger:#dc2626;--danger-ink:#b91c1c;--warn:#f59e0b;--warn-ink:#b45309;
 }
 .lb-root *{box-sizing:border-box}
-.lb-root{font:400 14px/1.6 var(--font-sans);color:var(--body);background:var(--bg);font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere;min-height:calc(100vh - 56px)}
+.lb-root{font:400 14px/1.6 var(--font-sans);color:var(--body);background:var(--bg);font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere;min-height:calc(100vh - 108px)}
 .lb-root ::selection{background:#cfdcf5}
 .lb-root h1,.lb-root h2,.lb-root h3,.lb-root p,.lb-root dl,.lb-root dd,.lb-root ul{margin:0}
 .lb-root ul{padding:0;list-style:none}
@@ -243,7 +243,7 @@
 .lb-root .hist .m{display:block}
 
 /* 기록 고르기, 안내 카드(옛 잠금 카드 모양을 밝은 바탕에) */
-.lb-root .lockwrap{min-height:calc(100vh - 56px);display:grid;place-items:start center;padding:96px 24px 24px}
+.lb-root .lockwrap{min-height:calc(100vh - 108px);display:grid;place-items:start center;padding:96px 24px 24px}
 .lb-root .lockcard{width:min(440px,100%);background:#fff;border:1px solid var(--line);border-radius:12px;padding:24px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
 .lb-root .lockcard h1{font-size:1.1rem;font-weight:700;color:var(--navy)}
 .lb-root .lockcard p{font-size:13px;color:var(--body);margin-top:8px;text-wrap:pretty}
