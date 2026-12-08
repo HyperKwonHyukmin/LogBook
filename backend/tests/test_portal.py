@@ -481,7 +481,7 @@ def test_lab_only_for_department(lab_server):
     status, _, text = _lab(port, "/lab/council", "outsider")           # 다른 부서는 관리자여도 협의체로 못 간다
     assert status == 403 and "구조시스템연구실만 접근 가능합니다." in text
     status, _, text = _lab(port, "/lab", "lab-member")
-    assert status == 200 and "구조해석 자동화 협의체 과제 관리" in text and "지금 계정은 WorkBench 관리자가 아닙니다" in text
+    assert status == 200 and "협의체 과제 관리" in text and "지금 계정은 WorkBench 관리자가 아닙니다" in text
     assert stats.recent(1)[0][1]["go"] == {"lab": 1}
 
 
@@ -492,13 +492,13 @@ def test_lab_council_only_for_admin(lab_server):
     status, _, text = _lab(port, "/lab/council", "lb-only-admin")
     assert status == 403 and "WorkBench 관리자만 들어갈 수 있습니다" in text
     status, _, text = _lab(port, "/lab", "lb-only-admin")
-    assert '<div class="room locked" aria-disabled="true">' in text and 'href="/lab/council"' not in text   # 못 들어가는 방은 링크로 두지 않는다
+    assert '<div class="l-row locked" aria-disabled="true">' in text and 'href="/lab/council"' not in text   # 못 들어가는 방은 링크로 두지 않는다
     status, headers, _ = _lab(port, "/lab/council", "wb-admin")
     assert status == 302 and headers["Location"] == "https://wb.test:9091/council/"
     status, headers, _ = _lab(port, "/lab/council", "lab-admin")
     assert status == 302 and headers["Location"] == "https://wb.test:9091/council/"
     status, _, text = _lab(port, "/lab", "lab-admin")
-    assert status == 200 and "지금 계정은 WorkBench 관리자가 아닙니다" not in text and '<a class="room" href="/lab/council" target="_blank" rel="noopener">' in text
+    assert status == 200 and "지금 계정은 WorkBench 관리자가 아닙니다" not in text and '<a class="l-row" href="/lab/council" target="_blank" rel="noopener">' in text
     assert _lab(port, "/council")[1]["Location"] == "/lab/council"    # 먼저 알린 짧은 주소는 확인을 거친다
     assert stats.recent(1)[0][1]["go"]["council"] == 2                # wb-admin, lab-admin 두 번 넘김
 
@@ -507,7 +507,7 @@ def test_lab_ops_for_all_lab_members(lab_server):
     """80 — 연구실 운영은 연구실 전원(관리자 아니어도). 9095 화면으로 넘긴다."""
     port, _, stats = lab_server
     status, _, text = _lab(port, "/lab", "lab-member")
-    assert '<a class="room big" href="/lab/ops">' in text
+    assert '<a class="l-row big" href="/lab/ops">' in text
     status, headers, _ = _lab(port, "/lab/ops", "lab-member")
     assert status == 302 and headers["Location"] == "http://hitess.hd.com:9095/lab-ops/"
     assert _lab(port, "/lab/ops")[1]["Location"] == "http://hitess.hd.com:9095/portal/login?next=/lab/ops"
@@ -520,7 +520,7 @@ def test_lab_strategy_for_lab_members(lab_server, tmp_path):
     """전략 지도는 연구실 전원. 파일은 git 밖이라 portal.json lab.strategy_file 로 가리키고, 글꼴 자리에 메인 페이지 글꼴을 넣는다."""
     port, _, stats = lab_server
     status, _, text = _lab(port, "/lab", "lab-member")
-    assert '<a class="room" href="/lab/strategy">' in text
+    assert '<a class="l-row" href="/lab/strategy">' in text
     assert _lab(port, "/lab/strategy")[1]["Location"] == "http://hitess.hd.com:9095/portal/login?next=/lab/strategy"
     status, _, text = _lab(port, "/lab/strategy", "outsider")
     assert status == 403 and "전략" not in text
@@ -564,8 +564,9 @@ def test_site_nav_expands_lab_for_lab_members(lab_server):
     insights_item = anav[anav.index('href="/insights"'):anav.index("</a>", anav.index('href="/insights"'))]
     ops_item = anav[anav.index('href="/lab/ops"'):anav.index("</a>", anav.index('href="/lab/ops"'))]
     assert 'class="lock"' in council_item and 'class="lock"' in insights_item and 'class="lock"' not in ops_item
-    rooms = admin[admin.index('class="l-rooms"'):]                          # 연구실 전용 첫 화면에도 같은 목록의 방으로
-    assert '<a class="room" href="/insights">' in rooms and rooms.index('href="/lab/council"') < rooms.index('href="/insights"')
+    rooms = admin[admin.index('l-body"'):]                           # 연구실 전용 첫 화면: 관리자 전용 구역의 행으로
+    assert '<h2 class="l-sec">' in rooms and '<a class="l-row" href="/insights">' in rooms
+    assert rooms.index('href="/lab/council"') < rooms.index("관리자 전용") < rooms.index('href="/insights"')
     assert 'href="/cases"' not in rooms                                        # LogBook 관리자 아님(wb-admin 시험 사용자)
     _, _, outsider = _lab(port, "/lab", "outsider")                     # 확인했는데 연구실 밖: 열쇠를 숨긴다
     onav = outsider[outsider.index('<nav class="sitenav"'):outsider.index("</nav>")]

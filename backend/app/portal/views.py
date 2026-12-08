@@ -914,55 +914,14 @@ def join_form(employee_id: str, font: str = "", error: str = "", values: dict | 
     return shell("회원 가입", body, font, narrow=True, script=COMPOSER_SCRIPT)
 
 
-LAB_ART = {
-    # 각 방의 실제 화면 모양을 줄여 그린 그림(캡처를 쓰지 않는다: 전략 내용을 공개 저장소에 넣지 않으려고)
-    "ops": ('<svg viewBox="0 0 480 220" aria-hidden="true" focusable="false">'
-            '<g stroke="#B9C9DE" stroke-opacity=".14">' + "".join(f'<path d="M{x} 18V202"/>' for x in range(96, 480, 48)) + '</g>'
-            + "".join(f'<circle cx="44" cy="{y}" r="11" fill="#1B3E6E" stroke="#4A6A97"/>' for y in (50, 110, 170))
-            + '<g fill="#B9C9DE">'
-            '<rect x="88" y="38" width="150" height="10" rx="3" fill-opacity=".85"/><rect x="250" y="38" width="96" height="10" rx="3" fill-opacity=".45"/>'
-            '<rect x="134" y="54" width="200" height="10" rx="3" fill-opacity=".3"/>'
-            '<rect x="96" y="98" width="88" height="10" rx="3" fill-opacity=".45"/><rect x="196" y="98" width="190" height="10" rx="3" fill-opacity=".85"/>'
-            '<rect x="150" y="114" width="120" height="10" rx="3" fill-opacity=".3"/>'
-            '<rect x="88" y="158" width="230" height="10" rx="3" fill-opacity=".6"/><rect x="330" y="158" width="110" height="10" rx="3" fill-opacity=".3"/>'
-            '<rect x="112" y="174" width="140" height="10" rx="3" fill-opacity=".85"/></g>'
-            '<path d="M312 14V206" stroke="#6BE8C1" stroke-width="2"/><circle cx="312" cy="14" r="4" fill="#6BE8C1"/></svg>'),
-    "strategy": ('<svg viewBox="0 0 480 220" aria-hidden="true" focusable="false">'
-                 '<path d="M30 214H450" stroke="#B9C9DE" stroke-opacity=".2"/>'
-                 + "".join(f'<rect x="{30 + i * 84}" y="{132 - i * 28}" width="72" height="72" rx="6" fill="#1B3E6E" stroke="#4A6A97"/>'
-                           f'<rect x="{42 + i * 84}" y="{146 - i * 28}" width="36" height="6" rx="2" fill="#B9C9DE" fill-opacity=".8"/>'
-                           f'<rect x="{42 + i * 84}" y="{160 - i * 28}" width="48" height="5" rx="2" fill="#B9C9DE" fill-opacity=".35"/>'
-                           f'<rect x="{42 + i * 84}" y="{171 - i * 28}" width="40" height="5" rx="2" fill="#B9C9DE" fill-opacity=".35"/>'
-                           for i in range(5))
-                 + '<rect x="366" y="20" width="72" height="72" rx="6" fill="none" stroke="#6BE8C1" stroke-width="2"/>'
-                 + '<circle cx="438" cy="20" r="5" fill="#6BE8C1"/></svg>'),
-    "council": ('<svg viewBox="0 0 480 220" aria-hidden="true" focusable="false">'
-                + "".join(f'<rect x="{28 + c * 148}" y="22" width="128" height="8" rx="3" fill="#B9C9DE" fill-opacity=".55"/>'
-                          + "".join(f'<rect x="{28 + c * 148}" y="{44 + r * 46}" width="128" height="36" rx="5" fill="#1B3E6E" stroke="#4A6A97"/>'
-                                    f'<rect x="{40 + c * 148}" y="{56 + r * 46}" width="{(70, 92, 58)[(c + r) % 3]}" height="5" rx="2" fill="#B9C9DE" fill-opacity=".7"/>'
-                                    f'<rect x="{40 + c * 148}" y="{66 + r * 46}" width="44" height="4" rx="2" fill="#B9C9DE" fill-opacity=".3"/>'
-                                    for r in range((3, 2, 1)[c]))
-                          for c in range(3))
-                + '<rect x="176" y="44" width="128" height="36" rx="5" fill="none" stroke="#6BE8C1" stroke-width="2"/></svg>'),
-    # 문제 해결 사례: 영상 한 장과 전후 수치 막대(기준선)
-    "cases": ('<svg viewBox="0 0 480 220" aria-hidden="true" focusable="false">'
-              '<rect x="36" y="26" width="236" height="132" rx="6" fill="#1B3E6E" stroke="#4A6A97"/>'
-              '<circle cx="154" cy="92" r="22" fill="none" stroke="#6BE8C1" stroke-width="2"/><path d="M147 81L167 92L147 103Z" fill="#6BE8C1"/>'
-              '<rect x="36" y="172" width="180" height="8" rx="3" fill="#B9C9DE" fill-opacity=".7"/>'
-              '<rect x="36" y="188" width="120" height="6" rx="2" fill="#B9C9DE" fill-opacity=".3"/>'
-              + "".join(f'<rect x="300" y="{y}" width="64" height="6" rx="2" fill="#B9C9DE" fill-opacity=".55"/>'
-                        f'<rect x="300" y="{y + 18}" width="{a}" height="12" rx="3" fill="#B9C9DE" fill-opacity=".4"/>'
-                        f'<rect x="300" y="{y + 36}" width="{b}" height="12" rx="3" fill="#6BE8C1" fill-opacity=".85"/>'
-                        for y, a, b in ((30, 144, 38), (110, 124, 58)))
-              + '<path d="M372 22V188" stroke="#B9C9DE" stroke-opacity=".5" stroke-dasharray="3 4"/></svg>'),
-    # 사용 통계: 날마다 쌓인 막대와 오늘(민트)
-    "insights": ('<svg viewBox="0 0 480 220" aria-hidden="true" focusable="false">'
-                 '<g stroke="#B9C9DE" stroke-opacity=".14" stroke-dasharray="3 4"><path d="M36 64H444"/><path d="M36 130H444"/></g>'
-                 '<path d="M36 196H444" stroke="#B9C9DE" stroke-opacity=".3"/>'
-                 + "".join(f'<rect x="{46 + i * 33}" y="{196 - h}" width="20" height="{h}" rx="3" fill="{"#6BE8C1" if i == 11 else "#B9C9DE"}" '
-                           f'fill-opacity="{".9" if i == 11 else (".25" if i in (5, 6) else ".55")}"/>'
-                           for i, h in enumerate((70, 96, 84, 120, 108, 30, 24, 112, 134, 118, 146, 90)))
-                 + '</svg>'),
+LAB_ICON = {
+    # 각 방의 작은 표식(2026-12-08 재설계: 카드 절반을 차지하던 큰 그림 대신). 선은 on-navy-muted, 민트는 한 곳만
+    "ops": '<path d="M4 6h8M8 12h12M4 18h7"/><path class="m" d="M15.5 3.5v17"/>',
+    "strategy": '<path d="M4 19.5h4v-4h4v-4h4v-4h4"/><circle class="mf" cx="20" cy="4.5" r="1.8"/>',
+    "council": '<rect x="3.5" y="4" width="4.6" height="16" rx="1.2"/><rect class="m" x="9.7" y="4" width="4.6" height="10" rx="1.2"/>'
+               '<rect x="15.9" y="4" width="4.6" height="6.5" rx="1.2"/>',
+    "cases": '<rect x="3" y="5" width="18" height="14" rx="2"/><path class="mf" d="M10.2 9.2v5.6l4.8-2.8z"/>',
+    "insights": '<path d="M5 20v-7M10 20V6M15 20v-10"/><path class="m" d="M20 20v-5"/>',
 }
 
 LOCK = ('<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
@@ -971,97 +930,81 @@ ARROW = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-widt
          'aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>')
 
 LAB_STYLE = """<style>
+/* 연구실 전용(2026-12-08 재설계): 한 줄 머리 + 목록 행. 1280x720 에서도 목적지 다섯 곳이 스크롤 없이 보이게 */
 main.lab{max-width:none;padding:0}
 .lab .w{max-width:1120px;margin:0 auto;padding-left:32px;padding-right:32px}
-.l-hero{padding:40px 0 44px;background:var(--navy-900);color:var(--on-navy)}
+.l-hero{padding:26px 0 30px;background:var(--navy-900);color:var(--on-navy)}
 .l-hero ::selection{background:var(--mint);color:var(--navy-900)}
-.l-hero h1{font-size:clamp(28px,2.6vw,36px);line-height:1.25;letter-spacing:-.025em}
-.l-hero .lead{margin-top:10px;color:var(--on-navy-muted);font-size:15.5px}
-.l-hero .who{display:inline-flex;align-items:center;gap:9px;margin-top:22px;padding:6px 12px 6px 10px;border-radius:6px;background:var(--navy-800);
-  color:var(--on-navy-muted);font-size:13.5px}
-.l-hero .who b{color:var(--on-navy);font-weight:600}
-.l-hero .who i{width:8px;height:8px;border-radius:50%;background:#55CE71;flex:none}
-.l-rooms{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding:36px 0 72px}
-.room{position:relative;display:grid;grid-template-rows:auto 1fr;border-radius:10px;background:var(--n-0);color:inherit;text-decoration:none;
-  box-shadow:0 1px 2px rgb(19 23 30 / .06),0 8px 24px -12px rgb(19 23 30 / .18);overflow:hidden;
-  transition:box-shadow .2s ease-out,transform .2s ease-out}
-.room::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgb(19 23 30 / .1);pointer-events:none}
-.room.big{grid-column:1/-1;grid-template-rows:none;grid-template-columns:minmax(0,5fr) minmax(0,6fr)}
-.room .art{margin:0;background:var(--navy-900);aspect-ratio:480/220;overflow:hidden}
-.room.big .art{order:2;aspect-ratio:auto;min-height:260px;display:grid;place-items:center}
-.room .art svg{display:block;width:100%;height:100%;transition:transform .35s cubic-bezier(.16,1,.3,1)}
-.room.big .art svg{height:auto}
-.room .txt{display:flex;flex-direction:column;padding:24px 28px 26px}
-.room.big .txt{padding:36px 40px}
-.room h2{font-size:19px;line-height:1.35;letter-spacing:-.015em}
-.room.big h2{font-size:24px}
-.room p{margin-top:8px;font-size:14.5px;line-height:1.7;color:var(--n-600);max-width:34em}
-.room .meta{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:16px 0 0;padding:0}
-.room .meta li{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:5px;background:var(--n-100);color:var(--n-700);font-size:12.5px;font-weight:500}
-.room .meta .date{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:12px}
-.room .meta svg{color:var(--n-500)}
-.room .go{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;margin-top:auto;height:38px;padding:0 16px;border-radius:6px;
-  background:var(--brand);color:#fff;font-size:14px;font-weight:600}
-.room .meta+.go{margin-top:22px}
-.room.big .meta+.go{margin-top:28px}
-.room .go svg{width:16px;height:16px;transition:transform .2s ease-out}
-a.room:hover{transform:translateY(-2px);box-shadow:0 2px 4px rgb(19 23 30 / .06),0 18px 36px -16px rgb(0 37 84 / .32)}
-a.room:hover .art svg{transform:scale(1.03)}
-a.room:hover .go{background:var(--brand-hover)}
-a.room:hover .go svg{transform:translateX(3px)}
-a.room:hover h2{text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:1px}
-a.room:focus-visible{outline:3px solid var(--brand-ring);outline-offset:3px;border-radius:10px}
-.room.locked .art{filter:grayscale(1);opacity:.55}
-.room.locked .go{background:var(--n-150);color:var(--n-600)}
-.room .note{display:flex;align-items:flex-start;gap:6px;margin-top:14px;font-size:13px;line-height:1.6;color:var(--n-600)}
-.room .note svg{flex:none;margin-top:3px}
-.room .note+.go{margin-top:16px}
-@media (prefers-reduced-motion:reduce){.room,.room .art svg,.room .go svg{transition:none}a.room:hover{transform:none}a.room:hover .art svg{transform:none}}
-@media (max-width:900px){.l-rooms{grid-template-columns:1fr}.room.big{grid-template-columns:1fr}.room.big .art{order:0;min-height:0;aspect-ratio:480/220}
-  .room.big .txt{padding:26px 28px}}
-@media (max-width:640px){.lab .w{padding-left:18px;padding-right:18px}}
+.l-hero h1{font-size:28px;line-height:1.25;letter-spacing:-.02em}
+.l-hero p{margin-top:6px;color:var(--on-navy-muted);font-size:14.5px}
+.l-body{padding:32px 0 64px}
+.l-list{border:1px solid var(--n-200);border-radius:10px;background:var(--n-0);overflow:hidden}
+.l-row{display:grid;grid-template-columns:48px minmax(0,1fr) auto 20px;align-items:center;gap:18px;padding:16px 22px;color:inherit;text-decoration:none;transition:background .15s}
+.l-row+.l-row{border-top:1px solid var(--n-200)}
+.l-row .tile{display:grid;place-items:center;width:48px;height:48px;border-radius:10px;background:var(--navy-900)}
+.l-row .tile svg{width:22px;height:22px;fill:none;stroke:var(--on-navy-muted);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.l-row .tile .m{stroke:var(--mint)}
+.l-row .tile .mf{fill:var(--mint);stroke:none}
+.l-row .tx{display:flex;flex-direction:column;gap:3px;min-width:0}
+.l-row .tx b{font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.01em;color:var(--n-900)}
+.l-row .tx>span{font-size:14px;line-height:1.55;color:var(--n-600)}
+.l-row .l-st{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--n-500);white-space:nowrap}
+.l-row .l-st .date{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.l-row .ar{display:grid;place-items:center;color:var(--n-500)}
+.l-row .ar svg{width:18px;height:18px;transition:transform .2s ease-out}
+a.l-row:hover{background:var(--n-50)}
+a.l-row:hover .tx b,a.l-row:hover .ar{color:var(--brand)}
+a.l-row:hover .ar svg{transform:translateX(3px)}
+a.l-row:focus-visible{outline:3px solid var(--brand-ring);outline-offset:-3px}
+.l-row.big{padding-top:22px;padding-bottom:22px}   /* 날마다 쓰는 곳: 표식 칸은 같게 두고(글자 시작선 맞춤) 여백과 제목만 키운다 */
+.l-row.big .tx b{font-size:18px}
+.l-row.locked .tile{opacity:.45}
+.l-row.locked .tx b{color:var(--n-600)}
+.l-row .note{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--n-600)}
+.l-row .note svg{flex:none}
+.l-sec{display:flex;align-items:center;gap:6px;margin:32px 0 12px;font-size:14px;font-weight:600;color:var(--n-700)}
+.l-sec svg{color:var(--n-500)}
+@media (prefers-reduced-motion:reduce){.l-row,.l-row .ar svg{transition:none}a.l-row:hover .ar svg{transform:none}}
+@media (max-width:640px){.lab .w{padding-left:18px;padding-right:18px}
+  .l-row,.l-row.big{grid-template-columns:48px minmax(0,1fr) 20px;padding:14px 16px}.l-row .l-st{grid-column:2;grid-row:2}.l-row .ar{grid-column:3;grid-row:1}}
 </style>"""
 
 
-def _room(key: str, href: str, title: str, desc: str, go: str, meta: list[str], big: bool = False, locked_note: str = "",
-          new_tab: bool = False) -> str:
-    cls = "room" + (" big" if big else "") + (" locked" if locked_note else "")
-    chips = "".join(f"<li>{m}</li>" for m in meta)
-    inner = (f'<figure class="art">{LAB_ART[key]}</figure><div class="txt"><h2>{esc(title)}</h2><p>{esc(desc)}</p>'
-             f'<ul class="meta" aria-label="들어가는 사람과 정보">{chips}</ul>')
+def _row(key: str, href: str, title: str, desc: str, status: str = "", big: bool = False, locked_note: str = "",
+         new_tab: bool = False) -> str:
+    """연구실 전용 목록의 한 행(표식, 이름과 설명, 상태, 화살표). 행 전체가 링크다."""
+    cls = "l-row" + (" big" if big else "") + (" locked" if locked_note else "")
+    tile = f'<span class="tile"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{LAB_ICON[key]}</svg></span>'
+    sub = f'<span class="note">{LOCK}{esc(locked_note)}</span>' if locked_note else f"<span>{esc(desc)}</span>"
+    inner = f'{tile}<span class="tx"><b>{esc(title)}</b>{sub}</span><span class="l-st">{status}</span>'
     if locked_note:   # 들어갈 수 없는 방은 링크로 두지 않는다(누르면 막히는 길을 만들지 않게)
-        return (f'<div class="{cls}" aria-disabled="true">{inner}<p class="note">{LOCK}{esc(locked_note)}</p>'
-                f'<span class="go">{esc(go)}</span></div></div>')
+        return f'<div class="{cls}" aria-disabled="true">{inner}<span class="ar"></span></div>'
     if new_tab:       # 다른 서버 화면(협의체)은 새 탭으로 — Hi-TESS 탭은 그대로 남아 돌아올 곳이 있다
         return (f'<a class="{cls}" href="{href}" target="_blank" rel="noopener">{inner}'
-                f'<span class="go">{esc(go)}{ICON_NEWTAB}</span></div></a>')
-    return f'<a class="{cls}" href="{href}">{inner}<span class="go">{esc(go)}{ARROW}</span></div></a>'
+                f'<span class="ar">{ICON_NEWTAB}<i class="sn-sr">새 탭에서 열림</i></span></a>')
+    return f'<a class="{cls}" href="{href}">{inner}<span class="ar">{ARROW}</span></a>'
 
 
 def lab_page(user: dict, font: str = "", council: bool = False, strategy_date: str = "") -> bytes:
-    name = esc(str(user.get("name") or ""))
-    dept = esc(str(user.get("department") or "구조시스템연구실"))
-    who = (f'<p class="who"><i aria-hidden="true"></i><span><b>{name}</b>, {dept} 소속으로 확인했습니다</span></p>' if name else "")
-    lab_all = f"{LOCK}구조시스템연구실 전원"
-    strat_meta = [lab_all] + ([f'갱신 <span class="date">{esc(strategy_date)}</span>'] if strategy_date else ["아직 서버에 없음"])
-    rooms = (_room("ops", "/lab/ops", "연구실 운영", "Teams 주간업무보고로 연구원 현황을 보고, 연구실의 과제와 전략을 관리합니다.",
-                   "연구실 운영 열기", [lab_all, "Teams 주간업무보고"], big=True)
-             + _room("strategy", "/lab/strategy", "Hi-TESS 전략 지도",
-                     "Hi-TESS 가 무엇을 믿고 어디로 가는지, 철학부터 2030년의 모습까지 다섯 장으로 봅니다.", "전략 지도 열기", strat_meta)
-             + _room("council", "/lab/council", "구조해석 자동화 협의체 과제 관리",
-                     "부서별 자동화 수요 과제와 진행 기록을 과제, 보드, 타임라인으로 봅니다.", "과제 관리 새 탭에서 열기", [f"{LOCK}WorkBench 관리자"], new_tab=True,
-                     locked_note="" if council else "WorkBench 관리자만 들어갈 수 있습니다. 지금 계정은 WorkBench 관리자가 아닙니다."))
-    # 관리자 전용 방(2026-12-08 사용자 결정: 아래 따로 둔 칸이 바닥에 붙어 보여 같은 목록의 방으로). 볼 수 있는 사람에게만, 메뉴와 같은 기준
-    admin_rooms = {
-        "/cases": _room("cases", "/cases", "문제 해결 사례", "현장에서 생긴 구조 문제를 해석으로 어떻게 풀었는지 원인, 영상, 전후 수치로 봅니다.",
-                        "사례 보기", [f"{LOCK}관리자 전용", "LogBook 관리자"]),
-        "/insights": _room("insights", "/insights", "Hi-TESS 사용 통계", "WorkBench 와 LogBook 을 얼마나 쓰는지 기간별, 부서별로 봅니다.",
-                           "통계 보기", [f"{LOCK}관리자 전용", "WorkBench 관리자"]),
+    """연구실 전용 첫 화면(2026-12-08 재설계, 사용자 결정): 한 줄 머리 + 목록 행. 이름은 사이트 메뉴(LAB_MENU, ADMIN_MENU)와 같다.
+    누구로 확인했는지는 위쪽 바의 이름과 소속이 보이므로 여기서 다시 말하지 않는다."""
+    strat = f'갱신 <span class="date">{esc(strategy_date)}</span>' if strategy_date else "아직 서버에 없음"
+    rows = (_row("ops", "/lab/ops", "연구실 운영", "Teams 주간업무보고로 연구원 현황, 회의와 보고, 현업과 기술 과제를 봅니다.",
+                 "Teams 주간업무보고", big=True)
+            + _row("strategy", "/lab/strategy", "전략 지도", "Hi-TESS 의 철학부터 2030년의 모습까지 다섯 장으로 봅니다.", strat)
+            + _row("council", "/lab/council", "협의체 과제 관리", "부서별 자동화 수요 과제와 진행 기록을 과제, 보드, 타임라인으로 봅니다.",
+                   f"{LOCK}WorkBench 관리자", new_tab=True,
+                   locked_note="" if council else "WorkBench 관리자만 들어갈 수 있습니다. 지금 계정은 WorkBench 관리자가 아닙니다."))
+    # 관리자 전용(메뉴의 열쇠 항목과 같은 기준, admin_items). 볼 수 있는 것이 없으면 구역째 없다
+    admin_rows = {
+        "/cases": _row("cases", "/cases", "문제 해결 사례", "현장 구조 문제를 해석으로 푼 과정을 원인, 영상, 전후 수치로 봅니다."),
+        "/insights": _row("insights", "/insights", "사용 통계", "WorkBench 와 LogBook 사용 현황을 기간별, 부서별로 봅니다."),
     }
-    rooms += "".join(admin_rooms[href] for href, _, _ in admin_items(user))
-    body = (LAB_STYLE + f'<header class="l-hero"><div class="w"><h1>연구실 전용</h1>'
-            f'<p class="lead">구조시스템연구실 구성원만 보는 공간입니다.</p>{who}</div></header>'
-            f'<div class="w"><div class="l-rooms">{rooms}</div></div>')
+    admin = "".join(admin_rows[href] for href, _, _ in admin_items(user))
+    admin_html = (f'<h2 class="l-sec">{LOCK}관리자 전용</h2><div class="l-list">{admin}</div>' if admin else "")
+    body = (LAB_STYLE + '<header class="l-hero"><div class="w"><h1>연구실 전용</h1>'
+            '<p>구조시스템연구실 구성원만 보는 공간입니다.</p></div></header>'
+            f'<div class="w l-body"><div class="l-list">{rows}</div>{admin_html}</div>')
     page = shell("연구실 전용", body, font, "/lab", user)
     return page.replace(b'<main id="main" tabindex="-1">', b'<main id="main" tabindex="-1" class="lab">', 1)
 
