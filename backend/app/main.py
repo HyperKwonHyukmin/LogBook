@@ -29,6 +29,7 @@ from .routers import update_notes as update_notes_router
 from .routers import inbox as inbox_router
 from .routers import targets as targets_router
 from .routers import news as news_router
+from .routers import archive as archive_router
 from .routers import teams as teams_router
 from .routers import portal_auth as portal_auth_router
 from .routers import conclusion_drafts as conclusion_drafts_router
@@ -140,6 +141,7 @@ def create_app(frontend_dist: Path | None | object = _USE_DEFAULT) -> FastAPI:
     app.include_router(comments_router.router)   # 63 — 자료 의견과 이슈
     app.include_router(notes_router.router)      # 64 — 나의 메모
     app.include_router(news_router.router)       # 72 — 새 자료 표시
+    app.include_router(archive_router.router)    # 82 — 내 보관함
     app.include_router(compares.router)
     app.include_router(hulls.router)
     app.include_router(graph_router.router)   # 25 — 관계 지도

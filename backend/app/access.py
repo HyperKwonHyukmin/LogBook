@@ -12,6 +12,9 @@
     blocked  블록 — LV3 만
     team     팀 — 그 팀원(team_members)과 LV3 만(74). Entry.team_id 가 그 팀. 팀원은 팀 자료에서 올린 사람과 같다
              (고치기, 휴지통과 복원, 확정, 허락, 공개 범위). 팀 밖 자료를 팀으로 넣는 일은 LV3 와 그 자료의 주인(팀원)만
+    owner_only 나만 보기 — 올린 사람과 LV3 만(82). 지정과 해제도 올린 사람과 LV3 만(팀원도 못 한다).
+             WB 실행자(60)와 초안 담당자(68) 예외를 쓰지 않는다(팀 자료와 같다). 개별 허락은 올린 사람이 직접 준 것이라 쓴다.
+             값 이름을 'private' 로 바꾸지 말 것 — database.migrate_access 가 시작할 때마다 'private' 를 일반으로 옮긴다
     올린 사람은 자기 자료를 늘 본다(블록돼도). 개별 허락(entry_grants)은 단계와 무관하게 그 사람에게 보인다.
     60 — WorkBench 해석 실행자(묶음 출처 origin.owner)도 그 해석에서 온 **확정** 자료를 늘 본다(등급·단계 무관).
     WB 보내기는 관리자만 해서 올린 사람이 관리자가 되므로, 실행자 본인이 LogBook·WB 가져오기에서 못 보던 것을 푼다.
@@ -29,9 +32,11 @@ from . import models
 
 LEVELS = models.USER_LEVELS
 LEVEL_LABELS = {1: "게스트", 2: "일반", 3: "관리자"}
-ACCESS_LABELS = {"shared": "공유", "normal": "일반", "blocked": "블록", "team": "팀 전용"}
-# 74 — LV2 가 단계만으로 보는 값(블록과 팀은 빠진다). 알 수 없는 옛 값은 일반으로 다루므로 '아닌 것' 으로 적는다
-CLOSED_ACCESS = ("blocked", "team")
+ACCESS_LABELS = {"shared": "공유", "normal": "일반", "blocked": "블록", "team": "팀 전용", "owner_only": "나만 보기"}
+# 74 — LV2 가 단계만으로 보는 값(블록, 팀, 82 나만 보기는 빠진다). 알 수 없는 옛 값은 일반으로 다루므로 '아닌 것' 으로 적는다
+CLOSED_ACCESS = ("blocked", "team", "owner_only")
+# 74, 82 — WB 실행자(60)와 초안 담당자(68, 75) 예외를 쓰지 않는 단계(개별 허락으로만 연다)
+NO_EXCEPTION_ACCESS = ("team", "owner_only")
 
 
 def level_of(user) -> int:
@@ -72,7 +77,7 @@ def require_shared_writer(user) -> None:
 def access_of(entry: models.Entry) -> str:
     """Entry 의 공개 단계. 알 수 없는 값(옮기기 전 13 값 등)은 '일반'."""
     a = getattr(entry, "access", None)
-    return a if a in ("shared", "blocked", "team") else "normal"
+    return a if a in ("shared", "blocked", "team", "owner_only") else "normal"
 
 
 # ---- 74 팀 ----
@@ -147,10 +152,11 @@ def visible_entries_filter(user):
         # ~visible_entries_filter() (감사 로그·배치 가져가기의 '숨은 것' 조건)가 그 행을 놓친다 — NULL 안전하게
         and_(E.uploaded_by.isnot(None), E.uploaded_by == user.employee_id),
         E.id.in_(select(models.EntryGrant.entry_id).where(models.EntryGrant.employee_id == user.employee_id)),
-        # 74 — 팀 자료에는 WB 실행자, 초안 담당자 규칙을 쓰지 않는다(팀 밖 사람에게는 개별 허락으로만)
-        and_(E.status == "confirmed", E.access != "team", E.id.in_(_wb_runner_entry_ids(user.employee_id))),
+        # 74, 82 — 팀 자료와 나만 보기에는 WB 실행자, 초안 담당자 규칙을 쓰지 않는다(그 밖의 사람에게는 개별 허락으로만)
+        and_(E.status == "confirmed", E.access.notin_(NO_EXCEPTION_ACCESS),
+             E.id.in_(_wb_runner_entry_ids(user.employee_id))),
         # 68 — 사번이 연결된 담당자는 자기가 맡은 초안을 본다(확정되면 다른 자료와 같은 규칙)
-        and_(E.status == "draft", E.access != "team", E.id.in_(_draft_assignee_ids(user.employee_id))),
+        and_(E.status == "draft", E.access.notin_(NO_EXCEPTION_ACCESS), E.id.in_(_draft_assignee_ids(user.employee_id))),
         # 74 — 팀 자료는 그 팀원에게(초안 포함 — 팀원 누구나 정리하고 확정한다)
         and_(E.access == "team", E.team_id.isnot(None), E.team_id.in_(_team_ids_of(user.employee_id))),
     ]
@@ -183,7 +189,7 @@ def is_draft_assignee(user, entry: models.Entry | None, db: Session | None = Non
     담당자는 그 초안을 보고, 고치고, 파일을 첨부하고, 확정할 수 있다(버리기와 공개 범위는 올린 사람과 LV3 만)."""
     if user is None or entry is None or entry.status != "draft" or not getattr(user, "employee_id", None):
         return False
-    if access_of(entry) == "team":   # 74 — 팀 초안은 팀원(is_team_member)만. 팀 밖 담당자는 개별 허락으로
+    if access_of(entry) in NO_EXCEPTION_ACCESS:   # 74 — 팀 초안은 팀원(is_team_member)만, 82 나만 보기는 올린 사람만
         return False
     db = db or object_session(entry)
     if db is None or entry.id is None:
@@ -207,10 +213,10 @@ def is_entry_assignee(user, entry: models.Entry | None, db: Session | None = Non
     """75 — 이 사용자가 이 **확정** 자료의 담당자(사번이 연결된 명부 사람)이고 그 자료를 볼 수 있는가.
     담당자는 확정한 뒤에도 고치고(분류, 결론, 주의점), 파일을 더하고 빼고, 이슈를 해결로 표시한다.
     휴지통, 공개 범위와 허락은 주지 않는다(can_own_entry). 보는 규칙은 넓히지 않는다 — 못 보는 자료는 고칠 수도 없다.
-    팀 자료는 팀원 규칙(is_team_member)만 쓴다. assigned 를 주면(assigned_entry_pks) 질의하지 않는다."""
+    팀 자료는 팀원 규칙(is_team_member)만, 82 나만 보기는 올린 사람만. assigned 를 주면(assigned_entry_pks) 질의하지 않는다."""
     if user is None or entry is None or entry.status != "confirmed" or not getattr(user, "employee_id", None):
         return False
-    if access_of(entry) == "team":
+    if access_of(entry) in NO_EXCEPTION_ACCESS:
         return False
     db = db or object_session(entry)
     if db is None or entry.id is None:
@@ -229,7 +235,7 @@ def is_wb_runner(db: Session, user, entry: models.Entry) -> bool:
     """60 — 이 사용자가 이 확정 Entry 의 WorkBench 해석 실행자인가(visible_entries_filter 의 같은 조건)."""
     if user is None or entry is None or entry.status != "confirmed" or db is None:
         return False
-    if access_of(entry) == "team":   # 74 — 팀 자료는 팀원과 LV3, 개별 허락만
+    if access_of(entry) in NO_EXCEPTION_ACCESS:   # 74 — 팀 자료는 팀원과 LV3, 개별 허락만. 82 나만 보기도
         return False
     sub = _wb_runner_entry_ids(user.employee_id).where(models.File.entry_id == entry.id).limit(1)
     return db.execute(sub).first() is not None
@@ -336,10 +342,19 @@ def ensure_can_edit(user, entry: models.Entry) -> None:
 
 
 def can_manage_access(user, entry: models.Entry) -> bool:
-    """공유/일반 바꾸기·개별 허락 — 올린 사람 + LV3. 블록된 자료는 LV3 만(올린 사람도 못 바꾼다). 68 — 담당자는 아니다."""
+    """공유/일반 바꾸기·개별 허락 — 올린 사람 + LV3. 블록된 자료는 LV3 만(올린 사람도 못 바꾼다). 68 — 담당자는 아니다.
+    82 — 나만 보기 자료는 올린 사람과 LV3 만(팀원 규칙은 팀 자료에만 쓰이므로 여기서 따로 막을 것은 없다)."""
     if not can_own_entry(user, entry):
         return False
     return is_admin(user) or access_of(entry) != "blocked"
+
+
+def can_set_owner_only(user, entry: models.Entry) -> bool:
+    """82 — '나만 보기' 로 두기: 올린 사람과 LV3 만. 팀 자료의 다른 팀원은 못 한다(자기도 못 보게 되는 일이라).
+    올린 사람이 없는 자료(주인 없는 묶음의 초안)는 LV3 만."""
+    if user is None or not can_write(user):
+        return False
+    return is_admin(user) or is_uploader(user, entry)
 
 
 def ensure_can_manage_access(user, entry: models.Entry, new_access: str | None = None,
@@ -352,10 +367,24 @@ def ensure_can_manage_access(user, entry: models.Entry, new_access: str | None =
         raise HTTPException(status_code=403, detail="not_uploader")
     if not is_admin(user) and (access_of(entry) == "blocked" or new_access == "blocked"):
         raise HTTPException(status_code=403, detail="level3_required")
+    if new_access == "owner_only" and access_of(entry) != "owner_only" and not can_set_owner_only(user, entry):
+        raise HTTPException(status_code=403, detail="uploader_required")   # 82
     if new_access == "team" and not is_admin(user):
         mine = team_id_of(object_session(entry), user)
         if mine is None or (team_id is not None and team_id != mine):
             raise HTTPException(status_code=403, detail="team_member_required")
+
+
+# 82 — WorkBench 보내기에서 고른 공개 단계를 묶음(batches.preset)에 남기는 열쇠. 처리(ingest/process.py)가 초안에 쓴다
+BATCH_ACCESS_KEY = "access"
+BATCH_ACCESS_VALUES = ("normal", "owner_only")
+
+
+def batch_access(batch) -> str | None:
+    """82 — 묶음에 남긴 공개 단계('owner_only' 만 의미가 있다). 없으면 None(기본 규칙 default_access)."""
+    p = getattr(batch, "preset", None)
+    v = p.get(BATCH_ACCESS_KEY) if isinstance(p, dict) else None
+    return v if v == "owner_only" else None
 
 
 def default_access(db: Session, employee_id) -> tuple[str, int | None]:

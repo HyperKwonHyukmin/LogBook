@@ -489,8 +489,13 @@ def _restore_task_attachments(db: Session, b: models.Batch, folder: str, others:
     return queued
 
 
-def _restore_staging(db: Session, storage: StoragePaths) -> tuple[int, int]:
+def _restore_staging(db: Session, storage: StoragePaths, registry: dict | None = None) -> tuple[int, int]:
     known = {k for (k,) in db.query(models.Batch.key)}
+    # 82 — '나만 보기' WorkBench 묶음은 올린 사람과 공개 단계를 되살린다(주인 없는 일반 초안으로 새지 않게)
+    from ..access import BATCH_ACCESS_KEY
+
+    private = {str(r.get("key")): str(r.get("uploader") or "").strip().upper() or None
+               for r in (registry or {}).get("owner_only_batches") or [] if isinstance(r, dict) and r.get("key")}
     batches = queued = 0
     deferred: list = []
     for key in _dirs(storage.staging):
@@ -505,7 +510,11 @@ def _restore_staging(db: Session, storage: StoragePaths) -> tuple[int, int]:
             batches += 1
             queued += _restore_task_batch(db, storage, key, deferred)
             continue
-        b = models.Batch(key=key, source="inbox", original_name=key, state="staged", uploader=None)
+        if key in private:
+            b = models.Batch(key=key, source="inbox", original_name=key, state="staged", uploader=private[key],
+                             uploader_guess=private[key], preset={BATCH_ACCESS_KEY: "owner_only"})
+        else:
+            b = models.Batch(key=key, source="inbox", original_name=key, state="staged", uploader=None)
         db.add(b)
         db.flush()
         jobs.enqueue(db, "process_batch", b.id)
@@ -608,7 +617,7 @@ def rebuild(db: Session, storage: StoragePaths, *, force: bool = False) -> dict:
     db.commit()
 
     # 68 — 과제 엑셀 초안(정해진 번호)을 먼저 되살려야 registry 의 공개 범위, 열람 허락, 의견이 그 초안에도 입혀진다(Codex 검토)
-    result["staging_batches"], result["jobs"] = _restore_staging(db, storage)
+    result["staging_batches"], result["jobs"] = _restore_staging(db, storage, registry)
     result["teams"], result["team_members"] = _restore_teams(db, registry)   # 74 — 공개 범위보다 먼저
     result["access_entries"], result["grants"] = _restore_access(db, registry)
     result["alias_tags"] = _restore_aliases(db, registry)

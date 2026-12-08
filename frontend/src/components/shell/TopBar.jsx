@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { BellDot, CircleHelp, History as HistoryIcon, LogOut, Megaphone, MessageSquare, Search, Upload, X, UserRound } from 'lucide-react';
+import { Archive, BellDot, CircleHelp, History as HistoryIcon, LogOut, Megaphone, MessageSquare, Search, Upload, X, UserRound } from 'lucide-react';
 import Button from '../ui/Button.jsx';
 import Logo from '../ui/Logo.jsx';
 import Menu from '../ui/Menu.jsx';
@@ -269,6 +269,8 @@ export default function TopBar({ user, onLogout }) {
           // 67 — 내 프로필 카드(명부에 없으면 작성한 자료만 보이는 카드)
           { label: '내 프로필', icon: UserRound, onSelect: () => navigate(`/p/${encodeURIComponent(user.employee_id)}`) },
           { label: '최근 비교', icon: HistoryIcon, onSelect: () => navigate('/compares') },
+          // 82 — WorkBench 에서 보낸 내 해석 모음
+          { label: '내 보관함', icon: Archive, onSelect: () => navigate('/archive') },
           // 72 — 새 자료 표시 켜기와 관심 대상, 선종
           { label: '새 자료 표시 설정', icon: BellDot, onSelect: () => setNewsSettings(true) },
           // 63 — 내 자료에 온 의견과 내 글에 달린 답글

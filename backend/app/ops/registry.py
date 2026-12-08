@@ -12,6 +12,7 @@ import tempfile
 import threading
 from datetime import datetime
 
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -22,8 +23,9 @@ from ..storage.paths import StoragePaths, to_long
 log = logging.getLogger(__name__)
 REGISTRY_FILE = "registry.json"
 EMPTY = {"version": 1, "users": [], "hulls": [], "tags": [], "vocab": [], "entry_access": [], "grants": [],
-         "wb_target_rules": [], "comments": [], "teams": []}
-LIST_KEYS = ("users", "hulls", "tags", "vocab", "entry_access", "grants", "wb_target_rules", "comments", "teams")
+         "wb_target_rules": [], "comments": [], "teams": [], "owner_only_batches": []}
+LIST_KEYS = ("users", "hulls", "tags", "vocab", "entry_access", "grants", "wb_target_rules", "comments", "teams",
+             "owner_only_batches")
 _write_lock = threading.Lock()
 
 
@@ -58,13 +60,13 @@ def build_registry(db: Session) -> dict:
              for t in db.query(models.Tag).filter(models.Tag.listed.is_(True), models.Tag.alias_of_id.is_(None),
                                                   models.Tag.kind != "atype")
              .order_by(models.Tag.kind, models.Tag.sort_order, models.Tag.value)]
-    # 15 — 일반이 아닌 Entry(공유·블록 — 일반은 기본값이라 적지 않는다)와 열람 허락
+    # 15 — 일반이 아닌 Entry(공유·블록 — 일반은 기본값이라 적지 않는다)와 열람 허락. 82 — 나만 보기도(빠지면 재구축 뒤 일반이 되어 샌다)
     # 74 — 팀 자료는 팀 이름까지(재구축 때 이름으로 팀을 찾는다)
     team_names = {t.id: t.name for t in db.query(models.Team)}
     entry_access = [{"entry_id": eid, "access": acc}
                     | ({"team": team_names.get(tid)} if acc == "team" else {})
                     for eid, acc, tid in db.query(models.Entry.entry_id, models.Entry.access, models.Entry.team_id)
-                    .filter(models.Entry.access.in_(("shared", "blocked", "team")), models.Entry.entry_id.isnot(None))
+                    .filter(models.Entry.access.in_(("shared", "blocked", "team", "owner_only")), models.Entry.entry_id.isnot(None))
                     .order_by(models.Entry.entry_id)]
     members: dict[int, list] = {}
     for m in db.query(models.TeamMember).order_by(models.TeamMember.employee_id):
@@ -84,11 +86,23 @@ def build_registry(db: Session) -> dict:
                  "tags": list(r.tags or []),
                  "updated_by": r.updated_by, "updated_at": r.updated_at.isoformat() if r.updated_at else None}
                 for r in db.query(models.WbTargetRule).order_by(models.WbTargetRule.target)]
+    # 82 — '나만 보기' 묶음(열쇠, 올린 사람). 재구축은 미확정 초안을 staging 폴더에서 주인 없는 묶음으로 다시 처리하므로,
+    # 이것이 없으면 그 초안이 일반 공개로 되살아난다(ops/rebuild._restore_staging). 둘 다 싣는다:
+    #   - 묶음에 나만 보기 표시가 있는 것(WorkBench 보내기). 재구축으로 되살린 묶음은 WB 번호가 없으므로 표시로만 고른다
+    #   - 나만 보기 초안이 든 묶음(사람이 초안을 나만 보기로 바꾼 것). 그 묶음의 다른 초안도 나만 보기로 되살아난다(새지 않는 쪽)
+    # staging 폴더가 남은 묶음만 재구축이 쓰므로 끝난 묶음이 남아 있어도 해가 없다
+    B, E = models.Batch, models.Entry
+    marked = func.json_unquote(func.json_extract(B.preset, "$.access")) == "owner_only"
+    has_private_draft = B.id.in_(select(E.batch_id).where(E.status == "draft", E.access == "owner_only",
+                                                          E.batch_id.isnot(None)))
+    owner_only_batches = [{"key": k, "uploader": u} for k, u in
+                          db.query(B.key, B.uploader).filter(or_(marked, has_private_draft)).order_by(B.key)]
     return {"version": 1, "written_at": datetime.now().replace(microsecond=0).isoformat(),
             "users": users, "hulls": hulls, "tags": tags, "vocab": vocab,
             "entry_access": entry_access, "grants": grants, "wb_target_rules": wb_rules,
             "comments": comment_rows(db),   # 63 — 자료 의견과 이슈(사람이 남긴 지식)
-            "teams": teams}                 # 74 — 팀과 팀원
+            "teams": teams,                 # 74 — 팀과 팀원
+            "owner_only_batches": owner_only_batches}   # 82
 
 
 def write_registry(db: Session, storage: StoragePaths) -> bool:

@@ -16,7 +16,7 @@ import { useTeamChoices } from '../../lib/teams.js';
 const th = 'sticky top-0 z-[1] h-9 border-b border-n-200 bg-n-50 px-2 text-left text-meta font-medium text-n-600 whitespace-nowrap';
 const td = 'border-b border-n-200 px-2 py-1.5 align-top text-ui';
 const PAGE = 200;
-const ACCESS = { shared: '공유', normal: '일반', blocked: '블록', team: '팀 전용' };
+const ACCESS = { shared: '공유', normal: '일반', blocked: '블록', team: '팀 전용', owner_only: '나만 보기' };
 // 74 — 줄의 공개 범위 값(팀이면 'team:<번호>', 고르기 칸과 같은 값)
 const rowAccess = (r) => (r.access === 'team' && r.team_id != null ? `team:${r.team_id}` : r.access);
 // 빠진 칸 거르개 — 공용(호선 없음) 표시가 있으면 호선이 없어도 빠진 것이 아니다

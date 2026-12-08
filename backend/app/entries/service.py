@@ -216,6 +216,8 @@ def entry_to_dict(db: Session, entry: models.Entry, viewer=None) -> dict:
         # 15 — 공유/일반·허락은 올린 사람 + LV3(블록된 자료는 LV3 만), 블록 지정·해제는 LV3 만
         d["can_manage_access"] = access.can_manage_access(viewer, entry) and entry.status != "trashed"
         d["can_block"] = access.is_admin(viewer) and entry.status != "trashed"
+        # 82 — '나만 보기' 는 올린 사람과 LV3 만 고른다(팀 자료의 다른 팀원은 못 고른다)
+        d["can_owner_only"] = access.can_set_owner_only(viewer, entry) and entry.status != "trashed"
         if d["can_manage_access"]:
             d["grants"] = grants_of(db, entry)
         # 20 — '보완 필요'(확정 자료에 빠진 필수 칸)는 고칠 수 있는 사람(올린 사람·LV3)에게만

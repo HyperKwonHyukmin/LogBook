@@ -34,7 +34,9 @@ test('고를 수 있는 등급 — LV3 만, 자기 자신·WorkBench 관리자·
 });
 
 test('공개 단계 — 일반은 배지 없음, 옛 값은 일반', () => {
-  expect(ACCESS_OPTIONS.map((o) => o.value)).toEqual(['shared', 'normal', 'blocked', 'team']);   // 74 — 팀 전용
+  expect(ACCESS_OPTIONS.map((o) => o.value)).toEqual(['shared', 'normal', 'blocked', 'team', 'owner_only']);   // 74 팀 전용, 82 나만 보기
+  expect(accessOf({ access: 'owner_only' })).toBe('owner_only');
+  expect(accessLabel({ access: 'owner_only' })).toBe('나만 보기');
   expect(accessLabel({ access: 'normal' })).toBeNull();
   expect(accessLabel({ access: 'shared' })).toBe('공유');
   expect(accessLabel({ access: 'blocked', label: '블록' })).toBe('블록');

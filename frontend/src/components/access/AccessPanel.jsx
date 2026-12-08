@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Ban, Globe, Lock, Shield, UserPlus, Users, X } from 'lucide-react';
+import { Ban, Globe, Lock, Shield, User, UserPlus, Users, X } from 'lucide-react';
 import { api } from '../../api/client.js';
 import Button from '../ui/Button.jsx';
 import { useConfirm } from '../ui/ConfirmDialog.jsx';
@@ -12,14 +12,14 @@ import { useTeamChoices } from '../../lib/teams.js';
 
 export { ACCESS_OPTIONS };
 
-const ICONS = { shared: Users, normal: Globe, blocked: Ban, team: Shield };
+const ICONS = { shared: Users, normal: Globe, blocked: Ban, team: Shield, owner_only: User };
 
 /** 공개 단계 배지(15) — 공유(사람들)·블록(금지 표시). 일반은 그리지 않는다. 볼 수 있는 사람에게만 실린다. */
 export function AccessBadge({ item, compact = false }) {
   const label = accessLabel(item);
   if (!label) return null;
   const a = accessOf(item);
-  const Icon = a === 'blocked' ? Lock : a === 'team' ? Shield : Users;
+  const Icon = a === 'blocked' ? Lock : a === 'team' ? Shield : a === 'owner_only' ? User : Users;
   return (
     <span title={label} data-testid="access-badge" data-access={accessOf(item)}
           className="inline-flex h-5 shrink-0 items-center gap-1 rounded-xs bg-n-100 px-1.5 text-micro font-medium text-n-700">
@@ -33,9 +33,13 @@ export function AccessBadge({ item, compact = false }) {
  * 공개 단계 고르기(정리 대기 초안 카드·상세 패널 공용).
  * canBlock 이 거짓이면 '블록' 선택지를 뺀다(LV3 만 지정한다). 이미 블록이면 보이기만 한다.
  * 74 — teams 의 팀마다 '팀 전용: 이름' 한 줄(값 'team:<번호>', parseAccess 로 푼다). 팀이 없으면 팀 줄도 없다.
+ * 82 — canOwnerOnly 가 거짓이면 '나만 보기' 를 뺀다(올린 사람과 LV3 만 지정한다). 이미 나만 보기면 보이기만 한다.
  */
-export function AccessSelect({ value, onChange, disabled, id, className = '', canBlock = false, teams = [] }) {
-  const options = ACCESS_OPTIONS.filter((o) => o.value !== 'team' && (o.value !== 'blocked' || canBlock || value === 'blocked'));
+export function AccessSelect({ value, onChange, disabled, id, className = '', canBlock = false, canOwnerOnly = false,
+  teams = [] }) {
+  const options = ACCESS_OPTIONS.filter((o) => o.value !== 'team'
+    && (o.value !== 'blocked' || canBlock || value === 'blocked')
+    && (o.value !== 'owner_only' || canOwnerOnly || value === 'owner_only'));
   return (
     <select id={id} aria-label="공개 범위" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}
             className={selectClass(className)}>
@@ -128,7 +132,8 @@ export default function AccessPanel({ entry, onChanged, disabled = false }) {
         <div className="mt-3 flex items-center gap-2">
           <label htmlFor={selectId} className="sr-only">공개 범위 바꾸기</label>
           <AccessSelect id={selectId} value={value} onChange={setValue} disabled={busy || disabled}
-                        canBlock={!!entry.can_block} teams={teams} className="min-w-0 flex-1" />
+                        canBlock={!!entry.can_block} canOwnerOnly={!!entry.can_owner_only} teams={teams}
+                        className="min-w-0 flex-1" />
           <Button size="sm" variant="secondary" disabled={value === currentValue || busy || disabled} loading={busy} onClick={apply}>
             적용
           </Button>

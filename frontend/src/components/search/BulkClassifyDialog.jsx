@@ -110,6 +110,7 @@ export default function BulkClassifyDialog({ entryIds, onDone, onCancel, allowAc
                 <option value="shared">공유(LV1 이상 모두)</option>
                 <option value="normal">일반(LV2 이상, 기본)</option>
                 <option value="blocked">블록(LV3·허락받은 사람만)</option>
+                <option value="owner_only">나만 보기(올린 사람과 LV3만)</option>
                 {teams.map((t) => <option key={t.id} value={`team:${t.id}`}>{teamOptionText(t)}</option>)}
               </select>
             </div>

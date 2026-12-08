@@ -64,6 +64,9 @@ export const ACCESS_OPTIONS = [
   // 74 — 팀 공간. 팀원과 관리자만 보고, 팀원 누구나 고치고 확정한다. 고르기 칸에는 팀마다 한 줄(teamOptionText)
   { value: 'team', label: '팀 전용', who: '팀원과 LV3',
     help: '팀원과 관리자, 열람을 허락받은 사람만 봅니다. 팀원 누구나 고치고 확정합니다. 다른 화면에서도 팀 밖 사람에게는 보이지 않습니다.' },
+  // 82 — 나만 보기. 올린 사람과 관리자만 지정하고 푼다. 화면에서 숨기는 것이라 공유 폴더 권한자는 파일을 직접 본다
+  { value: 'owner_only', label: '나만 보기', who: '올린 사람과 LV3',
+    help: '올린 사람과 관리자, 열람을 허락받은 사람만 봅니다. 담당자로 붙은 사람도 허락 없이는 보지 못합니다. LogBook 화면에서 숨기는 것이라 공유 폴더 권한이 있는 사람은 파일을 직접 볼 수 있습니다.' },
 ];
 
 /** 고르기 칸 아래 한 줄 — 등급이 높을수록 아래 범위도 본다(2026-11-20 사용자 확인). */
@@ -72,7 +75,7 @@ export const ACCESS_LADDER = '등급이 높을수록 더 넓게 봅니다: LV1 �
 /** 고르기 칸에 보이는 글자 — '일반 (LV2 이상)'. 배지는 짧게 label 만 쓴다. */
 export const accessOptionText = (o) => `${o.label} (${o.who})`;
 
-export const accessOf = (item) => (['shared', 'blocked', 'team'].includes(item?.access) ? item.access : 'normal');
+export const accessOf = (item) => (['shared', 'blocked', 'team', 'owner_only'].includes(item?.access) ? item.access : 'normal');
 
 // ---- 74 팀 전용 ----
 // 고르기 칸 값은 문자열 하나다 — 팀은 'team:<팀 번호>', 나머지는 단계 이름. 서버 본문은 parseAccess 로 {access, team_id}.
@@ -108,6 +111,7 @@ export function accessLabel(item) {
 export const LEVEL_ERRORS = {
   level2_required: 'LV2(일반) 이상만 할 수 있습니다. LV1 은 자기가 올린 자료만 해석 검증을 요청할 수 있습니다.',
   level3_required: '블록 지정·해제와 블록된 자료의 공개 범위·열람 허락은 관리자(LV3)만 바꿀 수 있습니다.',
+  uploader_required: '나만 보기는 올린 사람과 관리자만 지정합니다.',   // 82
   wb_admin_locked: 'WorkBench 관리자는 LogBook 에서 자동으로 LV3 입니다(바꿀 수 없음).',
   wb_user_inactive: 'WorkBench 에서 활성 사용자가 아닙니다.',
   wb_unavailable: 'WorkBench 사용자 정보를 읽을 수 없습니다. 잠시 뒤 다시 시도하거나 관리자에게 알려 주세요.',

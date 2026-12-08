@@ -517,7 +517,8 @@ const DraftCard = forwardRef(function DraftCard({ entry, siblings, canEdit, onCh
           <div className="flex min-w-0 flex-col gap-1 text-meta font-medium text-n-600">
             <span>공개 범위</span>
             <AccessSelect value={accessValue(entry)} disabled={disabled || (accessOf(entry) === 'blocked' && !entry.can_block)}
-                          canBlock={!!entry.can_block} teams={teams} onChange={patchAccess} />
+                          canBlock={!!entry.can_block} canOwnerOnly={!!entry.can_owner_only} teams={teams}
+                          onChange={patchAccess} />
             <span className="font-normal text-n-500">
               {accessHelp(accessValue(entry), teams)}
             </span>

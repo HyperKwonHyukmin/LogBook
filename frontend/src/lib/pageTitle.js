@@ -19,6 +19,7 @@ const EXACT = {
   '/trash': '휴지통',
   '/compare': '모델 비교',
   '/compares': '최근 비교',
+  '/archive': '내 보관함',   // 82
   '/notes': '나의 메모',    // 64
   '/targets': '업무별 모음',   // 69
   '/update-notes': '업데이트 안내',   // 70

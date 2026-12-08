@@ -61,7 +61,7 @@ def test_alias_and_hull_update_write_registry(client, db, storage, make_user, au
 def test_read_missing_returns_empty(storage):
     assert read_registry(storage) == {"version": 1, "users": [], "hulls": [], "tags": [], "vocab": [],
                                       "entry_access": [], "grants": [], "wb_target_rules": [], "comments": [],
-                                      "teams": []}
+                                      "teams": [], "owner_only_batches": []}   # 74 팀, 82 나만 보기 묶음
 
 
 def test_user_changes_write_registry(client, db, storage, make_user, auth_headers, wb):

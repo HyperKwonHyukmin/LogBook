@@ -312,6 +312,18 @@ class WbUploadBegin(BaseModel):
     origin: dict | None = None
     # 65 — 어느 화면에서 보냈나: "my_projects"(해석 주인 본인) | "all_projects"(관리자). 옛 WB 는 보내지 않는다(None = 관리자)
     via: str | None = Field(default=None, max_length=40)
+    # 82 — 공개 단계: "normal"(기본, 팀원이면 팀 자료) | "owner_only"(나만 보기 — 보낸 사람과 LV3 만). 다른 값은 422
+    access: str | None = Field(default=None, pattern="^(normal|owner_only)$")
+
+
+# 82 — 이 LogBook 이 아는 보내기 기능. WorkBench 는 'owner_only' 가 있을 때만 '나만 보기' 를 보인다
+# (옛 LogBook 은 모르는 칸을 버려 나만 보기가 조용히 공개가 되므로). 옛 LogBook 은 /features 가 404
+FEATURES = ["owner_only"]
+
+
+@router.get("/features", dependencies=[Depends(require_integration)])
+def wb_features():
+    return {"features": FEATURES}
 
 
 _ANY_ORIGIN = object()
@@ -360,6 +372,10 @@ def wb_upload_begin(body: WbUploadBegin, request: Request, as_: str = Query(defa
     # 65 — 감사 기록에서 My Projects 본인 보내기(owner)와 All Projects 관리자 보내기(admin)를 가른다
     by = "owner" if body.via == "my_projects" or not access.is_admin(user) else "admin"
     b = upload_service.begin(db, storage, user, name=body.name, target_entry_id=None)
+    if body.access == "owner_only":
+        # 82 — 나만 보기는 업로드를 시작하기 전에 확실히 남긴다(실패하면 업로드를 멈춘다 — 공개로 새지 않게)
+        b.preset = {**(b.preset if isinstance(b.preset, dict) else {}), access.BATCH_ACCESS_KEY: "owner_only"}
+        db.commit()
     try:
         # 39 — 출처를 묶음에도 남긴다(Hi-TESS Core 1단계). 실패해도 업로드는 계속 — 출처만 빠진다
         if wb_origin.stamp(b, body.origin):
@@ -369,12 +385,16 @@ def wb_upload_begin(body: WbUploadBegin, request: Request, as_: str = Query(defa
         log.exception("WorkBench 보내기 %s 출처 저장 실패(업로드는 계속)", b.key)
     try:
         audit.record(db, storage, actor=user.employee_id, action="WB_UPLOAD", target_type="batch",
-                     target_id=b.key, after={"name": b.original_name, "origin": body.origin or {}, "by": by},
+                     target_id=b.key, after={"name": b.original_name, "origin": body.origin or {}, "by": by,
+                                             "access": access.batch_access(b) or "normal"},
                      ip=client_ip(request))
     except Exception:
         db.rollback()
         log.exception("WorkBench 보내기 %s 감사 기록 실패(업로드는 계속)", b.key)
-    return {"key": b.key, "state": b.state}
+    if access.batch_access(b) == "owner_only":
+        write_registry(db, storage)   # 82 — 재구축 원천(owner_only_batches)에 이 묶음을 남긴다
+    # 82 — 실제로 남긴 공개 단계. WorkBench 는 고른 값과 다르면 오류로 알린다
+    return {"key": b.key, "state": b.state, "access": access.batch_access(b) or "normal", "features": FEATURES}
 
 
 @router.put("/uploads/{key}/chunk", dependencies=[Depends(require_integration)])
@@ -416,8 +436,11 @@ def wb_upload_finish(key: str, body: WbUploadFinish, request: Request, as_: str 
     """{key(모두 막히면 None), state: staged|blocked, blocked: [이미 LogBook 에 있는 같은 BDF], deferred}.
     완전 동일 BDF 는 크롬 업로드와 똑같이 받지 않는다(force 없음 — 필요하면 LogBook 화면에서 직접 올린다)."""
     user = _wb_sender(db, storage, as_, client_ip(request))
-    return upload_service.finish(db, storage, user, key, files=[f.model_dump() for f in body.files],
-                                 rejected=[r.model_dump() for r in body.rejected], force=False)
+    b = db.query(models.Batch).filter_by(key=key).first()
+    acc = (access.batch_access(b) if b is not None else None) or "normal"   # 82 — 묶음에 남긴 공개 단계
+    out = upload_service.finish(db, storage, user, key, files=[f.model_dump() for f in body.files],
+                                rejected=[r.model_dump() for r in body.rejected], force=False)
+    return {**out, "access": acc} if isinstance(out, dict) else out
 
 
 @router.delete("/uploads/{key}", status_code=204, dependencies=[Depends(require_integration)])
@@ -523,7 +546,7 @@ a{{display:inline-block;padding:7px 14px;border-radius:6px;background:#002554;co
 
 
 # 19 — 자동 로그인 뒤 열 화면. 허용 목록만(열린 리다이렉트 방지), 그 밖은 첫 화면.
-SSO_NEXT_PATHS = {"inbox": "/inbox"}
+SSO_NEXT_PATHS = {"inbox": "/inbox", "archive": "/archive"}   # archive = 내 보관함(82, WorkBench My Projects 의 보관함 열기)
 
 
 def _success_page(token: str, employee_id: str, pick: dict, next_path: str = "/") -> HTMLResponse:

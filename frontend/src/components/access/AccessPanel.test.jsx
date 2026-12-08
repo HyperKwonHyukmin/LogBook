@@ -78,6 +78,28 @@ test('관리자(can_block)는 블록을 고를 수 있다', async () => {
   await waitFor(() => expect(calls(fetch)).toContain('PUT /api/entries/E000001/access'));
 });
 
+test('82 — 나만 보기는 올린 사람과 관리자(can_owner_only)에게만 선택지로 보인다', async () => {
+  const fetch = mockApi({ 'PUT /api/entries/E000001/access': { ...BASE, access: 'owner_only' } });
+  const { unmount } = render(<AccessPanel entry={{ ...BASE, can_manage_access: true, grants: [] }} onChanged={vi.fn()} />);
+  await userEvent.click(screen.getByRole('button', { name: '바꾸기' }));
+  expect(screen.queryByRole('option', { name: /나만 보기/ })).toBeNull();
+  unmount();
+  render(<AccessPanel entry={{ ...BASE, can_manage_access: true, can_owner_only: true, grants: [] }} onChanged={vi.fn()} />);
+  await userEvent.click(screen.getByRole('button', { name: '바꾸기' }));
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: '공개 범위' }), 'owner_only');
+  await userEvent.click(screen.getByRole('button', { name: '적용' }));
+  // 확인 창에 한계(공유 폴더 권한자는 파일을 직접 본다)가 보인다
+  expect(await screen.findByText(/공유 폴더 권한이 있는 사람은 파일을 직접/)).toBeInTheDocument();
+  await answer(true);
+  await waitFor(() => expect(calls(fetch)).toContain('PUT /api/entries/E000001/access'));
+});
+
+test('82 — 나만 보기 자료는 배지와 현재 값이 보인다', () => {
+  render(<AccessPanel entry={{ ...BASE, access: 'owner_only', label: '나만 보기', can_manage_access: false }} />);
+  expect(screen.getByText('나만 보기')).toBeInTheDocument();
+  expect(screen.getByText('올린 사람과 LV3')).toBeInTheDocument();
+});
+
 test('공유 자료에는 허락 목록이 없다(누구나 본다)', () => {
   render(<AccessPanel entry={{ ...BASE, access: 'shared', can_manage_access: true, grants: [] }} />);
   expect(screen.queryByText(/열람 허락/)).toBeNull();

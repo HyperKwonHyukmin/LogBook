@@ -277,6 +277,8 @@ def process_batch(db: Session, storage: StoragePaths, batch: models.Batch, progr
     hinted: dict[str, str] = {}
     # 74 결정 9 — 팀원이 올린 묶음의 초안은 처음부터 팀 자료(재구축 뒤 다시 정리할 때도 같다)
     new_access, new_team = access.default_access(db, batch.uploader)
+    if access.batch_access(batch) == "owner_only":   # 82 — WorkBench '나만 보기' 로 보낸 묶음(팀원이어도 덮어쓴다)
+        new_access, new_team = "owner_only", None
     term = (db.query(models.Tag).filter_by(kind="target", value=CAESAR_TARGET, alias_of_id=None)
             .filter(models.Tag.listed.is_(True)).first())
     caesar_term = term.value if term is not None else None

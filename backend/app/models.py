@@ -34,7 +34,7 @@ USER_ROLES = ("guest", "member", "viewer_all", "admin", "master")
 USER_LEVELS = (1, 2, 3)
 # 15 — 자료 공개 단계: 공유(LV1 이상) · 일반(LV2 이상, 기본) · 블록(LV3 만). 옛 13 값(public/private)은 이전 대상
 # 74 — 팀(그 팀원과 LV3 만, Entry.team_id 와 함께). 판단은 access.py 한 곳
-ENTRY_ACCESS = ("shared", "normal", "blocked", "team")
+ENTRY_ACCESS = ("shared", "normal", "blocked", "team", "owner_only")   # 82 — 나만 보기
 LEGACY_ENTRY_ACCESS = ("public", "private")
 PRIVATE_MIN_ROLES = ("viewer_all", "admin")
 
