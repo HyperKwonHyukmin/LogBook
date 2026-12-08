@@ -18,12 +18,17 @@ def _month(d: date) -> str:
     return d.strftime("%Y-%m")
 
 
+def _prev_month(m: str) -> str:
+    y, mo = int(m[:4]), int(m[5:7])
+    return f"{y - 1}-12" if mo == 1 else f"{y}-{mo - 1:02d}"
+
+
 def summary(db: Session, days: int = 90, today: date | None = None) -> dict:
     today = today or date.today()
     start = today - timedelta(days=days - 1)
     U = models.UsageDaily
     first = db.query(func.min(U.day)).scalar()
-    rows = db.query(U.day, U.employee_id, U.kind, U.n).filter(U.day >= start).all()
+    rows = db.query(U.day, U.employee_id, U.kind, U.n).filter(U.day >= start, U.day <= today).all()
 
     per_day: dict[date, dict] = {}
     active_by_day: dict[date, set] = defaultdict(set)
@@ -42,16 +47,14 @@ def summary(db: Session, days: int = 90, today: date | None = None) -> dict:
 
     # 달마다 쓴 사람과 지난달에 이어 이번 달도 쓴 사람(재방문). 달 경계는 기간과 상관없이 전체 기록으로 센다
     month_users: dict[str, set] = defaultdict(set)
-    for d, emp in db.query(U.day, U.employee_id).distinct():
+    for d, emp in db.query(U.day, U.employee_id).filter(U.day <= today).distinct():
         month_users[_month(d)].add(emp)
     months = []
-    prev: set = set()
     seen: set = set()
     for m in sorted(month_users):
-        cur = month_users[m]
+        cur, prev = month_users[m], month_users.get(_prev_month(m), set())   # 바로 앞 달(비어 있던 달이면 0)
         months.append({"month": m, "active": len(cur), "new": len(cur - seen), "returned": len(cur & prev), "prev_active": len(prev)})
         seen |= cur
-        prev = cur
 
     # 부서(기간 안 활동). 사람이 적은 부서는 '그 밖'
     emps = {e for es in active_by_day.values() for e in es}
@@ -75,7 +78,7 @@ def summary(db: Session, days: int = 90, today: date | None = None) -> dict:
     # WorkBench 로 보낸 파일(감사 기록 WB_EXPORT, 전송 시작 기준)과 확정 자료(월별)
     A = models.AuditLog
     wb_exports = [{"day": d.isoformat() if hasattr(d, "isoformat") else str(d), "n": int(n)} for d, n in
-                  db.query(func.date(A.at), func.count(A.id)).filter(A.action == "WB_EXPORT", A.at >= start)
+                  db.query(func.date(A.at), func.count(A.id)).filter(A.action == "WB_EXPORT", A.at >= start, A.at < today + timedelta(days=1))
                   .group_by(func.date(A.at)).order_by(func.date(A.at))]
     E = models.Entry
     mon = func.date_format(E.confirmed_at, "%Y-%m")

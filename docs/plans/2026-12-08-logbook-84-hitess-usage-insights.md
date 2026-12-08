@@ -1,7 +1,7 @@
 # 84 — Hi-TESS 통합 사용 통계(관리자 화면)
 
 - 날짜: 2026-12-08
-- 상태: 1단계(LogBook 사용 집계와 합계 주소) 구현. 2단계(WorkBench 합계 주소), 3단계(메인 페이지 관리자 화면)는 다음
+- 상태: 1단계(LogBook 사용 집계와 합계 주소) 배포(1dbcb0e). 2단계(WorkBench 합계 주소) 구현 2026-12-08. 3단계(메인 페이지 관리자 화면)는 다음
 - 관련: 77(메인 페이지, 공개 `/stats`), 81(서버 콘솔 `local-status` 선례)
 
 ## 왜
@@ -31,9 +31,12 @@ LogBook 의 **보기 사용(검색, 열기, 받기)은 남지 않았다**: 세�
 - 합계 주소 `GET /api/system/usage-summary?days=90`(1~400, 이 PC 에서만): 날짜별 활성 사용자와 종류별 횟수, 1일/7일/30일 활성, 달마다 활성과 신규와 재방문(지난달에 이어 쓴 사람), 부서별(사람 3명 미만 부서는 '그 밖'), `WB_EXPORT` 날짜별, 확정 자료 월별과 총수. 계산은 `usage_summary.py`.
 - `usage_daily` 는 registry.json 재구축 대상이 아니다(MySQL 백업에는 들어간다).
 
-## 2단계 — WorkBench 합계 주소(다음, WorkBench 저장소)
-- `GET /api/system/usage-summary`(이 PC 에서만, LogBook 과 같은 모양): 활성 사용자(`access_sessions`), 프로그램별 해석 수와 실패율과 걸린 시간 중앙값(`analysis`), 화면별 활동 시간(`page_seconds`), 앱 버전 분포, 클라이언트 오류(30일), 부서별(3명 미만 묶기).
-- 이미 있는 `usage_report_service` 의 제외 규칙을 그대로 쓴다: 개발자(`is_developer`)와 `WorkbenchSample` 빼기, 사번 대문자.
+## 2단계 — WorkBench 합계 주소(구현 2026-12-08, WorkBench 저장소)
+- `GET /api/system/usage-summary?days=90`(이 PC 에서만, `routers/system.py`, 계산은 `services/usage_summary_service.py`): 날짜별 활성 사용자와 해석 수와 실패 수, 1일/7일/30일 활성, 달마다 활성과 신규와 재방문, 프로그램별(권상 세부 검토는 부모 App 으로) 해석 수와 실패와 사용자 수와 걸린 시간 중앙값, 세션 수와 활동 시간, 화면별 활동 시간(상위 15), 앱 버전(사람마다 마지막 세션), 클라이언트 오류(30일), 부서별(3명 미만 '그 밖').
+- 활성 사용자 = 그날 접속 세션을 시작했거나 해석을 실행한 사람. 오래 열어 둔 세션의 다음 날은 세지 않는다(세션 시작일 기준).
+- 제외 규칙은 `usage_report_service` 와 같다: 개발자(`is_developer`), `WorkbenchSample` 빼기, 사번 대문자. 다만 `source` 가 비어 있는 행은 실제 실행으로 센다(리포트는 NULL 을 빠뜨린다).
+- 재방문은 **바로 앞 달**과 비교한다(빈 달이 끼면 0). 오늘 뒤 시각의 행은 세지 않는다. 같은 고침을 LogBook `usage_summary.py` 에도 넣었다(Codex 리뷰 지적).
+- 개발 PC MySQL 1회 호출 0.08초(날짜와 사번 쌍은 DB 에서 DISTINCT, 해석 행은 필요한 칸만).
 
 ## 3단계 — 메인 페이지 관리자 화면(다음)
 - 주소 `hitess.hd.com/insights`(가칭), WorkBench 관리자만(`/lab/council` 과 같은 확인).

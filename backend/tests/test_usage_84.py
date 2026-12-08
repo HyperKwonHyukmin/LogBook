@@ -88,6 +88,18 @@ def test_summary_hides_people_and_small_departments(db):
     assert "B0" not in text and "C0" not in text and "사람0" not in text   # 사번과 이름은 내보내지 않는다
 
 
+def test_summary_month_gap_is_not_return(db):
+    from app import usage
+    from app.usage_summary import summary
+
+    usage.bump("A1", "visit", today=date(2026, 10, 5))
+    usage.bump("A1", "visit", today=date(2026, 12, 2))       # 11월이 비어 있으면 12월은 재방문이 아니다
+    usage.bump("A1", "visit", today=date(2026, 12, 20))      # 오늘 뒤의 행은 세지 않는다
+    s = summary(db, 90, today=date(2026, 12, 8))
+    assert s["months"][-1] == {"month": "2026-12", "active": 1, "new": 0, "returned": 0, "prev_active": 0}
+    assert [r["day"] for r in s["series"]] == ["2026-10-05", "2026-12-02"]
+
+
 def test_summary_only_from_this_pc(client, monkeypatch):
     from app.routers import system
 
