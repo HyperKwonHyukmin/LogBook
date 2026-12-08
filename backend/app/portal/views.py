@@ -366,6 +366,8 @@ def shell(title: str, body: str, font: str = "", here: str = "", user: dict | No
         cur = ' aria-current="page"' if here == href else ""
         return f'<a href="{href}"{cur}>{label}</a>'
 
+    # 문제 해결 사례(계획 83)는 지금 관리자만 연다 — 메뉴도 관리자에게만(누르면 막히는 링크를 남에게 보이지 않게)
+    cases = nav("/cases", "문제 해결 사례") if user and user.get("is_admin") else ""
     me = ""
     if user and user.get("name"):
         dept = f'<span class="dept">{esc(str(user.get("department") or ""))}</span>' if user.get("department") else ""
@@ -377,7 +379,7 @@ def shell(title: str, body: str, font: str = "", here: str = "", user: dict | No
 <style>{font}{STYLE}</style></head><body>
 <a class="skip" href="#main">본문으로 건너뛰기</a>
 <header class="bar"><div class="in"><a class="home" href="/"><img src="/mark.png" alt="" width="26" height="26">Hi-TESS</a>
-<nav aria-label="Hi-TESS">{nav("/board", "사용자 게시판")}{nav("/lab", "연구실 전용")}{nav("/#download", "다운로드")}</nav>{me}</div></header>
+<nav aria-label="Hi-TESS">{nav("/board", "사용자 게시판")}{nav("/lab", "연구실 전용")}{nav("/#download", "다운로드")}{cases}</nav>{me}</div></header>
 <main id="main" tabindex="-1"{' class="narrow"' if narrow else ""}>{body}</main>{script}
 </body></html>"""
     return page.encode("utf-8")

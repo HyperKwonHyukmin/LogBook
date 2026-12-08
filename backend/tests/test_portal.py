@@ -1197,3 +1197,122 @@ def test_lb_updates_through_server(running):
     status, headers, _ = _get(running, f"/lbupdates/{items[0]['id']}", host="logbook.hd.com")
     assert status == 302 and headers["Location"] == f"http://{portal.DEFAULT_HOSTS[0]}/lbupdates/{items[0]['id']}"
     assert _get(running, "/lbupdatesx", host="logbook.hd.com")[0] == 302
+
+
+# ── 문제 해결 사례(/cases, 계획 83) — 지금은 관리자만 ─────────────────────────────
+@pytest.fixture
+def cases_server(tmp_path, monkeypatch):
+    cfg = tmp_path / "portal.json"
+    cfg.write_text(json.dumps({"lab": {
+        "departments": ["구조시스템연구실"], "whoami_url": "http://lb.test/api/portal/whoami",
+        "login": {"port": 9095, "path": "portal/login"}}}), encoding="utf-8")
+    page = tmp_path / "page.html"
+    page.write_text("<p>hi</p>", encoding="utf-8")
+    base = tmp_path / "cases"
+    (base / "c1").mkdir(parents=True)
+    (base / "c1" / "a.png").write_bytes(b"\x89PNG\r\n\x1a\nimg")
+    (base / "c1" / "v.mp4").write_bytes(bytes(range(256)) * 4)          # 1024 바이트
+    (base / "secret.png").write_bytes(b"\x89PNG\r\n\x1a\nno")          # 사례 폴더 밖 — 내주면 안 된다
+    (base / "cases.json").write_text(json.dumps({"items": [
+        {"id": "c1", "date": "2026-12-07", "hull": "4289", "target": "래싱브리지", "title": "첫 사례 <script>x</script>",
+         "summary": "요약", "logbook": "/e/12",
+         "metrics": [{"label": "최대 응력", "before": "360", "after": "79", "unit": "MPa", "change": "약 78% 감소"}],
+         "video": {"src": "v.mp4", "poster": "a.png", "caption": "영상"},
+         "sections": [{"heading": "원인", "images": [{"src": "a.png", "caption": "그림"}, {"src": "../secret.png"}],
+                       "facts": [{"label": "일시", "text": "12월 4일"}], "steps": ["하나"], "points": ["둘"], "note": "안"}]},
+        {"id": "c0", "date": "2026-11-01", "title": "옛 사례"},
+        {"id": "Bad ID", "date": "2026-12-08", "title": "버림"}, {"id": "c2", "date": "2026-13", "title": "버림"},
+    ]}), encoding="utf-8")
+    people = {
+        "admin": {"employee_id": "A1", "name": "관리자", "department": "설계부", "level": 3, "is_admin": True, "state": "member"},
+        "member": {"employee_id": "A2", "name": "회원", "department": "구조시스템연구실", "level": 2, "is_admin": False,
+                   "wb_admin": True, "state": "member"},
+    }
+    monkeypatch.setattr(portal, "fetch_identity",
+                        lambda url, token, timeout=3.0: ("ok", people[token]) if token in people else ("invalid", None))
+    srv = portal.make_server(0, "127.0.0.1", portal.Config(cfg), page, tmp_path, tmp_path, cases_dir=base)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        yield srv.server_address[1], base
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def _cases_get(port, path, cookie=None, headers=None):
+    h = {"Host": "hitess.hd.com", **(headers or {})}
+    if cookie:
+        h["Cookie"] = f"hitess_portal={cookie}"
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers=h)
+    try:
+        resp = _opener.open(req, timeout=5)
+    except urllib.error.HTTPError as err:
+        return err.code, dict(err.headers), err.read()
+    return resp.status, dict(resp.headers), resp.read()
+
+
+def test_cases_need_login_and_admin(cases_server):
+    port, _ = cases_server
+    status, headers, _ = _cases_get(port, "/cases/c1")
+    assert status == 302 and headers["Location"] == "http://hitess.hd.com:9095/portal/login?next=/cases/c1"
+    assert _cases_get(port, "/cases/files/c1/a.png")[1]["Location"].endswith("next=/cases")
+    # 관리자가 아니면 페이지도 파일도 막는다(WorkBench 관리자여도 LogBook 관리자가 아니면 막힘). 막힌 화면 메뉴에 사례 링크가 없다
+    for path in ("/cases", "/cases/c1", "/cases/files/c1/a.png", "/cases/files/c1/v.mp4"):
+        status, _, body = _cases_get(port, path, "member")
+        assert status == 403, path
+        assert "관리자만" in body.decode("utf-8") and 'href="/cases"' not in body.decode("utf-8")
+
+
+def test_cases_page_for_admin(cases_server):
+    port, _ = cases_server
+    status, headers, body = _cases_get(port, "/cases", "admin")
+    text = body.decode("utf-8")
+    assert status == 200 and headers["Cache-Control"] == "no-store"
+    assert "<script>x</script>" not in text and "첫 사례 &lt;script&gt;" in text          # 글은 이스케이프
+    assert 'href="/cases/c1" aria-current="page"' in text and 'href="/cases/c0"' in text   # 최신 사례가 먼저
+    assert "Bad ID" not in text and "버림" not in text
+    assert 'src="/cases/files/c1/v.mp4"' in text and 'poster="/cases/files/c1/a.png"' in text
+    assert "<b>79</b>" in text and "약 78% 감소" in text and 'href="/logbook/e/12"' in text
+    assert 'class="figs"' in text and "secret" not in text                                   # 폴더 밖 그림은 그리지 않음
+    assert 'href="/cases" aria-current="page"' in text                                       # 관리자 메뉴의 사례 링크
+    status, _, body = _cases_get(port, "/cases/zz", "admin")
+    assert status == 200 and "찾는 사례가 없어" in body.decode("utf-8")
+    assert _cases_get(port, "/cases/Bad%20ID", "admin")[0] == 404
+
+
+def test_cases_files_and_video_range(cases_server):
+    port, _ = cases_server
+    status, headers, body = _cases_get(port, "/cases/files/c1/a.png", "admin")
+    assert status == 200 and headers["Content-Type"] == "image/png" and body.endswith(b"img")
+    assert headers["Cache-Control"] == "no-store"                                              # 관문을 거치지 않는 캐시 금지
+    data = bytes(range(256)) * 4
+    status, headers, body = _cases_get(port, "/cases/files/c1/v.mp4", "admin", {"Range": "bytes=100-199"})
+    assert status == 206 and body == data[100:200] and headers["Content-Range"] == "bytes 100-199/1024"
+    assert headers["Accept-Ranges"] == "bytes" and headers["Content-Type"] == "video/mp4"
+    assert _cases_get(port, "/cases/files/c1/v.mp4", "admin", {"Range": "bytes=1000-"})[2] == data[1000:]
+    assert _cases_get(port, "/cases/files/c1/v.mp4", "admin", {"Range": "bytes=-24"})[2] == data[-24:]
+    status, headers, _ = _cases_get(port, "/cases/files/c1/v.mp4", "admin", {"Range": "bytes=2000-"})
+    assert status == 416 and headers["Content-Range"] == "bytes */1024"
+    assert _cases_get(port, "/cases/files/c1/v.mp4", "admin")[2] == data                      # 구간 없으면 통째로
+    status, _, body = _cases_get(port, "/cases/files/c1/v.mp4", "admin", {"Range": "bytes=" + "9" * 5000 + "-"})
+    assert status == 200 and body == data                                                     # 이상한 구간은 무시
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/cases/files/c1/v.mp4", method="HEAD",
+                                 headers={"Host": "hitess.hd.com", "Cookie": "hitess_portal=admin", "Range": "bytes=0-0"})
+    resp = _opener.open(req, timeout=5)
+    assert resp.status == 200 and resp.headers["Content-Length"] == "1024"                    # HEAD 는 Range 무시
+    for bad in ("/cases/files/c1/../secret.png", "/cases/files/c1/%2e%2e/secret.png", "/cases/files/../secret.png",
+                "/cases/files/c1/a.svg", "/cases/files/c1/none.png", "/cases/files/c1"):
+        assert _cases_get(port, bad, "admin")[0] == 404, bad
+
+
+def test_cases_empty_and_wiring(tmp_path):
+    from app.portal import cases as cases_mod
+    from app.routers import portal_auth
+
+    body, shown = cases_mod.render(cases_mod.load_cases(tmp_path), "", "", {"name": "관리자", "is_admin": True})
+    assert shown == "" and "아직 올라온 사례가 없습니다" in body.decode("utf-8")
+    assert "cases" in portal.RESERVED and ("cases", "문제 해결 사례", "화면을 연 횟수") in dict(portal.STATS_DOORS)["자료"]
+    assert portal_auth.NEXT_CASES.fullmatch("/cases") and portal_auth.NEXT_CASES.fullmatch("/cases/4289-lb07")
+    assert not portal_auth.NEXT_CASES.fullmatch("/cases//evil.com") and not portal_auth.NEXT_CASES.fullmatch("/cases/x?y")
+    # 내용은 git 밖(공개 저장소에 사고 자료를 넣지 않는다)
+    assert "backend" in cases_mod.CASES_DIR.parts and "logs" in cases_mod.CASES_DIR.parts

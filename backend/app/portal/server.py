@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import board as board_mod
+from . import cases as cases_mod
 from . import lb_updates
 from . import mailer as mailer_mod
 from . import views
@@ -55,7 +56,7 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 FONT_FILE_RE = re.compile(r"^(PretendardVariable\.subset\.\d+|jetbrains-mono-[a-z-]+-\d00-normal)-[A-Za-z0-9_-]+\.woff2?$")
 FONT_FAMILIES = ("Pretendard Variable", "JetBrains Mono")
 RESERVED = {"assets", "healthz", "static", "stats", "lab", "council", "docs", "board", "join", "download", "wbdownload",
-            "lbupdates"}   # lbupdates = LogBook 업데이트 안내 공개 페이지(2026-12-07, 이 프로그램이 직접 그린다 — lb_updates.py)
+            "lbupdates", "cases"}   # cases = 문제 해결 사례(계획 83, 관리자만). lbupdates = LogBook 업데이트 안내 공개 페이지(2026-12-07, 이 프로그램이 직접 그린다 — lb_updates.py)
 # /static/ 아래에서 내주는 이름(폴더는 한 단까지). 점으로 시작하는 이름, 역슬래시, 상위 폴더(..)는 여기서 걸러진다
 STATIC_RE = re.compile(r"(?:[a-z0-9][a-z0-9._-]*/)?[a-z0-9][A-Za-z0-9._-]*\.(js|css|svg|png|webp|woff2|bin)")
 STATIC_TYPES = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "svg": "image/svg+xml",
@@ -249,6 +250,7 @@ class Handler(BaseHTTPRequestHandler):
     stats: Stats | None = None
     assets: Path = DIST_ASSETS
     static_dir: Path = STATIC_DIR
+    cases_dir: Path = cases_mod.CASES_DIR           # 문제 해결 사례 내용(git 밖, 계획 83)
 
     def do_GET(self):
         self._handle(send_body=True)
@@ -291,6 +293,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect("/download/workbench")
         if path == "/lbupdates" or path.startswith("/lbupdates/"):
             return self._lb_updates(path[len("/lbupdates"):].strip("/"), send_body)
+        if path == "/cases" or path.startswith("/cases/"):
+            return self._cases(path[len("/cases"):].strip("/"), query, send_body)
         if path == "/stats":
             body = self._stats_body(query)
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-store")
@@ -336,6 +340,67 @@ class Handler(BaseHTTPRequestHandler):
             self._count(go="lbupdates")
         body, _ = lb_updates.render(lb_updates.load_notes(), rest, self.page.font)
         return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-cache")
+
+    def _cases(self, rest: str, query: str, send_body: bool):
+        """문제 해결 사례(계획 83). rest = '' | '<사례 id>' | 'files/<사례 id>/<파일>'. 지금은 관리자만(2026-12-08 사용자 결정 —
+        넓힐 때는 아래 is_admin 한 줄을 바꾼다). 그림과 영상도 같은 관문을 지난다(주소를 알아도 못 받게)."""
+        is_file = rest.startswith("files/")
+        user = self._identify("/cases" if is_file or not rest else f"/cases/{rest}", query, send_body)
+        if user is None:
+            return None
+        if not user.get("is_admin"):
+            return self._page(HTTPStatus.FORBIDDEN, views.message("문제 해결 사례", "지금은 관리자만 볼 수 있습니다.", user, self.page.font), send_body)
+        if is_file:
+            found = cases_mod.case_file(rest[len("files/"):], self.cases_dir)
+            if found is None:
+                return self._not_found(send_body)
+            return self._send_media(found[0], found[1], send_body)
+        if rest and not cases_mod.CASE_ID.fullmatch(rest):
+            return self._not_found(send_body)
+        if send_body:
+            self._count(go="cases")
+        body, _ = cases_mod.render(cases_mod.load_cases(self.cases_dir), rest, self.page.font, user)
+        return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-store")
+
+    def _send_media(self, path: Path, kind: str, send_body: bool):
+        """그림과 영상. 영상은 구간 요청(Range)을 받아야 브라우저에서 중간으로 건너뛸 수 있다.
+        파일은 읽은 바이트 길이로 보낸다(DRM 이 크기를 바꿔 놓아도 어긋나지 않게, _send 와 같은 규칙). 사례 영상은 수십 MB 라 통째로 읽어도 된다."""
+        try:
+            data = path.read_bytes()
+        except OSError:
+            return self._not_found(send_body)
+        size, start, end, status = len(data), 0, len(data) - 1, HTTPStatus.OK
+        # HEAD 는 Range 를 무시한다(RFC 9110). 숫자는 15자리까지만 받는다(아주 긴 숫자는 int() 가 예외를 낸다, Codex 검토)
+        m = re.fullmatch(r"bytes=(\d{0,15})-(\d{0,15})", (self.headers.get("Range") or "").strip()) if send_body else None
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            else:                                        # bytes=-N = 끝의 N 바이트
+                start = max(0, size - int(m.group(2)))
+            if start >= size or start > end:
+                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            status = HTTPStatus.PARTIAL_CONTENT
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        if status == HTTPStatus.PARTIAL_CONTENT:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        # 브라우저에 남기지 않는다: 남으면 로그아웃이나 권한이 바뀐 뒤에도 관문을 거치지 않고 보인다(Codex 검토)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if send_body:
+            try:
+                self.wfile.write(memoryview(data)[start:end + 1])
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass                                     # 영상을 넘기면 브라우저가 앞 요청을 끊는다(정상)
+        return None
 
     def _doc(self, name: str, send_body: bool):
         """관련 자료 한 건. portal.json materials 에 적힌 파일만 내준다(폴더에 있다고 다 내주지 않는다)."""
@@ -1286,7 +1351,7 @@ STATS_DOORS = (
     ("소통", (("board", "사용자 게시판", "목록을 연 횟수"),)),
     ("연구실", (("lab", "연구실 전용", "화면을 연 횟수"), ("labops", "연구실 운영", "넘긴 횟수"),
                   ("strategy", "전략 지도", "화면을 연 횟수"), ("council", "협의체", "넘긴 횟수"))),
-    ("자료", (("docs", "관련 자료", "자료를 연 횟수"),)),
+    ("자료", (("docs", "관련 자료", "자료를 연 횟수"), ("cases", "문제 해결 사례", "화면을 연 횟수"))),
 )
 STATS_COLUMNS = tuple((key, label) for _, doors in STATS_DOORS for key, label, _ in doors)   # 날짜별 표의 열
 STATS_PERIODS = (7, 30, 90)
@@ -1636,7 +1701,7 @@ class PortalServer(ThreadingHTTPServer):
 def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
                 page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS, static_dir: Path = STATIC_DIR,
                 stats: Stats | None = None, docs_dir: Path = DOCS_DIR, board_store=None,
-                mailer: "mailer_mod.Mailer | None" = None) -> PortalServer:
+                mailer: "mailer_mod.Mailer | None" = None, cases_dir: Path | None = None) -> PortalServer:
     config = (config or Config()).get()
     page = Page(page_file, assets, static_dir, docs_dir)
     page.versions.warm(config.version_url, wait=1.5)   # 첫 화면에도 버전과 목록이 보이게 잠깐 기다려 읽는다
@@ -1648,7 +1713,7 @@ def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
         warm.join(4.0)
     handler = type("PortalHandler", (Handler,), {"config": config, "page": page, "assets": assets, "static_dir": static_dir,
                                                  "stats": stats, "board": board_store or board_mod.Board(),
-                                                 "mailer": mailer})
+                                                 "mailer": mailer, "cases_dir": cases_dir or cases_mod.CASES_DIR})
     server = PortalServer((host, port), handler)
     server.config = config
     threading.Thread(target=keep_fresh, args=(page, config, server.stop), daemon=True).start()

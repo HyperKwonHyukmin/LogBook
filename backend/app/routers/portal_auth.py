@@ -14,6 +14,7 @@
 """
 import hashlib
 import hmac
+import re
 import secrets
 import time
 from urllib.parse import quote
@@ -34,6 +35,8 @@ COOKIE = "hitess_portal"
 HOSTS = ("hitess.hd.com", "10.14.42.145", "localhost", "127.0.0.1")   # 돌려보낼 메인 페이지 이름(첫째가 기본)
 NEXTS = ("/lab", "/lab/council", "/lab/ops", "/lab/strategy", "/board", "/board/new", "/join",      # 돌려보낼 경로(열린 리다이렉트 방지)
          "/download/workbench", "/download/beam", "/download/serverip")
+# 문제 해결 사례(계획 83)는 사례마다 주소가 있어 목록 대신 모양으로 받는다(/cases, /cases/<사례 id>)
+NEXT_CASES = re.compile(r"/cases(/[0-9a-z][0-9a-z-]{0,39})?")
 _KEY = secrets.token_bytes(32)
 
 page_router = APIRouter(tags=["portal"])                 # /portal/login — SPA(mount_spa)보다 먼저 등록한다
@@ -99,7 +102,8 @@ def windows_identity(request: Request) -> tuple[str, str]:
 @page_router.get("/portal/login", include_in_schema=False)
 def portal_login(request: Request, next: str | None = Query(default=None, max_length=64),
                  db: Session = Depends(get_db), storage: StoragePaths = Depends(get_storage)):
-    base, target = portal_base(request), next if next in NEXTS else "/lab"
+    base = portal_base(request)
+    target = next if next and (next in NEXTS or NEXT_CASES.fullmatch(next)) else "/lab"
     try:
         employee_id, out_token = windows_identity(request)
         try:
