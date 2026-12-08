@@ -944,6 +944,25 @@ LAB_ART = {
                                     for r in range((3, 2, 1)[c]))
                           for c in range(3))
                 + '<rect x="176" y="44" width="128" height="36" rx="5" fill="none" stroke="#6BE8C1" stroke-width="2"/></svg>'),
+    # 문제 해결 사례: 영상 한 장과 전후 수치 막대(기준선)
+    "cases": ('<svg viewBox="0 0 480 220" aria-hidden="true" focusable="false">'
+              '<rect x="36" y="26" width="236" height="132" rx="6" fill="#1B3E6E" stroke="#4A6A97"/>'
+              '<circle cx="154" cy="92" r="22" fill="none" stroke="#6BE8C1" stroke-width="2"/><path d="M147 81L167 92L147 103Z" fill="#6BE8C1"/>'
+              '<rect x="36" y="172" width="180" height="8" rx="3" fill="#B9C9DE" fill-opacity=".7"/>'
+              '<rect x="36" y="188" width="120" height="6" rx="2" fill="#B9C9DE" fill-opacity=".3"/>'
+              + "".join(f'<rect x="300" y="{y}" width="64" height="6" rx="2" fill="#B9C9DE" fill-opacity=".55"/>'
+                        f'<rect x="300" y="{y + 18}" width="{a}" height="12" rx="3" fill="#B9C9DE" fill-opacity=".4"/>'
+                        f'<rect x="300" y="{y + 36}" width="{b}" height="12" rx="3" fill="#6BE8C1" fill-opacity=".85"/>'
+                        for y, a, b in ((30, 144, 38), (110, 124, 58)))
+              + '<path d="M372 22V188" stroke="#B9C9DE" stroke-opacity=".5" stroke-dasharray="3 4"/></svg>'),
+    # 사용 통계: 날마다 쌓인 막대와 오늘(민트)
+    "insights": ('<svg viewBox="0 0 480 220" aria-hidden="true" focusable="false">'
+                 '<g stroke="#B9C9DE" stroke-opacity=".14" stroke-dasharray="3 4"><path d="M36 64H444"/><path d="M36 130H444"/></g>'
+                 '<path d="M36 196H444" stroke="#B9C9DE" stroke-opacity=".3"/>'
+                 + "".join(f'<rect x="{46 + i * 33}" y="{196 - h}" width="20" height="{h}" rx="3" fill="{"#6BE8C1" if i == 11 else "#B9C9DE"}" '
+                           f'fill-opacity="{".9" if i == 11 else (".25" if i in (5, 6) else ".55")}"/>'
+                           for i, h in enumerate((70, 96, 84, 120, 108, 30, 24, 112, 134, 118, 146, 90)))
+                 + '</svg>'),
 }
 
 LOCK = ('<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
@@ -1000,15 +1019,6 @@ a.room:focus-visible{outline:3px solid var(--brand-ring);outline-offset:3px;bord
 @media (prefers-reduced-motion:reduce){.room,.room .art svg,.room .go svg{transition:none}a.room:hover{transform:none}a.room:hover .art svg{transform:none}}
 @media (max-width:900px){.l-rooms{grid-template-columns:1fr}.room.big{grid-template-columns:1fr}.room.big .art{order:0;min-height:0;aspect-ratio:480/220}
   .room.big .txt{padding:26px 28px}}
-.l-admin{margin-top:44px;padding-top:28px;border-top:1px solid var(--n-200)}
-.l-admin h2{display:flex;align-items:center;gap:6px;margin:0 0 14px;font-size:15px;font-weight:600;color:var(--n-700)}
-.l-admin h2 svg{width:15px;height:15px}
-.l-admin div{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
-.l-admin a{position:relative;display:flex;flex-direction:column;gap:4px;padding:16px 48px 16px 18px;border:1px solid var(--n-200);border-radius:10px;background:var(--n-0);color:var(--n-900);text-decoration:none;transition:border-color .15s,background .15s}
-.l-admin a:hover{border-color:var(--n-300);background:var(--n-50)}
-.l-admin b{font-size:15px;font-weight:600}
-.l-admin span{font-size:13px;color:var(--n-500)}
-.l-admin a svg{position:absolute;right:18px;top:50%;width:16px;height:16px;transform:translateY(-50%);color:var(--n-500)}
 @media (max-width:640px){.lab .w{padding-left:18px;padding-right:18px}}
 </style>"""
 
@@ -1028,15 +1038,6 @@ def _room(key: str, href: str, title: str, desc: str, go: str, meta: list[str], 
     return f'<a class="{cls}" href="{href}">{inner}<span class="go">{esc(go)}{ARROW}</span></div></a>'
 
 
-def _admin_section(user: dict) -> str:
-    """연구실 전용 안의 '관리자 전용' 칸(2026-12-08 사용자 결정). 사이트 메뉴의 같은 칸과 항목이 같다(admin_items)."""
-    items = admin_items(user)
-    if not items:
-        return ""
-    links = "".join(f'<a href="{href}"><b>{esc(label)}</b><span>{esc(desc)}</span>{ARROW}</a>' for href, label, desc in items)
-    return f'<section class="l-admin" aria-labelledby="l-admin-t"><h2 id="l-admin-t">{LOCK}관리자 전용</h2><div>{links}</div></section>'
-
-
 def lab_page(user: dict, font: str = "", council: bool = False, strategy_date: str = "") -> bytes:
     name = esc(str(user.get("name") or ""))
     dept = esc(str(user.get("department") or "구조시스템연구실"))
@@ -1050,9 +1051,17 @@ def lab_page(user: dict, font: str = "", council: bool = False, strategy_date: s
              + _room("council", "/lab/council", "구조해석 자동화 협의체 과제 관리",
                      "부서별 자동화 수요 과제와 진행 기록을 과제, 보드, 타임라인으로 봅니다.", "과제 관리 새 탭에서 열기", [f"{LOCK}WorkBench 관리자"], new_tab=True,
                      locked_note="" if council else "WorkBench 관리자만 들어갈 수 있습니다. 지금 계정은 WorkBench 관리자가 아닙니다."))
+    # 관리자 전용 방(2026-12-08 사용자 결정: 아래 따로 둔 칸이 바닥에 붙어 보여 같은 목록의 방으로). 볼 수 있는 사람에게만, 메뉴와 같은 기준
+    admin_rooms = {
+        "/cases": _room("cases", "/cases", "문제 해결 사례", "현장에서 생긴 구조 문제를 해석으로 어떻게 풀었는지 원인, 영상, 전후 수치로 봅니다.",
+                        "사례 보기", [f"{LOCK}관리자 전용", "LogBook 관리자"]),
+        "/insights": _room("insights", "/insights", "Hi-TESS 사용 통계", "WorkBench 와 LogBook 을 얼마나 쓰는지 기간별, 부서별로 봅니다.",
+                           "통계 보기", [f"{LOCK}관리자 전용", "WorkBench 관리자"]),
+    }
+    rooms += "".join(admin_rooms[href] for href, _, _ in admin_items(user))
     body = (LAB_STYLE + f'<header class="l-hero"><div class="w"><h1>연구실 전용</h1>'
             f'<p class="lead">구조시스템연구실 구성원만 보는 공간입니다.</p>{who}</div></header>'
-            f'<div class="w"><div class="l-rooms">{rooms}</div>{_admin_section(user)}</div>')
+            f'<div class="w"><div class="l-rooms">{rooms}</div></div>')
     page = shell("연구실 전용", body, font, "/lab", user)
     return page.replace(b'<main id="main" tabindex="-1">', b'<main id="main" tabindex="-1" class="lab">', 1)
 

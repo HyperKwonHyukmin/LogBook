@@ -558,7 +558,9 @@ def test_site_nav_expands_lab_for_lab_members(lab_server):
     anav = admin[admin.index('<nav class="sitenav"'):admin.index("</nav>")]
     assert '<a href="/lab/council" target="_blank" rel="noopener">' in anav
     assert '<p class="sn-sec">관리자 전용</p>' in anav and anav.index("관리자 전용") < anav.index('href="/insights"')
-    assert 'class="l-admin"' in admin                                          # 연구실 전용 첫 화면에도 같은 칸
+    rooms = admin[admin.index('class="l-rooms"'):]                          # 연구실 전용 첫 화면에도 같은 목록의 방으로
+    assert '<a class="room" href="/insights">' in rooms and rooms.index('href="/lab/council"') < rooms.index('href="/insights"')
+    assert 'href="/cases"' not in rooms                                        # LogBook 관리자 아님(wb-admin 시험 사용자)
     _, _, outsider = _lab(port, "/lab", "outsider")                     # 확인했는데 연구실 밖: 열쇠를 숨긴다
     onav = outsider[outsider.index('<nav class="sitenav"'):outsider.index("</nav>")]
     assert "사용자 게시판" in onav and "연구실 전용" not in onav and 'class="sn-dd"' not in onav
