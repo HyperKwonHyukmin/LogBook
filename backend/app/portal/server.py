@@ -31,6 +31,7 @@ from pathlib import Path
 
 from . import board as board_mod
 from . import cases as cases_mod
+from . import insights as insights_mod
 from . import lb_updates
 from . import mailer as mailer_mod
 from . import views
@@ -295,6 +296,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._lb_updates(path[len("/lbupdates"):].strip("/"), send_body)
         if path == "/cases" or path.startswith("/cases/"):
             return self._cases(path[len("/cases"):].strip("/"), query, send_body)
+        if path == "/insights":                     # 계획 84 — Hi-TESS 사용 통계(WorkBench 관리자만)
+            return self._insights(query, send_body)
         if path == "/stats":
             body = self._stats_body(query)
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-store")
@@ -360,6 +363,23 @@ class Handler(BaseHTTPRequestHandler):
         if send_body:
             self._count(go="cases")
         body, _ = cases_mod.render(cases_mod.load_cases(self.cases_dir), rest, self.page.font, user)
+        return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-store")
+
+    def _insights(self, query: str, send_body: bool):
+        """Hi-TESS 사용 통계(계획 84 3단계). WorkBench 관리자만(협의체와 같은 기준, 2026-12-08 사용자 결정).
+        숫자는 WorkBench 와 LogBook 이 145 안에서만 내주는 합계 주소에서 받는다(insights.collect)."""
+        from urllib.parse import parse_qs
+
+        user = self._identify("/insights", query, send_body)
+        if user is None:
+            return None
+        if not bool(user.get("wb_admin", user.get("is_admin"))):
+            return self._page(HTTPStatus.FORBIDDEN, views.message("사용 통계", "WorkBench 관리자만 볼 수 있습니다.", user, self.page.font), send_body)
+        raw = (parse_qs(query).get("days") or [""])[0]
+        days = int(raw) if raw.isdigit() and int(raw) in insights_mod.PERIODS else 30
+        data = insights_mod.collect(days) if send_body else {}
+        portal = stats_model(self.stats, 30) if self.stats is not None else None
+        body = insights_mod.render(data, days, self.page.font, user, portal)
         return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-store")
 
     def _send_media(self, path: Path, kind: str, send_body: bool):
