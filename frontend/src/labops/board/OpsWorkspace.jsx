@@ -13,7 +13,6 @@ import { TaskView } from './TaskPage';
 import { IssueDetail, IssueDot, IssueView } from './IssueView';
 import GuideView from './GuideView';
 import StrategyView from './StrategyView';
-import ResultDialog from './ResultDialog';
 import FileDrop from './FileDrop';
 import FileViewer from './FileViewer';
 import { blank as blankRecord } from './editors';
@@ -183,7 +182,7 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
   const [ui, setUiState] = useState(() => ({ act: { kind: 'open', owner: null }, iss: { kind: 'open', q: '' }, series: null, meeting: readHash().tab === 'meet' ? readHash().id : null, strat: { tab: 'table', area: null }, meetMode: 'by', hist: { series: '', period: '1y', q: '' } }));
   const [drawer, setDrawer] = useState(null);           // { type: 'action'|'task'|'issue', id }
   const [form, setForm] = useState(null);               // { initial, focus, title }
-  const [dialog, setDialog] = useState(null);           // { type: 'upload'|'result', meeting }
+  const [dialog, setDialog] = useState(null);           // { type: 'upload'|'file', meeting }
   const formReturn = useRef(null);                     // 고치기 창을 닫으면 초점을 돌려줄 곳(서랍 안의 단추일 수도 있다)
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(0);
@@ -404,7 +403,6 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
     fileUrl: (f) => data.materialUrl(f),
     removeFile: (f) => deleteRecord(f),
     overlay,
-    finishMeeting: (m) => { if (readOnly) { viewOnly(); return; } remember(); setDialog({ type: 'result', meeting: m }); },
     readOnly,
     // 발표자료를 누르면 보기 창(PDF, 그림은 내용을 보이고, [다운로드]를 눌러야 내려받는다).
     openFile: (f) => { remember(); setDialog({ type: 'file', f }); },
@@ -526,43 +524,6 @@ export default function OpsWorkspace({ onSwitch = null, who = '', source = null,
             }
             throw new Error(api.errorText(e, e?.message || '저장하지 못했습니다.'));
           }
-        }} />}
-
-      {dialog?.type === 'result' && <ResultDialog db={db} meeting={dialog.meeting} onClose={() => { setDialog(null); restore(); }}
-        onSave={async ({ blocks, summary, file }, done) => {
-          // 하나 저장할 때마다 done 으로 입력 창에서 뺀다. 중간에 실패해 다시 눌러도 이미 저장한 것을 두 번 만들지 않는다.
-          const m = dialog.meeting;
-          let decisions = 0, actions = 0;
-          let order = db.agendas.filter((a) => a.meeting_id === m.id).reduce((n, a) => Math.max(n, a.order ?? 0), 0);
-          for (const [i, b] of blocks.entries()) {
-            const rows = b.rows.filter((r) => r.text.trim());
-            if (!b.decision.trim() && !rows.length) continue;
-            let agendaId = b.agenda.id;
-            if (!agendaId) {
-              order += 1;
-              const ag = await saveRecord(blankRecord('agenda', { meeting_id: m.id, order, title: b.title.trim() }));
-              agendaId = ag.id;
-              done.agenda(i, ag);
-            }
-            if (b.decision.trim()) {
-              const d = await saveRecord(blankRecord('decision', { agenda_id: agendaId, text: b.decision.trim(), reason: b.reason.trim() || null, decided_on: m.starts_at?.slice(0, 10) || today }));
-              decisions += 1;
-              done.decision(i, d);
-            }
-            for (const r of rows) {
-              await saveRecord(blankRecord('action', { source_agenda_id: agendaId, text: r.text.trim(), owner_person_id: r.owner || null, due: r.due || null }));
-              actions += 1;
-              done.row(i, r.key);
-            }
-          }
-          if (file) {
-            await data.uploadMaterial(file, { meeting_id: m.id, agenda_id: null, role: '제출본', submitted_on: m.starts_at?.slice(0, 10) || today });
-            done.file();
-          }
-          const cur = data.get(m.id) || m;
-          await saveRecord({ ...cur, status: '완료', summary: summary ?? cur.summary ?? null }, data.rev(m.id));
-          setDialog(null); restore();
-          notify('회의 결과를 저장했습니다. 결정 ' + decisions + '건, 할 일 ' + actions + '건' + (file ? ', 발표본 1개' : '') + '.');
         }} />}
 
       {dialog?.type === 'file' && <FileViewer f={dialog.f} fileUrl={data.materialUrl} onDownload={() => ctx.download(dialog.f)} onClose={() => { setDialog(null); restore(); }} />}

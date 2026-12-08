@@ -278,8 +278,10 @@ function MeetingDetail({ ctx, m }) {
   const agIds = new Set(ags.map((a) => a.id));
   const meetingFiles = mats.all.filter((f) => !agIds.has(f.agenda_id));   // 안건에 붙은 첨부는 그 안건 아래에 보인다
   const born = db.actions.filter((x) => agIds.has(x.source_agenda_id)).sort(byDue);
-  const up = m.status === '예정';
-  const reached = daysFrom(m.starts_at, today) <= 0;
+  // 2026-12-04 사용자 결정: '회의 결과 입력'(회차를 완료로 바꾸는 창)을 뺐다. 회의 내용은 모두 내용 정리에 적는다.
+  // 그래서 날짜가 지난 '예정' 회차도 지난 회의로 본다.
+  const past = daysFrom(m.starts_at, today) < 0;
+  const up = m.status === '예정' && !past;
   // 회차 화면에 파일을 끌어 놓으면 그 파일을 고른 채로 발표본 올리기 창을 연다(창, 서랍이 열려 있으면 그쪽이 받는다).
   const dropping = useFileDrop((files) => ctx.upload(m, files[0]), !ctx.readOnly && !ctx.overlay);
   // 캡처한 그림을 Ctrl+V 로 붙여 넣어도 같은 창이 열린다.
@@ -318,11 +320,10 @@ function MeetingDetail({ ctx, m }) {
     <section className="panel">
       <header className="mhead">
         <div><h2>{meetingName(ctx.db, m)}</h2>
-          <p className="line"><b>{fmtD(m.starts_at)}</b>{up ? <span className="pill info">{rel(m.starts_at, today)}</span> : <span className="pill plain">{m.status}</span>}
+          <p className="line"><b>{fmtD(m.starts_at)}</b>{up ? <span className="pill info">{rel(m.starts_at, today)}</span> : <span className="pill plain">{m.status === '예정' ? rel(m.starts_at, today) : m.status}</span>}
             {m.place && <span className="place">{m.place}</span>}</p></div>
         <div className="toolbar">
           <button type="button" className="btn" onClick={() => ctx.edit(m)}>회차 고치기</button>
-          {up && <button type="button" className={'btn' + (reached ? ' green' : '')} onClick={() => ctx.finishMeeting(m)}>회의 결과 입력</button>}
         </div>
       </header>
       <div className="mbody">

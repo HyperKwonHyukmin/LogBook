@@ -376,15 +376,6 @@
 .lb-root .pagesub{margin:-8px 0 16px;font-size:13px;color:var(--body);max-width:880px}
 .lb-root .textbtn.more{margin-top:12px;padding:0}
 .lb-root .modal.wide{width:min(860px,100%)}
-.lb-root .resblock{border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-top:12px}
-.lb-root .resblock h3{font-size:15px;font-weight:700;color:var(--navy);margin-bottom:8px}
-.lb-root .resblock .decision{margin:0 0 8px}
-.lb-root .resrows{display:grid;gap:6px}
-.lb-root .resrow{display:grid;grid-template-columns:minmax(0,1fr) 120px 150px auto auto;gap:6px;align-items:center}
-.lb-root .resrow input[type=text],.lb-root .resrow input[type=date],.lb-root .resrow select{min-height:34px;padding:4px 8px;border:1px solid var(--control);border-radius:8px;font-size:14px;color:var(--ink);background:#fff;width:100%}
-.lb-root .resrow .check{font-size:13px;white-space:nowrap}
-.lb-root .resrows .textbtn{justify-self:start}
-@media(max-width:700px){.lb-root .resrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.lb-root .resrow input[type=text]{grid-column:1/-1}}
 .lb-root .agtools{margin-top:8px}
 
 /* ── 풍선 도움말 ── */
