@@ -1500,3 +1500,101 @@ def test_cases_empty_and_wiring(tmp_path):
     assert not portal_auth.NEXT_CASES.fullmatch("/cases//evil.com") and not portal_auth.NEXT_CASES.fullmatch("/cases/x?y")
     # 내용은 git 밖(공개 저장소에 사고 자료를 넣지 않는다)
     assert "backend" in cases_mod.CASES_DIR.parts and "logs" in cases_mod.CASES_DIR.parts
+
+
+def _api(port, path, token=None, body=None, method=None):
+    headers = {"Host": "hitess.hd.com"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8") if not isinstance(body, bytes) else body
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers=headers, method=method or ("POST" if data else "GET"))
+    try:
+        resp = _opener.open(req, timeout=5)
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read().decode("utf-8") or "{}")
+    return resp.status, json.loads(resp.read().decode("utf-8"))
+
+
+def test_board_api_token_file(tmp_path):
+    """초안 API 토큰(계획 85): .env 에서 읽고, 환경 변수가 먼저, 짧은 값은 꺼짐."""
+    from app.portal import board_api
+
+    env = tmp_path / ".env"
+    env.write_text("A=1\nHITESS_BOARD_TOKEN = 'abcdefghijklmnopqrstuvwxyz'\n", encoding="utf-8")
+    assert board_api.load_token(env, {}) == "abcdefghijklmnopqrstuvwxyz"
+    assert board_api.load_token(env, {"HITESS_BOARD_TOKEN": "z" * 30}) == "z" * 30
+    env.write_text("HITESS_BOARD_TOKEN=short\n", encoding="utf-8")
+    assert board_api.load_token(env, {}) == ""
+    assert board_api.load_token(tmp_path / "none", {}) == ""
+    assert board_api.authorized("Bearer " + "t" * 30, "t" * 30) and board_api.authorized("bearer " + "t" * 30, "t" * 30)
+    assert not board_api.authorized("Bearer x", "t" * 30) and not board_api.authorized(None, "t" * 30) and not board_api.authorized("Bearer ", "")
+
+
+def test_board_api_drafts(member_server, mail_outbox, monkeypatch):
+    """답변 초안 API(계획 85): 토큰으로 글을 읽고 초안을 넣는다. 메일은 보내지 않고, 관리자 답변 칸에만 채워진다."""
+    from app.portal import board_api
+
+    port, store, _ = member_server
+    token = "k" * 32
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "초안 시험", "content": "모델이 안 열립니다"}, "kim")[0] == 302
+    mail_outbox.drain()
+    mail_outbox.box.clear()
+    # 토큰이 없으면 API 자체가 꺼져 있다
+    monkeypatch.setattr(board_api, "load_token", lambda *a, **k: "")
+    assert _api(port, "/api/board/posts", token) == (404, {"error": "api_off"})
+    monkeypatch.setattr(board_api, "load_token", lambda *a, **k: token)
+    assert _api(port, "/api/board/posts")[0] == 401
+    assert _api(port, "/api/board/posts", "x" * 32)[0] == 401
+    assert _api(port, "/api/board/posts/1/draft", "x" * 32, {"content": "a"})[0] == 401
+    status, data = _api(port, "/api/board/posts?waiting=1", token)
+    assert status == 200 and [r["id"] for r in data["rows"]] == [1] and data["rows"][0]["has_draft"] is False
+    assert "author_id" not in data["rows"][0]
+    status, post = _api(port, "/api/board/posts/1", token)
+    assert status == 200 and post["content"] == "모델이 안 열립니다" and post["draft"] is None and post["link"].endswith("/board/1")
+    assert "A2" not in json.dumps(post)                                   # 사번은 싣지 않는다
+    assert _api(port, "/api/board/posts/99", token)[0] == 404
+    # 초안 넣기 → 관리자 답변 칸에만 채워지고 메일은 없다
+    status, data = _api(port, "/api/board/posts/1/draft", token, {"content": "  2.3 판에서 고쳤습니다.\r\n다시 열어 보세요.  "})
+    assert status == 200 and data["state"] == "saved"
+    assert store.draft(1)["content"] == "2.3 판에서 고쳤습니다.\n다시 열어 보세요."
+    mail_outbox.drain()
+    assert mail_outbox.box == []
+    _, _, page = _lab(port, "/board/1", "admin")
+    assert "Claude 답변 초안" in page and "2.3 판에서 고쳤습니다." in page and "/board/1/draft/delete" in page
+    kim = _lab(port, "/board/1", "kim")[2]
+    assert "2.3 판에서" not in kim and "Claude 답변 초안" not in kim
+    assert 'class="draftmark"' in _lab(port, "/board", "admin")[2] and 'class="draftmark"' not in _lab(port, "/board", "kim")[2]
+    assert _api(port, "/api/board/posts/1", token)[1]["draft"]["content"].startswith("2.3 판")
+    assert _api(port, "/api/board/posts/1/draft", token, b"not json")[0] == 400
+    assert _api(port, "/api/board/posts/1/draft", token, {"content": 3})[0] == 400
+    assert _api(port, "/api/board/posts/1/draft", token, {"content": "x" * (board_mod_answer_max() + 1)})[0] == 400
+    assert _api(port, "/api/board/posts/99/draft", token, {"content": "a"})[0] == 404
+    assert _api(port, "/api/board/posts/1/draft", token, {"contents": "a"})[0] == 400 and store.draft(1) is not None   # 칸이 빠지면 지우지 않는다
+    assert _api(port, "/api/board/posts/9223372036854775808", token)[0] == 404
+    assert _api(port, "/api/board/posts/9223372036854775808/draft", token, {"content": "a"})[0] == 404
+    seen = store.draft(1)["saved_at"]
+    assert f'name="draft_at" value="{seen}"' in page
+    # 초안 버리기는 관리자만
+    assert _post(port, "/board/1/draft/delete", {}, "kim")[0] == 403
+    assert _post(port, "/board/1/draft/delete", {"draft_at": "1999-01-01 00:00:00"}, "admin")[0] == 302 and store.draft(1) is not None   # 다른 판은 남김
+    assert _post(port, "/board/1/draft/delete", {"draft_at": seen}, "admin")[0] == 302 and store.draft(1) is None
+    # 상태만 바꾸면 초안은 남고, 답변을 등록하면 지운다
+    _api(port, "/api/board/posts/1/draft", token, {"content": "다시 쓴 초안"})
+    assert _post(port, "/board/1/reply", {"content": "", "status": "검토 중", "only_status": "1"}, "admin")[0] == 302
+    assert store.draft(1) is not None
+    at = store.draft(1)["saved_at"]
+    assert _post(port, "/board/1/reply", {"content": "초안 없이 쓴 답", "cc": ""}, "admin")[0] == 302
+    assert store.draft(1) is not None                                     # 초안을 보지 않고 쓴 답변은 초안을 지우지 않는다
+    assert _post(port, "/board/1/reply", {"content": "다시 쓴 초안", "cc": "", "draft_at": at}, "admin")[0] == 302
+    assert store.draft(1) is None
+    # 빈 글은 초안 지우기
+    _api(port, "/api/board/posts/1/draft", token, {"content": "a"})
+    assert _api(port, "/api/board/posts/1/draft", token, {"content": " "})[1]["state"] == "cleared" and store.draft(1) is None
+
+
+def board_mod_answer_max():
+    from app.portal import board as board_mod
+    return board_mod.ANSWER_MAX

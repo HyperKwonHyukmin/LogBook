@@ -17,6 +17,8 @@ WorkBench 의 User Requests 를 없앨 예정이라(사용자 결정) 요청은 
 - 답변 참조(2026-12-09): 관리자 답변 칸에서 고른 Hi-TESS 회원이 작성자 메일의 참조로 함께 받는다. replies.cc 에
   [{employee_id, name, department}] JSON. NULL 은 '참조 칸 없이 남긴 줄'(옆 칸 상태 바꾸기, 예전 줄), '[]' 는 참조를 비우고 보낸 답변.
   다음 답변 칸은 마지막으로 참조 칸을 거친 줄의 값으로 미리 채운다(last_cc).
+- 답변 초안(2026-12-09, 계획 85): drafts 표에 글 하나당 초안 하나(다시 넣으면 덮어씀). Claude Code 명령이 포털 API 로 넣고,
+  관리자 답변 칸에만 채워진다. 관리자가 답변을 등록하거나 [초안 버리기]를 누르면 지운다. 메일은 보내지 않는다.
 """
 from __future__ import annotations
 
@@ -99,6 +101,12 @@ CREATE TABLE IF NOT EXISTS note_links (
     linked_at TEXT NOT NULL,
     removed_at TEXT,
     PRIMARY KEY (request_id, source, note_id)
+);
+CREATE TABLE IF NOT EXISTS drafts (
+    request_id INTEGER PRIMARY KEY REFERENCES requests(id),
+    content TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'claude',
+    saved_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS votes (
     request_id INTEGER NOT NULL REFERENCES requests(id),
@@ -226,7 +234,8 @@ class Board:
                "COALESCE((SELECT p.is_dev FROM replies p WHERE p.request_id = r.id AND p.kind = 'reply' AND p.deleted_at IS NULL "
                "ORDER BY p.id DESC LIMIT 1), r.answer != '') AS last_dev, "
                "(SELECT COUNT(*) FROM votes v WHERE v.request_id = r.id) AS votes, "
-               "(SELECT COUNT(*) FROM note_links n WHERE n.request_id = r.id AND n.removed_at IS NULL) AS notes "
+               "(SELECT COUNT(*) FROM note_links n WHERE n.request_id = r.id AND n.removed_at IS NULL) AS notes, "
+               "EXISTS(SELECT 1 FROM drafts d WHERE d.request_id = r.id) AS has_draft "
                f"FROM requests r WHERE {' AND '.join(where)} ORDER BY r.id DESC LIMIT ?")
         with self._lock, self._open() as con:
             rows = con.execute(sql, (*args, limit)).fetchall()
@@ -258,6 +267,37 @@ class Board:
         for r in rows:
             r["cc"] = _load_cc(r.get("cc"))
         return rows
+
+    def draft(self, request_id: int) -> dict | None:
+        """답변 초안(계획 85) {content, source, saved_at} 또는 None."""
+        with self._lock, self._open() as con:
+            row = con.execute("SELECT content, source, saved_at FROM drafts WHERE request_id = ?", (request_id,)).fetchone()
+        return dict(row) if row else None
+
+    def save_draft(self, request_id: int, content: str, source: str = "claude") -> str | None:
+        """초안을 넣는다(있으면 덮어씀). 빈 글이면 지운다. 돌려주는 값: 'saved' | 'cleared', 지운 글이면 None.
+        너무 길면 ValueError(content_too_long)."""
+        content = (content or "").strip().replace("\r\n", "\n")
+        if len(content) > ANSWER_MAX:
+            raise ValueError("content_too_long")
+        with self._lock, self._open() as con:
+            if con.execute("SELECT 1 FROM requests WHERE id = ? AND deleted_at IS NULL", (request_id,)).fetchone() is None:
+                return None
+            if not content:
+                con.execute("DELETE FROM drafts WHERE request_id = ?", (request_id,))
+                return "cleared"
+            con.execute("INSERT INTO drafts (request_id, content, source, saved_at) VALUES (?, ?, ?, ?) "
+                        "ON CONFLICT(request_id) DO UPDATE SET content = excluded.content, source = excluded.source, "
+                        "saved_at = excluded.saved_at", (request_id, content, source[:20], _now()))
+            return "saved"
+
+    def discard_draft(self, request_id: int, saved_at: str | None = None) -> None:
+        """초안을 지운다. saved_at 을 주면 그 판일 때만(화면을 연 뒤 명령이 새 초안을 넣었으면 그것은 남긴다, Codex 검토)."""
+        with self._lock, self._open() as con:
+            if saved_at is None:
+                con.execute("DELETE FROM drafts WHERE request_id = ?", (request_id,))
+            else:
+                con.execute("DELETE FROM drafts WHERE request_id = ? AND saved_at = ?", (request_id, saved_at))
 
     def last_cc(self, request_id: int) -> list[dict]:
         """다음 답변 칸에 미리 채울 참조(2026-12-09): 참조 칸을 거친 마지막 Hi-TESS 줄의 값. 비우고 보냈으면 빈 목록."""

@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import board as board_mod
+from . import board_api
 from . import cases as cases_mod
 from . import insights as insights_mod
 from . import lb_updates
@@ -282,6 +283,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._doc(path[len("/docs/"):], send_body)
         if path in ("/lab", "/lab/", "/lab/council", "/lab/ops", "/lab/ops/", "/lab/strategy", "/lab/strategy/view", "/lab/logout", "/council"):
             return self._lab(path.rstrip("/") or "/lab", query, send_body)
+        if path == "/api/board/posts" or re.fullmatch(r"/api/board/posts/\d+", path):   # 답변 초안 API(계획 85, 토큰)
+            return self._board_api_get(path, query, send_body)
         if path == "/board/members":              # 답변 참조 고르기(관리자만, 2026-12-09)
             return self._board_members(query, send_body)
         if re.fullmatch(r"/board/files/\d+", path):
@@ -623,7 +626,7 @@ class Handler(BaseHTTPRequestHandler):
         note = {"linked": "업데이트 안내를 연결했습니다.",
                 "linked_same": "이미 연결된 안내입니다.", "unlinked": "업데이트 안내 연결을 풀었습니다.",
                 "status_same": f"지금 상태가 이미 '{post['status']}'입니다. 다른 상태를 골라 주세요.",
-                "saved": "답변을 등록했습니다.", "saved_status": f"답변을 등록하고 처리 상태를 {views.with_ro(post['status'])} 바꿨습니다.",
+                "saved": "답변을 등록했습니다.", "draft_discarded": "답변 초안을 버렸습니다.", "saved_status": f"답변을 등록하고 처리 상태를 {views.with_ro(post['status'])} 바꿨습니다.",
                 "status": f"처리 상태를 {views.with_ro(post['status'])} 바꿨습니다.", "removed": "답변을 지웠습니다.", "edited": "고친 내용을 저장했습니다.",
                 "new": "요청을 등록했습니다. Hi-TESS가 답변하면 이 화면에 적히고 메일로도 알려 드립니다."}.get(done, "")
         linker = self._can_link(user)
@@ -631,7 +634,59 @@ class Handler(BaseHTTPRequestHandler):
                                                           files=self.board.files(post["id"]), mail=self._mail_state(user),
                                                           votes=self.board.votes(post["id"], by), notes=self.board.note_links(post["id"]),
                                                           linker=linker, choices=self._note_choices() if linker else None,
-                                                          cc=self.board.last_cc(post["id"]) if user.get("is_admin") else None), send_body)
+                                                          cc=self.board.last_cc(post["id"]) if user.get("is_admin") else None,
+                                                          pending=self.board.draft(post["id"]) if user.get("is_admin") else None), send_body)
+
+    # ── 답변 초안 API(계획 85): Claude Code 명령이 쓴다. 토큰(HITESS_BOARD_TOKEN)으로만, 메일은 보내지 않는다 ──
+    def _board_api_auth(self, send_body: bool) -> bool:
+        """토큰이 맞으면 True. 아니면 응답을 보내고 False(토큰이 없으면 API 가 꺼진 것처럼 404)."""
+        token = board_api.load_token()
+        if not token:
+            self._api_json(HTTPStatus.NOT_FOUND, {"error": "api_off"}, send_body)
+            return False
+        if not board_api.authorized(self.headers.get("Authorization"), token):
+            self._api_json(HTTPStatus.UNAUTHORIZED, {"error": "token_invalid"}, send_body)
+            return False
+        return True
+
+    def _api_json(self, status, data: dict, send_body: bool = True):
+        return self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", send_body, "no-store")
+
+    def _board_api_get(self, path: str, query: str, send_body: bool):
+        if not self._board_api_auth(send_body):
+            return None
+        if path == "/api/board/posts":
+            from urllib.parse import parse_qs
+            params = parse_qs(query)
+            status = (params.get("status") or [""])[0]
+            rows = self.board.list(status=status if status in board_mod.STATUSES else "",
+                                   waiting=(params.get("waiting") or [""])[0] == "1", limit=board_api.LIST_LIMIT)
+            return self._api_json(HTTPStatus.OK, {"rows": board_api.list_rows(rows)}, send_body)
+        post_id = int(path.rsplit("/", 1)[1])
+        post = self.board.get(post_id) if post_id <= POST_ID_MAX else None
+        if post is None:
+            return self._api_json(HTTPStatus.NOT_FOUND, {"error": "not_found"}, send_body)
+        return self._api_json(HTTPStatus.OK, board_api.post_detail(self.board, post, self._board_link(post["id"])), send_body)
+
+    def _board_api_draft(self, path: str, body: bytes):
+        if not self._board_api_auth(True):
+            return None
+        try:
+            data = json.loads(body.decode("utf-8") or "{}")
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or not isinstance(data.get("content"), str):   # 칸이 빠지면 지우기로 읽지 않는다(Codex 검토)
+            return self._api_json(HTTPStatus.BAD_REQUEST, {"error": "bad_json"})
+        post_id = int(path.split("/")[4])
+        if post_id > POST_ID_MAX:                    # SQLite 정수 범위 밖이면 바인딩에서 죽는다
+            return self._api_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+        try:
+            state = self.board.save_draft(post_id, data["content"])
+        except ValueError:
+            return self._api_json(HTTPStatus.BAD_REQUEST, {"error": "content_too_long", "max": board_mod.ANSWER_MAX})
+        if state is None:
+            return self._api_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+        return self._api_json(HTTPStatus.OK, {"state": state, "link": self._board_link(post_id)})
 
     def _members_url(self) -> str:
         """LogBook 회원 찾기 주소(whoami 주소와 같은 곳의 /members)."""
@@ -777,6 +832,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "그 사이 지워진 요청입니다.", user, font), True)
             # 연결해도 메일은 보내지 않는다(2026-12-04 사용자 결정). 글 위 [업데이트 안내에서 확인] 단추만 생긴다
             return self._redirect(f"/board/{post['id']}?done={'linked_same' if state == 'same' else 'linked'}#notes")
+        if path.endswith("/draft/delete"):           # 답변 초안 버리기(계획 85, 관리자만)
+            if not is_admin:
+                return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "답변 초안은 관리자만 다룹니다.", user, font), True)
+            self.board.discard_draft(post["id"], form.get("draft_at", ""))
+            return self._redirect(f"/board/{post['id']}?done=draft_discarded#composer-title")
         if path.endswith("/reply") or path.endswith("/answer"):
             if not (is_admin or post["author_id"] == by):
                 return self._page(HTTPStatus.FORBIDDEN, views.message("사용자 게시판", "답변은 Hi-TESS와 이 요청을 쓴 사람만 남길 수 있습니다.", user, font), True)
@@ -789,7 +849,8 @@ class Handler(BaseHTTPRequestHandler):
             def again(text: str):
                 return self._page(HTTPStatus.BAD_REQUEST, views.board_post(post, user, font, replies=self.board.replies(post["id"]), files=self.board.files(post["id"]),
                                                                           error=text, draft=content, votes=self.board.votes(post["id"], by),
-                                                                          cc=cc if is_admin else None), True)
+                                                                          cc=cc if is_admin else None,
+                                                                          pending={"content": "", "saved_at": form["draft_at"]} if is_admin and form.get("draft_at") else None), True)
             if cc_error:
                 return again(cc_error + (" 그림은 다시 붙여 주세요." if form.get("_images") else ""))
             try:
@@ -810,6 +871,8 @@ class Handler(BaseHTTPRequestHandler):
                                     new_status if new_status in board_mod.STATUSES and new_status != post["status"] else "",
                                     cc=[p["employee_id"] for p in cc or [] if p["employee_id"] != post["author_id"]],
                                     to_author=post["author_id"] != by)
+            if is_admin and saved and form.get("draft_at"):   # 초안을 보고 답변했으면 그 초안은 할 일을 다 했다(계획 85, 그 뒤 새 초안은 남김)
+                self.board.discard_draft(post["id"], form["draft_at"])
             new_status = form.get("status", "") if is_admin else ""
             changed = new_status in board_mod.STATUSES and new_status != post["status"]
             if not saved:                        # 상태만 바꿨다
@@ -1001,7 +1064,9 @@ class Handler(BaseHTTPRequestHandler):
         form["_images"] = images
         if path == "/join":
             return self._join("", True, form)
-        if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply|delete|edit|vote|notes|notes/remove|reply/\d+/(delete|edit))", path):
+        if re.fullmatch(r"/api/board/posts/\d+/draft", path):     # 답변 초안 저장(계획 85, 토큰)
+            return self._board_api_draft(path, body)
+        if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply|delete|edit|vote|notes|notes/remove|draft/delete|reply/\d+/(delete|edit))", path):
             return self._board_post(path, form)
         return self._not_found(True)
 
@@ -1632,6 +1697,9 @@ def fetch_identity(url: str, token: str, timeout: float = 3.0) -> tuple[str, dic
     except Exception:  # noqa: BLE001 — LogBook 이 꺼져 있음
         return "down", None
     return ("ok", data) if isinstance(data, dict) and data.get("employee_id") else ("invalid", None)
+
+
+POST_ID_MAX = 2 ** 31            # 초안 API 의 글 번호 상한(그보다 큰 수는 없는 글)
 
 
 def fetch_members(url: str, token: str, q: str = "", ids=(), timeout: float = 3.0) -> tuple[str, list[dict]]:

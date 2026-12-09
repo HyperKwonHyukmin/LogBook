@@ -218,6 +218,12 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .cc-list li[aria-selected="true"],.cc-list li:hover{background:var(--n-50)}
 .cc-list li.empty{cursor:default;color:var(--n-500)}
 .cc-list li.empty:hover{background:none}
+.draft-note{display:flex;align-items:center;gap:12px;margin:0 0 10px 50px;padding:12px 16px;border:1px solid var(--brand-muted);border-radius:10px;background:var(--brand-subtle);color:var(--n-800);font-size:13.5px;line-height:1.6}
+.draft-note > svg{width:20px;height:20px;flex:none;color:var(--brand)}
+.draft-note p{flex:1;margin:0}
+.draft-note .hint{margin-left:8px}
+.draft-note form{flex:none}
+.draftmark{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:var(--brand-subtle);color:var(--brand);font-size:12px;font-weight:600}
 .post .cc-note{display:flex;align-items:center;gap:6px;margin:-4px 0 0;padding:0 20px 14px;font-size:12.5px;color:var(--n-500)}
 .post > header + .cc-note{padding-top:14px;margin:0}
 .cc-note svg{width:14px;height:14px;flex:none}
@@ -549,6 +555,8 @@ def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None
             last = f'{mark}<span>{esc(_short(r["last_reply_at"]))}</span>'
         last = f'<span class="last">{last}</span>' if last else ""
         same = f'<span class="same">같은 문제 {int(r["votes"])}명</span>' if r.get("votes") else ""
+        if user.get("is_admin") and r.get("has_draft"):     # 답변 초안이 기다리는 글(계획 85, 관리자 목록에만)
+            same += '<span class="draftmark" title="Claude 답변 초안이 저장돼 있습니다">초안</span>'
         same += '<span class="shipmark">업데이트 안내 있음</span>' if r.get("notes") else ""
         items.append(
             f'<li{CLOSED_ITEM if r["status"] == board_mod.DONE_STATUS else ""}><a class="req" href="/board/{r["id"]}">{status_badge(r["status"])}'
@@ -799,7 +807,8 @@ document.querySelectorAll('[data-cc]').forEach(function (box) {
 
 def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: list[dict] | None = None, error: str = "",
                draft: str = "", files: list[dict] | None = None, mail: dict | None = None, votes: tuple[int, bool] | None = None,
-               notes: list[dict] | None = None, linker: bool = False, choices: dict | None = None, cc: list[dict] | None = None) -> bytes:
+               notes: list[dict] | None = None, linker: bool = False, choices: dict | None = None, cc: list[dict] | None = None,
+               pending: dict | None = None) -> bytes:
     replies = replies or []
     notes = notes or []
     by_reply: dict = {}
@@ -833,6 +842,17 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
     flash = f'<p class="done" role="status">{esc(note)}</p>' if note else ""
     err = f'<p class="err" role="alert" id="composer-error">{esc(error)}</p>' if error else ""
     focus = " autofocus" if error else ""      # 저장 오류는 답변 칸 안에 뜨므로 그 칸으로 바로 내려간다(P0, 2026-12-03)
+    # 답변 초안(계획 85, 관리자만): Claude Code 명령이 넣은 초안으로 답변 칸을 채운다. 저장 오류로 다시 그릴 때는 입력한 글이 먼저다
+    draft_box = ""
+    if is_dev and pending and not error:
+        draft = pending["content"]
+        draft_box = (f'<div class="draft-note" role="note">{ICON_NOTE}<p><b>Claude 답변 초안</b>이 들어 있습니다'
+                     f'<span class="hint">저장 {esc(_short(pending.get("saved_at") or ""))}</span><br>'
+                     f'고치고 참조를 고른 뒤 [답변 등록]을 누르면 보냅니다. 등록 전에는 작성자에게 보이지 않습니다.</p>'
+                     f'<form method="post" action="/board/{post["id"]}/draft/delete"><input type="hidden" name="draft_at" value="{esc(pending.get("saved_at") or "")}">'
+                     f'<button class="btn ghost" type="submit">초안 버리기</button></form></div>')
+    # 어느 초안을 보고 답변했는지(등록하면 그 판만 지운다). 저장 오류로 다시 그릴 때도 처음 본 판을 그대로 싣는다
+    draft_at = f'<input type="hidden" name="draft_at" value="{esc(pending.get("saved_at") or "")}">' if is_dev and pending and pending.get("saved_at") else ""
     if is_dev or mine:
         if is_dev:
             options = "".join(f'<option value="{esc(s)}"{" selected" if s == post["status"] else ""}>{esc(s)}'
@@ -843,12 +863,12 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
         else:
             extra, heading, button, ph = "", "덧붙이기", "덧붙이기", "더 알게 된 점이나 아직 안 되는 점을 적어 주세요."
             hint = "캡처는 Ctrl+V 로 붙입니다."
-        composer = (f'<form class="composer" method="post" action="/board/{post["id"]}/reply" enctype="multipart/form-data" data-once data-pics>{err}'
+        composer = draft_box + (f'<form class="composer" method="post" action="/board/{post["id"]}/reply" enctype="multipart/form-data" data-once data-pics>{err}'
                     f'<div class="c-head"><h2 id="composer-title">{heading}</h2>{extra}</div>'
                     f'<label class="sr" for="reply-body">{heading} 내용</label>'
                     f'<textarea id="reply-body" name="content" maxlength="{board_mod.ANSWER_MAX}" placeholder="{esc(ph)}" data-submit{focus}'
                     f'{" aria-describedby=composer-error" if error else ""}>{esc(draft)}</textarea>'
-                    f'{PICK_LIST}{_cc_field(cc or [], mine) if is_dev else ""}'
+                    f'{PICK_LIST}{_cc_field(cc or [], mine) if is_dev else ""}{draft_at}'
                     f'<div class="c-foot">{_pick_button("reply-images")}<span class="hint">{hint}</span>'
                     f'<span class="keys" aria-hidden="true"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span>'
                     f'<button class="btn" type="submit">{button}</button></div></form>')
