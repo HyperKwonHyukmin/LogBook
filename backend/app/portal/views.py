@@ -193,7 +193,7 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .composer h2{font-size:15px}
 .state{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--n-700)}
 .state select{height:34px;padding:0 10px;font-size:14px}
-.composer textarea{min-height:130px}
+.composer textarea{min-height:180px}
 .c-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .c-foot .hint{flex:1;min-width:200px}
 /* 답변 참조(2026-12-09, 관리자 답변 칸): 고른 회원은 칩, 찾은 회원은 입력 칸 아래 목록 */
@@ -673,7 +673,7 @@ def _picker(uid: str, field: str, label: str, people: list[dict], max_n: int, hi
 
 def _cc_field(cc: list[dict], mine: bool) -> str:
     """관리자 답변 칸의 '참조'(2026-12-09): 회원은 찾아 고르고, 회원이 아니면 메일 주소를 적는다. 처음에는 이 글에서 마지막으로 보낸 참조로 채운다."""
-    who = "참조자에게만" if mine else "작성자에게 가는 답변 메일을 참조로 함께"
+    who = "작성자에게 가는 답변 메일을 참조로 함께"   # 내 글이어도 작성자(나)에게 간다(2026-12-09)
     return _picker("cc-input", "cc", "참조", cc, board_mod.CC_MAX,
                    f"{who} 받습니다. 회원이 아니면 메일 주소를 그대로 적고 Enter. {board_mod.CC_MAX}명까지.",
                    "이름, 부서, 사번으로 찾기 또는 메일 주소", email=True)
@@ -703,6 +703,13 @@ PICK_LIST = '<p class="pics-err" role="alert"></p><ul class="thumbs" aria-label=
 
 COMPOSER_SCRIPT = """<script>
 document.querySelectorAll('textarea[data-submit]').forEach(function (ta) {
+  // 글 길이만큼 칸을 키운다(화면 높이의 70%까지, 2026-12-09: 초안이 든 답변 칸이 좁다는 사용자 지적). 손으로 늘린 높이보다 줄이지는 않는다
+  function fit() {
+    if (!ta.offsetParent) return;
+    var keep = ta.offsetHeight; ta.style.height = 'auto';
+    ta.style.height = Math.max(keep, Math.min(ta.scrollHeight + 2, Math.round(window.innerHeight * 0.7))) + 'px';
+  }
+  ta.addEventListener('input', fit); fit();
   ta.addEventListener('keydown', function (e) {   // Ctrl+Enter 로 등록(한글 조합 중에는 무시)
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); ta.form.requestSubmit(); }
   });
