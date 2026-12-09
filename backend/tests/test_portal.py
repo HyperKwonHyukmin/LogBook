@@ -1228,6 +1228,18 @@ def test_board_note_link_only_linker_and_button(member_server, mail_outbox, tmp_
     assert "한 번 더" in body and "업데이트 안내 보기" not in body
 
 
+def test_board_admin_own_post_answer_mails_author(member_server, mail_outbox):
+    """관리자가 자기 이름으로 올린 글(시험 글 등)에 답해도 작성자인 자신에게 답변 메일이 간다(2026-12-09 사용자 지적)."""
+    port, _, _ = member_server
+    assert _post(port, "/board/new", {"target": "WorkBench", "title": "[시험] t", "content": "c"}, "admin")[0] == 302
+    mail_outbox.drain()
+    mail_outbox.box.clear()
+    assert _post(port, "/board/1/reply", {"content": "안내 시험"}, "admin")[0] == 302
+    mail_outbox.drain()
+    (subj, _, to, _), = mail_outbox.box
+    assert to == ["a1@hd.test"] and "답변이 달렸습니다" in subj
+
+
 def test_board_side_status_change(member_server):
     """관리자 옆 칸 '처리 상태 바꾸기'(2026-12-04 신고: 검토 중에서 바꿀 곳을 못 찾음)."""
     port, store, _ = member_server

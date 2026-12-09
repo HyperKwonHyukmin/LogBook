@@ -912,12 +912,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "그 사이 지워진 요청이라 저장하지 못했습니다.", user, font), True)
             if not is_admin and saved:           # 작성자 덧붙임 → 관리자(Hi-TESS 메일함 규칙)
                 self._notify_reply(post, str(user.get("name") or ""), content, saved)
-            elif is_admin and (post["author_id"] != by or cc):   # 개발자 답변이나 상태 변경 → 요청한 사람(2026-12-03), 참조자(2026-12-09)
-                new_status = form.get("status", "")
+            elif is_admin:                       # 개발자 답변이나 상태 변경 → 요청한 사람(2026-12-03), 참조자(2026-12-09)
+                new_status = form.get("status", "")   # 관리자 자신이 쓴 글이어도 작성자에게 보낸다(2026-12-09 사용자 지적: 시험 글 답변 메일이 안 옴)
                 self._notify_author(post, str(user.get("name") or ""), content, saved,
                                     new_status if new_status in board_mod.STATUSES and new_status != post["status"] else "",
-                                    cc=[p.get("employee_id") or p["email"] for p in cc or [] if p.get("employee_id") != post["author_id"]],
-                                    to_author=post["author_id"] != by)
+                                    cc=[p.get("employee_id") or p["email"] for p in cc or [] if p.get("employee_id") != post["author_id"]])
             if is_admin and saved and form.get("draft_at"):   # 초안을 보고 답변했으면 그 초안은 할 일을 다 했다(계획 85, 그 뒤 새 초안은 남김)
                 self.board.discard_draft(post["id"], form["draft_at"])
             new_status = form.get("status", "") if is_admin else ""
@@ -960,7 +959,7 @@ class Handler(BaseHTTPRequestHandler):
         return picked, ""
 
     def _notify_author(self, post: dict, dev_name: str, content: str, reply_id: int, new_status: str, cc=(), to_author: bool = True) -> None:
-        """답변 알림. to_author 면 작성자에게, cc 는 참조로(작성자가 관리자 자신이면 참조자에게만)."""
+        """답변 알림. to_author 면 작성자에게(관리자 자신이 쓴 글이어도, 2026-12-09), cc 는 참조로."""
         if self.mailer is None or not self.mailer.enabled or not (reply_id or new_status):
             return
         cc = list(cc or [])
