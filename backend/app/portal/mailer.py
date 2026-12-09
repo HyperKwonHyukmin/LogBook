@@ -621,7 +621,7 @@ class Mailer:
 
     def notify(self, subject: str, body: str, attachments=(), to_employee: str = "", cc_employees=()) -> bool:
         """to_employee 가 없으면 Hi-TESS 메일함 자신(→ 관리자 규칙), 있으면 그 사번의 회사 주소로 보낸다.
-        cc_employees = 참조로 함께 받을 사번(2026-12-09, 게시판 답변). 주소록에서 못 찾은 사람은 빼고 로그만 남긴다."""
+        cc_employees = 참조로 함께 받을 사번이나 메일 주소(2026-12-09, 게시판 답변). 주소록에서 못 찾은 사람은 빼고 로그만 남긴다."""
         try:
             if not self.enabled:
                 return False
@@ -643,7 +643,10 @@ class Mailer:
 
 
     def _address(self, employee_id: str) -> str | None:
-        """사번 → 회사 주소(사내 주소록, 프로세스가 도는 동안 기억). 못 찾으면 None."""
+        """사번 → 회사 주소(사내 주소록, 프로세스가 도는 동안 기억). 못 찾으면 None.
+        '@' 가 든 값은 관리자가 직접 적은 메일 주소(회원이 아닌 참조자, 2026-12-09)라 그대로 쓴다."""
+        if "@" in employee_id:
+            return employee_id
         address = self._emails.get(employee_id) or self._resolve(self.settings, employee_id)
         if address:
             self._emails[employee_id] = address

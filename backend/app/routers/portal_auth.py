@@ -159,11 +159,11 @@ def whoami(x_portal_token: str | None = Header(default=None), db: Session = Depe
 
 
 MEMBER_LIMIT = 15      # 참조 고르기 한 번에 보이는 사람 수
-MEMBER_IDS_MAX = 10
+MEMBER_IDS_MAX = 30     # 게시판 답변 참조 상한(board.CC_MAX)과 같게(2026-12-09 에 5명에서 30명으로 풀며 같이 올림)
 
 
 @router.get("/members")
-def members(q: str = Query(default="", max_length=40), ids: str = Query(default="", max_length=200),
+def members(q: str = Query(default="", max_length=40), ids: str = Query(default="", max_length=800),
             x_portal_token: str | None = Header(default=None), db: Session = Depends(get_db)):
     """게시판 답변의 참조 고르기(2026-12-09). 메인 페이지(게시판)가 서버끼리 부른다. 관리자(whoami is_admin)만.
 

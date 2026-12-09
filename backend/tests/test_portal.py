@@ -884,7 +884,8 @@ def test_board_reply_cc_members(member_server, mail_outbox, monkeypatch):
     # 회원이 아닌 사번은 저장 전에 되돌린다(답변도 저장하지 않음)
     status, _, text = _post(port, "/board/1/reply", {"content": "답", "cc": "A6,A9"}, "admin")
     assert status == 400 and "A9" in text and "답" in text and 'name="cc" value="A6"' in text and len(store.replies(1)) == 0
-    assert _post(port, "/board/1/reply", {"content": "답", "cc": "A1,A2,A3,A4,A5,A6"}, "admin")[0] == 400   # 5명까지
+    many = ",".join(f"B{i}" for i in range(31))
+    assert _post(port, "/board/1/reply", {"content": "답", "cc": many}, "admin")[0] == 400                 # 30명까지(2026-12-09 에 5명에서 풀었다)
     # 보내기: 작성자(A2)는 받는 사람, 참조 둘(작성자를 참조에 넣어도 한 번만), 주소록에 없는 A8 은 빼고 보낸다
     assert _post(port, "/board/1/reply", {"content": "확인했습니다", "cc": "a6, A7,A2,A8"}, "admin")[0] == 302
     mail_outbox.drain()
@@ -1617,3 +1618,55 @@ def test_board_api_drafts(member_server, mail_outbox, monkeypatch):
 def board_mod_answer_max():
     from app.portal import board as board_mod
     return board_mod.ANSWER_MAX
+
+
+def test_board_cc_email_and_proxy_author(member_server, mail_outbox, monkeypatch):
+    """2026-12-09: 회원이 아닌 사람은 메일 주소로 참조, 관리자는 메일 문의를 회원 이름으로 대신 올린다."""
+    port, store, _ = member_server
+    people = {"A6": {"employee_id": "A6", "name": "박참조", "department": "의장설계부"},
+              "A2": {"employee_id": "A2", "name": "<김>", "department": "선체설계부"}}
+
+    def fake_members(url, token, q="", ids=(), timeout=3.0):
+        if token == "down-admin":
+            return "down", []
+        return "ok", [people[e] for e in ids if e in people] if ids else list(people.values())
+
+    monkeypatch.setattr(portal, "fetch_members", fake_members)
+    # 대신 등록: 관리자가 작성자를 A6 로 고르면 A6 의 글이 된다(대신 올린 사람은 관리자 화면에만)
+    page = _lab(port, "/board/new", "admin")[2]
+    assert 'id="author-input"' in page and 'name="author"' in page
+    assert 'id="author-input"' not in _lab(port, "/board/new", "kim")[2]
+    status, headers, _ = _post(port, "/board/new", {"target": "WorkBench", "title": "메일 문의", "content": "메일로 받은 내용", "author": "a6"}, "admin")
+    assert status == 302
+    post_id = int(headers["Location"].split("/board/")[1].split("?")[0])
+    post = store.get(post_id)
+    assert (post["author_id"], post["author_name"], post["author_department"], post["registered_by"], post["registered_name"]) == \
+        ("A6", "박참조", "의장설계부", "A1", "관리자")
+    assert "관리자 대신 등록" in _lab(port, f"/board/{post_id}", "admin")[2]
+    assert "관리자 대신 등록" not in _lab(port, f"/board/{post_id}", "kim")[2] and 'title="메일 문의를 관리자가 대신 올림"' not in _lab(port, f"/board/{post_id}", "kim")[2]
+    # 회원이 아니면 작성자로 정하지 않고 되돌린다, LogBook 이 안 닿아도 저장하지 않는다
+    before = len(store.list())
+    status, _, text = _post(port, "/board/new", {"target": "WorkBench", "title": "t", "content": "c", "author": "A9"}, "admin")
+    assert status == 400 and "A9" in text and "회원이 아니" in text
+    assert _post(port, "/board/new", {"target": "WorkBench", "title": "t", "content": "c", "author": "A6"}, "down-admin")[0] == 400
+    assert len(store.list()) == before
+    # 관리자가 아니면 작성자 칸을 보내도 자기 글이 된다
+    status, headers, _ = _post(port, "/board/new", {"target": "WorkBench", "title": "내 글", "content": "c", "author": "A6"}, "kim")
+    mine = store.get(int(headers["Location"].split("/board/")[1].split("?")[0]))
+    assert mine["author_id"] == "A2" and mine["registered_by"] == ""
+    # 메일 주소 참조: 모양이 틀리면 되돌리고, 맞으면 주소 그대로 참조로 간다
+    mail_outbox.drain()
+    mail_outbox.box.clear()
+    mail_outbox.ccs.clear()
+    status, _, text = _post(port, f"/board/{post_id}/reply", {"content": "답", "cc": "A6,bad@x"}, "admin")
+    assert status == 400 and "bad@x" in text and len([r for r in store.replies(post_id) if r["is_dev"]]) == 0
+    assert _post(port, f"/board/{post_id}/reply", {"content": "고쳤습니다", "cc": "Out.Side@Partner.co.kr, A2"}, "admin")[0] == 302
+    mail_outbox.drain()
+    assert [m[2] for m in mail_outbox.box] == [["a6@hd.test"]] and mail_outbox.ccs == [["out.side@partner.co.kr", "a2@hd.test"]]
+    dev = [r for r in store.replies(post_id) if r["is_dev"]][-1]
+    assert dev["cc"] == [{"email": "out.side@partner.co.kr"}, people["A2"]]
+    page = _lab(port, f"/board/{post_id}", "admin")[2]
+    assert 'name="cc" value="out.side@partner.co.kr,A2"' in page and "참조 메일 out.side@partner.co.kr, &lt;김&gt;(선체설계부)" in page
+    assert 'class="mail"' in page
+    long_mail = "a" * 250 + "@x.com"                                       # 254자를 넘는 주소는 잘라 받지 않고 되돌린다
+    assert _post(port, f"/board/{post_id}/reply", {"content": "답", "cc": long_mail}, "admin")[0] == 400

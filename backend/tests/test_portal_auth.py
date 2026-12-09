@@ -94,6 +94,11 @@ def test_members_for_board_cc(client, make_user):
     assert client.get("/api/portal/members", params={"q": " "}, headers=admin).json()["rows"] == []
     got = client.get("/api/portal/members", params={"ids": "a300011,A300012,A399999"}, headers=admin).json()["rows"]
     assert [r["employee_id"] for r in got] == ["A300011"]                               # 사번 확인: 활성 회원만
+    many = [f"A3001{i:02d}" for i in range(30)]                                         # 참조 30명까지 한 번에 확인(Codex 검토)
+    for e in many:
+        wb_put(e, name=e, department="선체설계부")
+    got = client.get("/api/portal/members", params={"ids": ",".join(many)}, headers=admin).json()["rows"]
+    assert [r["employee_id"] for r in got] == many
     member = {"X-Portal-Token": portal_auth.sign("A300002", 1)}
     assert client.get("/api/portal/members", params={"q": "김"}, headers=member).status_code == 403
     assert client.get("/api/portal/members", params={"q": "김"}).status_code == 401

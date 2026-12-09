@@ -209,8 +209,12 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .cc-chips button svg{width:12px;height:12px}
 .cc-box input{flex:1;min-width:160px;height:28px;padding:0 2px;border:0;outline:0;background:none;font-size:14px;box-shadow:none}
 .cc-box input:disabled{background:none}
-#cc-input,#cc-input:hover,#cc-input:focus,#cc-input:focus-visible{border:0;outline:none;box-shadow:none}   /* 테두리는 바깥 상자(.cc-box:focus-within)가 그린다 */
+#cc-input,#cc-input:hover,#cc-input:focus,#cc-input:focus-visible,#author-input,#author-input:hover,#author-input:focus,#author-input:focus-visible{border:0;outline:none;box-shadow:none}   /* 테두리는 바깥 상자(.cc-box:focus-within)가 그린다 */
 .cc .hint{grid-column:2}
+.cc-chips li.mail{background:var(--n-100);color:var(--n-800)}                 /* 회원이 아닌 사람(직접 적은 메일 주소) */
+.cc-list li.mail .eid{color:var(--brand)}
+.post-sub .real{font-size:12.5px;color:var(--n-500)}                           /* 관리자에게만: 대신 등록한 관리자 */
+.author-pick{margin-bottom:4px}
 .cc-list{position:absolute;left:calc(var(--cc-label, 40px) + 12px);right:0;top:calc(100% - 22px);z-index:20;max-height:264px;overflow-y:auto;margin:0;padding:4px;list-style:none;border-radius:8px;background:var(--n-0);box-shadow:0 12px 28px rgba(0,22,51,.16),0 0 0 1px rgba(0,22,51,.08)}
 .cc-list li{display:flex;align-items:baseline;gap:8px;padding:8px 10px;border-radius:6px;font-size:14px;cursor:pointer}
 .cc-list li small{font-size:12.5px;color:var(--n-500)}
@@ -608,7 +612,7 @@ ICON_EDIT = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 
 
 def _cc_names(cc) -> str:
-    return ", ".join(esc(p.get("name") or p.get("employee_id") or "") + (f'({esc(p["department"])})' if p.get("department") else "")
+    return ", ".join(esc(p.get("name") or p.get("employee_id") or p.get("email") or "") + (f'({esc(p["department"])})' if p.get("department") else "")
                      for p in cc or [])
 
 
@@ -641,21 +645,46 @@ def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: 
             f'{ed}{rm}{text}{shots}{ccl}</article></div>')
 
 
+def _person_key(p: dict) -> str:
+    return str(p.get("employee_id") or p.get("email") or "")
+
+
+def _picker(uid: str, field: str, label: str, people: list[dict], max_n: int, hint: str, placeholder: str, email: bool = False) -> str:
+    """사람 고르기 칸(2026-12-09): Hi-TESS 회원을 이름, 부서, 사번으로 찾아 칩으로 고른다. 고른 값은 숨은 칸 field 에 쉼표로.
+    email 이면 회원이 아닌 사람의 메일 주소를 그대로 적어 넣을 수 있다(칩에 사번 대신 주소). 찾기와 고르기는 COMPOSER_SCRIPT 의 [data-cc] 가 맡는다."""
+    def chip(p: dict) -> str:
+        key = _person_key(p)
+        name = p.get("name") or key
+        sub = p.get("department") or ""
+        kind = ' class="mail"' if p.get("email") else ""
+        return (f'<li data-id="{esc(key)}"{kind}><span>{esc(name)}'
+                + ('<small>' + esc(sub) + '</small>' if sub and not p.get("email") else "") + '</span>'
+                + f'<button type="button" aria-label="{esc(name)} 빼기" title="빼기">{ICON_X}</button></li>')
+    chips = "".join(chip(p) for p in people)
+    return (f'<div class="cc" data-cc data-max="{max_n}"{" data-email" if email else ""} data-ph="{esc(placeholder)}">'
+            f'<label class="cc-label" for="{uid}">{esc(label)}</label>'
+            f'<div class="cc-box"><ul class="cc-chips" aria-label="{esc(label)}로 고른 사람">{chips}</ul>'
+            f'<input id="{uid}" class="cc-input" type="text" autocomplete="off" placeholder="{esc(placeholder)}" maxlength="254" role="combobox" '
+            f'aria-expanded="false" aria-controls="{uid}-list" aria-autocomplete="list" aria-describedby="{uid}-hint"></div>'
+            f'<ul class="cc-list" id="{uid}-list" role="listbox" aria-label="찾은 회원" hidden></ul>'
+            f'<input type="hidden" name="{field}" value="{esc(",".join(_person_key(p) for p in people))}">'
+            f'<p class="hint" id="{uid}-hint">{hint}</p></div>')
+
+
 def _cc_field(cc: list[dict], mine: bool) -> str:
-    """관리자 답변 칸의 '참조'(2026-12-09): Hi-TESS 회원을 이름, 부서, 사번으로 찾아 고른다. 고른 사번은 숨은 칸 cc 에 쉼표로.
-    처음에는 이 글에서 마지막으로 보낸 참조로 채운다. 찾기와 고르기는 CC_SCRIPT 가 맡는다(스크립트가 없으면 채운 값만 보낸다)."""
-    chips = "".join(f'<li data-id="{esc(p["employee_id"])}"><span>{esc(p.get("name") or p["employee_id"])}'
-                    + ('<small>' + esc(p.get("department") or "") + '</small>' if p.get("department") else "") + '</span>'
-                    f'<button type="button" aria-label="{esc(p.get("name") or p["employee_id"])} 빼기" title="빼기">{ICON_X}</button></li>'
-                    for p in cc)
+    """관리자 답변 칸의 '참조'(2026-12-09): 회원은 찾아 고르고, 회원이 아니면 메일 주소를 적는다. 처음에는 이 글에서 마지막으로 보낸 참조로 채운다."""
     who = "참조자에게만" if mine else "작성자에게 가는 답변 메일을 참조로 함께"
-    return (f'<div class="cc" data-cc data-max="{board_mod.CC_MAX}"><label class="cc-label" for="cc-input">참조</label>'
-            f'<div class="cc-box"><ul class="cc-chips" aria-label="참조로 고른 회원">{chips}</ul>'
-            f'<input id="cc-input" type="text" autocomplete="off" placeholder="이름, 부서, 사번으로 찾기" maxlength="40" role="combobox" '
-            f'aria-expanded="false" aria-controls="cc-list" aria-autocomplete="list" aria-describedby="cc-hint"></div>'
-            f'<ul class="cc-list" id="cc-list" role="listbox" aria-label="찾은 회원" hidden></ul>'
-            f'<input type="hidden" name="cc" value="{esc(",".join(p["employee_id"] for p in cc))}">'
-            f'<p class="hint" id="cc-hint">{who} 받습니다. Hi-TESS 회원만, {board_mod.CC_MAX}명까지.</p></div>')
+    return _picker("cc-input", "cc", "참조", cc, board_mod.CC_MAX,
+                   f"{who} 받습니다. 회원이 아니면 메일 주소를 그대로 적고 Enter. {board_mod.CC_MAX}명까지.",
+                   "이름, 부서, 사번으로 찾기 또는 메일 주소", email=True)
+
+
+def _author_field(person: dict | None) -> str:
+    """새 글의 '작성자'(관리자만, 2026-12-09): 메일로 받은 문의를 그 사람 이름으로 대신 올린다. 비우면 내 이름."""
+    return _picker("author-input", "author", "작성자", [person] if person else [], 1,
+                   "메일로 받은 문의를 대신 올릴 때 그 사람(Hi-TESS 회원)을 고릅니다. 비우면 내 이름으로 올라갑니다. "
+                   "답변 메일은 고른 사람에게 갑니다.", "비우면 내 이름, 대신 올릴 때 이름으로 찾기")
+
 
 
 IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp"
@@ -721,37 +750,45 @@ document.querySelectorAll('form[data-pics]').forEach(function (box) {
   form.addEventListener('dragleave', function (e) { if (!form.contains(e.relatedTarget)) form.classList.remove('dropping'); });
   form.addEventListener('drop', function (e) { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); form.classList.remove('dropping'); add(e.dataTransfer.files); } });
 });
-// 답변 참조(2026-12-09): Hi-TESS 회원을 찾아 고른다. 고른 사번은 숨은 칸 cc 에 쉼표로 넣는다
+// 사람 고르기(답변 참조, 새 글 작성자, 2026-12-09): Hi-TESS 회원을 찾아 고른다. 고른 사번(또는 메일 주소)은 숨은 칸에 쉼표로.
+// data-email 이 붙은 칸은 회원이 아닌 사람의 메일 주소를 적고 Enter 로 넣을 수 있다
 document.querySelectorAll('[data-cc]').forEach(function (box) {
-  var input = box.querySelector('#cc-input'), list = box.querySelector('.cc-list'), chips = box.querySelector('.cc-chips'),
-      hidden = box.querySelector('input[name=cc]'), MAX = parseInt(box.getAttribute('data-max'), 10) || 5,
+  var input = box.querySelector('.cc-input'), list = box.querySelector('.cc-list'), chips = box.querySelector('.cc-chips'),
+      hidden = box.querySelector('input[type=hidden]'), MAX = parseInt(box.getAttribute('data-max'), 10) || 1,
+      EMAIL = box.hasAttribute('data-email'), PH = box.getAttribute('data-ph') || '',
+      MAIL_RE = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)*[.][A-Za-z]{2,}$/,
       timer = 0, seq = 0, rows = [], active = -1;
   box.style.setProperty('--cc-label', box.querySelector('.cc-label').offsetWidth + 'px');
   box.querySelector('.cc-box').addEventListener('click', function (e) { if (e.target === this) input.focus(); });
+  function keyOf(p) { return p.employee_id || p.email; }
   function ids() { return Array.prototype.map.call(chips.children, function (li) { return li.getAttribute('data-id'); }); }
   function sync() {
     hidden.value = ids().join(',');
     var full = chips.children.length >= MAX;
     input.disabled = full;
-    input.placeholder = full ? MAX + '명까지 고를 수 있습니다' : (chips.children.length ? '더 찾기' : '이름, 부서, 사번으로 찾기');
+    input.placeholder = full ? (MAX === 1 ? '' : MAX + '명까지 넣을 수 있습니다') : (chips.children.length ? '더 찾기' : PH);
   }
   function close() { list.hidden = true; list.innerHTML = ''; rows = []; active = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
   function chip(p) {
     var li = document.createElement('li'), name = document.createElement('span'), x = document.createElement('button');
-    li.setAttribute('data-id', p.employee_id);
-    name.textContent = p.name || p.employee_id;
+    li.setAttribute('data-id', keyOf(p));
+    if (p.email) li.className = 'mail';
+    name.textContent = p.name || keyOf(p);
     if (p.department) { var s = document.createElement('small'); s.textContent = p.department; name.appendChild(s); }
-    x.type = 'button'; x.innerHTML = '__ICON_X__'; x.title = '빼기'; x.setAttribute('aria-label', (p.name || p.employee_id) + ' 빼기');
+    x.type = 'button'; x.innerHTML = '__ICON_X__'; x.title = '빼기'; x.setAttribute('aria-label', (p.name || keyOf(p)) + ' 빼기');
     li.appendChild(name); li.appendChild(x); chips.appendChild(li);
   }
   chips.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
     b.parentNode.remove(); sync(); input.focus();
   });
-  function pick(i) {
-    var p = rows[i]; if (!p) return;
-    if (ids().indexOf(p.employee_id) < 0 && chips.children.length < MAX) chip(p);
+  function add(p) {
+    if (ids().indexOf(keyOf(p)) < 0 && chips.children.length < MAX) chip(p);
     input.value = ''; close(); sync(); if (!input.disabled) input.focus();
+  }
+  function typedMail() {
+    var q = input.value.trim().toLowerCase();
+    return EMAIL && MAIL_RE.test(q) && ids().indexOf(q) < 0 ? q : '';
   }
   function mark(i) {
     active = i;
@@ -759,21 +796,28 @@ document.querySelectorAll('[data-cc]').forEach(function (box) {
     if (i >= 0 && list.children[i]) { input.setAttribute('aria-activedescendant', list.children[i].id); list.children[i].scrollIntoView({ block: 'nearest' }); }
   }
   function show(found, down) {
-    var have = ids();
+    var have = ids(), mail = typedMail();
     rows = found.filter(function (p) { return have.indexOf(p.employee_id) < 0; });
+    if (mail) rows.unshift({ email: mail });          // 회원이 아니면 적은 주소 그대로(맨 위)
     list.innerHTML = '';
     if (!rows.length) {
       var li = document.createElement('li'); li.className = 'empty';
-      li.textContent = down ? '회원 목록을 불러오지 못했습니다. 잠시 뒤 다시 찾아 주세요.' : '찾은 회원이 없습니다.';
+      li.textContent = down ? '회원 목록을 불러오지 못했습니다. 잠시 뒤 다시 찾아 주세요.'
+                            : (EMAIL ? '찾은 회원이 없습니다. 회원이 아니면 메일 주소를 모두 적어 주세요.' : '찾은 회원이 없습니다.');
       list.appendChild(li);
     }
     rows.forEach(function (p, i) {
       var li = document.createElement('li'), b = document.createElement('b'), eid = document.createElement('span');
-      li.id = 'cc-opt-' + i; li.setAttribute('role', 'option');
-      b.textContent = p.name || p.employee_id; li.appendChild(b);
-      if (p.department) { var s = document.createElement('small'); s.textContent = p.department; li.appendChild(s); }
-      eid.className = 'eid'; eid.textContent = p.employee_id; li.appendChild(eid);
-      li.addEventListener('mousedown', function (e) { e.preventDefault(); pick(i); });
+      li.id = input.id + '-opt-' + i; li.setAttribute('role', 'option');
+      if (p.email) {
+        li.className = 'mail'; b.textContent = p.email; li.appendChild(b);
+        eid.className = 'eid'; eid.textContent = '메일 주소로 넣기'; li.appendChild(eid);
+      } else {
+        b.textContent = p.name || p.employee_id; li.appendChild(b);
+        if (p.department) { var s = document.createElement('small'); s.textContent = p.department; li.appendChild(s); }
+        eid.className = 'eid'; eid.textContent = p.employee_id; li.appendChild(eid);
+      }
+      li.addEventListener('mousedown', function (e) { e.preventDefault(); add(rows[i]); });
       list.appendChild(li);
     });
     list.hidden = false; input.setAttribute('aria-expanded', 'true'); mark(rows.length ? 0 : -1);
@@ -783,6 +827,7 @@ document.querySelectorAll('[data-cc]').forEach(function (box) {
     seq++; close();     // 검색어가 바뀌면 지난 결과를 바로 버린다(곧바로 Enter 를 눌러 지난 결과의 사람이 들어가지 않게)
     var q = input.value.trim();
     if (!q) return;
+    if (q.indexOf('@') >= 0) { if (typedMail()) show([], false); return; }   // 주소를 적는 중에는 회원을 찾지 않는다
     timer = setTimeout(function () {
       var mine = ++seq;
       fetch('/board/members?q=' + encodeURIComponent(q), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
@@ -795,7 +840,10 @@ document.querySelectorAll('[data-cc]').forEach(function (box) {
     if (e.isComposing) return;
     if (e.key === 'ArrowDown' && rows.length) { e.preventDefault(); mark((active + 1) % rows.length); }
     else if (e.key === 'ArrowUp' && rows.length) { e.preventDefault(); mark((active - 1 + rows.length) % rows.length); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (active >= 0) pick(active); }   // 참조 칸의 Enter 는 답변을 보내지 않는다
+    else if (e.key === 'Enter' || (e.key === ',' && typedMail())) {    // 이 칸의 Enter 는 글을 보내지 않는다
+      e.preventDefault();
+      if (active >= 0) add(rows[active]); else if (typedMail()) add({ email: typedMail() });
+    }
     else if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); close(); }
     else if (e.key === 'Backspace' && !input.value && chips.lastElementChild) { chips.lastElementChild.remove(); sync(); }
   });
@@ -901,8 +949,11 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
              f'<dt>대화</dt><dd class="num">{len(talk)}개{f"<span class=hint>마지막 {esc(_short(last))}</span>" if last else ""}</dd>'
              f'</dl>{vote}{note_box}{tool}{remove}</div></aside>')
     dept = f' {esc(post["author_department"])}' if post["author_department"] else ""
+    proxy = ""
+    if user.get("is_admin") and post.get("registered_by"):     # 대신 등록한 관리자(관리자 화면에만, 2026-12-09)
+        proxy = f'<span class="real" title="메일 문의를 관리자가 대신 올림">{esc(post.get("registered_name") or post["registered_by"])} 대신 등록</span>'
     sub = (f'<p class="post-sub">{status_badge(post["status"])}<span class="no">#{post["id"]}</span><span>{esc(post["target"])}</span>'
-           f'<span>{esc(post["author_name"])}{dept}</span></p>')
+           f'<span>{esc(post["author_name"])}{dept}</span>{proxy}</p>')
     body = (f'<nav class="crumb" aria-label="위치"><a href="/board">사용자 게시판</a><span aria-hidden="true">/</span><span>#{post["id"]}</span></nav>'
             f'<div class="page-head post-head"><h1>{esc(post["title"])}</h1>{sub}</div>{flash}{mail_state(mail, quiet=False)}{_shipped(notes)}'
             f'<div class="detail"><div class="thread"><div class="turns">{"".join(blocks)}</div>{composer}</div>{facts}</div>')
@@ -961,9 +1012,13 @@ def board_new(user: dict, font: str = "", error: str = "", values: dict | None =
     values = values or {}
     chips = _target_chips(values.get("target") or "")
     err = f'<p class="err" role="alert">{esc(error)}</p>' if error else ""
+    who = ""
+    if user.get("is_admin"):          # 대신 등록(2026-12-09, 관리자만)
+        person = values.get("author_person") or ({"employee_id": values["author"], "name": values["author"]} if values.get("author") else None)
+        who = f'<div class="field-group author-pick">{_author_field(person)}</div>'
     body = (f'<nav class="crumb" aria-label="위치"><a href="/board">사용자 게시판</a><span aria-hidden="true">/</span><span>요청 등록</span></nav>'
             f'<h1>요청 등록</h1><p class="lead">등록하면 {esc(board_mod.ANSWER_NAME)}가 확인하고 이 글에 답변과 처리 상태를 적습니다. 답변이 달리면 메일로도 알려 드립니다.</p>'
-            f'<form class="card" method="post" action="/board/new" enctype="multipart/form-data" data-once data-pics>{err}'
+            f'<form class="card" method="post" action="/board/new" enctype="multipart/form-data" data-once data-pics>{err}{who}'
             f'<fieldset><legend>대상</legend><div class="chips">{chips}</div></fieldset>'
             f'<label class="field">제목<input name="title" required maxlength="{board_mod.TITLE_MAX}" value="{esc(values.get("title", ""))}" '
             f'placeholder="한 줄로, 예: Model Builder 에서 CSV 오류 줄 번호가 안 나옵니다"></label>'

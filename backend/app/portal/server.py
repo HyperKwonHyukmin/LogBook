@@ -795,11 +795,33 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/board/new":
             values = {k: form.get(k, "") for k in ("target", "title", "content")}
             images = form.get("_images") or []
+            # 대신 등록(2026-12-09): 메일로 받은 문의를 관리자가 그 사람 이름으로 올린다. 작성자는 Hi-TESS 회원만(답변 메일과 '내 요청'이 사번으로 간다)
+            author = {"employee_id": by, "name": str(user.get("name") or ""), "department": str(user.get("department") or "")}
+            registered = {}
+            want = str(form.get("author") or "").strip().upper() if user.get("is_admin") else ""
+            if want and want != by:
+                problem = ""
+                if not mailer_mod.EMPLOYEE_RE.fullmatch(want):
+                    problem = "작성자 사번의 모양이 틀립니다. 다시 골라 주세요."
+                else:
+                    state, rows = fetch_members(self._members_url(), read_cookie(self.headers.get("Cookie"), LAB_COOKIE), ids=[want])
+                    if state != "ok":
+                        problem = "작성자가 회원인지 확인하지 못했습니다(LogBook 연결 실패). 잠시 뒤 다시 등록해 주세요."
+                    elif not rows:
+                        problem = f"{want} 는 Hi-TESS 회원이 아니라 작성자로 정할 수 없습니다. 회원 가입 뒤 올리거나 내 이름으로 올려 주세요."
+                    else:
+                        author = rows[0]
+                        registered = {"registered_by": by, "registered_name": str(user.get("name") or "")}
+                if problem:
+                    values["author"] = want
+                    return self._page(HTTPStatus.BAD_REQUEST, views.board_new(user, font, problem + (" 그림은 다시 붙여 주세요." if images else ""), values), True)
             try:
-                new_id = self.board.add(author_id=by, author_name=str(user.get("name") or ""),
-                                        author_department=str(user.get("department") or ""), images=images, **values)
+                new_id = self.board.add(author_id=author["employee_id"], author_name=str(author.get("name") or ""),
+                                        author_department=str(author.get("department") or ""), images=images, **values, **registered)
             except ValueError as exc:
                 text = BOARD_ERRORS.get(str(exc), "입력을 다시 확인해 주세요.") + (" 그림은 다시 붙여 주세요." if images else "")
+                if registered:
+                    values["author_person"] = author
                 return self._page(HTTPStatus.BAD_REQUEST, views.board_new(user, font, text, values), True)
             self._notify_new(new_id)
             return self._redirect(f"/board/{new_id}?done=new")
@@ -894,7 +916,7 @@ class Handler(BaseHTTPRequestHandler):
                 new_status = form.get("status", "")
                 self._notify_author(post, str(user.get("name") or ""), content, saved,
                                     new_status if new_status in board_mod.STATUSES and new_status != post["status"] else "",
-                                    cc=[p["employee_id"] for p in cc or [] if p["employee_id"] != post["author_id"]],
+                                    cc=[p.get("employee_id") or p["email"] for p in cc or [] if p.get("employee_id") != post["author_id"]],
                                     to_author=post["author_id"] != by)
             if is_admin and saved and form.get("draft_at"):   # 초안을 보고 답변했으면 그 초안은 할 일을 다 했다(계획 85, 그 뒤 새 초안은 남김)
                 self.board.discard_draft(post["id"], form["draft_at"])
@@ -911,21 +933,30 @@ class Handler(BaseHTTPRequestHandler):
         return self._not_found(True)
 
     def _check_cc(self, raw: str) -> tuple[list[dict], str]:
-        """답변 칸의 참조(쉼표로 나눈 사번) → ([{employee_id, name, department}], 오류 문구). 저장 전에 아직 회원인지 LogBook 에 묻는다."""
-        want = list(dict.fromkeys(e.strip().upper() for e in str(raw or "").split(",") if e.strip()))
+        """답변 칸의 참조(쉼표로 나눈 사번이나 메일 주소) → ([{employee_id, name, department} 또는 {email}], 오류 문구).
+        사번은 저장 전에 아직 회원인지 LogBook 에 묻고, 메일 주소(회원이 아닌 사람, 2026-12-09)는 모양만 본다."""
+        want = list(dict.fromkeys(e.strip().lower() if "@" in e else e.strip().upper() for e in str(raw or "").split(",") if e.strip()))
         if not want:
             return [], ""
-        if len(want) > board_mod.CC_MAX or not all(mailer_mod.EMPLOYEE_RE.fullmatch(e) for e in want):
-            return [], f"참조는 {board_mod.CC_MAX}명까지 고를 수 있습니다."
-        state, rows = fetch_members(self._members_url(), read_cookie(self.headers.get("Cookie"), LAB_COOKIE), ids=want)
+        if len(want) > board_mod.CC_MAX:
+            return [], f"참조는 {board_mod.CC_MAX}명까지 넣을 수 있습니다."
+        bad = [e for e in want if not (len(e) <= 254 and board_mod.EMAIL_RE.fullmatch(e) if "@" in e else mailer_mod.EMPLOYEE_RE.fullmatch(e))]
+        emails = {e: {"email": e} for e in want if "@" in e and e not in bad}
+        ids = [e for e in want if "@" not in e and e not in bad]
+        found: dict = {}
+        state = "ok"
+        if ids:
+            state, rows = fetch_members(self._members_url(), read_cookie(self.headers.get("Cookie"), LAB_COOKIE), ids=ids)
+            found = {r["employee_id"]: r for r in rows} if state == "ok" else {e: {"employee_id": e, "name": e, "department": ""} for e in ids}
+        picked = [emails.get(e) or found[e] for e in want if e in emails or e in found]
+        if bad:
+            return picked, f"참조에서 메일 주소나 사번의 모양이 틀린 값을 뺐습니다({', '.join(bad)}). 확인하고 다시 보내 주세요."
         if state != "ok":    # 고른 사람은 칸에 그대로 남긴다(다시 보낼 때 다시 확인한다)
-            return ([{"employee_id": e, "name": e, "department": ""} for e in want],
-                    "참조자가 회원인지 확인하지 못했습니다(LogBook 연결 실패). 잠시 뒤 다시 보내거나 참조를 비우고 보내 주세요.")
-        found = {r["employee_id"]: r for r in rows}
-        missing = [e for e in want if e not in found]
-        picked = [found[e] for e in want if e in found]
+            return picked, "참조자가 회원인지 확인하지 못했습니다(LogBook 연결 실패). 잠시 뒤 다시 보내거나 참조를 비우고 보내 주세요."
+        missing = [e for e in ids if e not in found]
         if missing:
-            return picked, f"참조에서 Hi-TESS 회원이 아닌 사번을 뺐습니다({', '.join(missing)}). 확인하고 다시 보내 주세요."
+            return picked, (f"참조에서 Hi-TESS 회원이 아닌 사번을 뺐습니다({', '.join(missing)}). "
+                            "회원이 아니면 메일 주소를 적어 넣어 주세요.")
         return picked, ""
 
     def _notify_author(self, post: dict, dev_name: str, content: str, reply_id: int, new_status: str, cc=(), to_author: bool = True) -> None:

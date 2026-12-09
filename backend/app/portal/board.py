@@ -15,7 +15,7 @@ WorkBench 의 User Requests 를 없앨 예정이라(사용자 결정) 요청은 
   PNG, JPEG, GIF, WEBP 만 받고 종류는 파일 앞 바이트로 정한다(브라우저가 보낸 이름과 종류는 믿지 않는다, SVG 는 스크립트가 들어갈 수 있어 받지 않음).
   ⚠ 이 폴더도 MySQL 백업에 들어가지 않는다 — board.sqlite3 와 같이 복사해 둔다.
 - 답변 참조(2026-12-09): 관리자 답변 칸에서 고른 Hi-TESS 회원이 작성자 메일의 참조로 함께 받는다. replies.cc 에
-  [{employee_id, name, department}] JSON. NULL 은 '참조 칸 없이 남긴 줄'(옆 칸 상태 바꾸기, 예전 줄), '[]' 는 참조를 비우고 보낸 답변.
+  [{employee_id, name, department}] 또는 회원이 아닌 사람은 [{email}](직접 적은 주소) JSON. NULL 은 '참조 칸 없이 남긴 줄'(옆 칸 상태 바꾸기, 예전 줄), '[]' 는 참조를 비우고 보낸 답변.
   다음 답변 칸은 마지막으로 참조 칸을 거친 줄의 값으로 미리 채운다(last_cc).
 - 답변 초안(2026-12-09, 계획 85): drafts 표에 글 하나당 초안 하나(다시 넣으면 덮어씀). Claude Code 명령이 포털 API 로 넣고,
   관리자 답변 칸에만 채워진다. 관리자가 답변을 등록하거나 [초안 버리기]를 누르면 지운다. 메일은 보내지 않는다.
@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -45,7 +46,8 @@ NOTE_SOURCES = {"wb": "WorkBench", "lb": "LogBook"}
 NOTE_PATHS = {"wb": "/wbupdates/", "lb": "/lbupdates/"}   # lb = 로그인 없는 공개 페이지(2026-12-07, lb_updates.py)
 IMAGE_MAX = 10 * 1024 * 1024        # 그림 한 장
 IMAGES_PER_POST = 6                 # 한 번에 붙이는 그림 수
-CC_MAX = 5                          # 답변 하나의 참조 인원(2026-12-09)
+CC_MAX = 30                         # 답변 하나의 참조 인원. 처음 5명이었다가 사용자 요청으로 풀었다(2026-12-09, 잘못 붙여 넣는 사고만 막는 상한)
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")   # 회원이 아닌 참조자의 메일 주소
 # 답변 기다림: 마지막 대화가 Hi-TESS(개발자) 것이 아니다(대화가 없으면 예전 한 칸 답변으로 본다). r = requests 별칭
 WAITING_SQL = ("COALESCE((SELECT p.is_dev FROM replies p WHERE p.request_id = r.id AND p.deleted_at IS NULL "
                "ORDER BY p.id DESC LIMIT 1), r.answer != '') = 0")
@@ -151,11 +153,16 @@ def _now() -> str:
 
 
 def _dump_cc(cc: list[dict] | None) -> str | None:
-    """참조 목록 → 저장 글자(None 은 그대로 None). 사번, 이름, 부서만 남긴다."""
+    """참조 목록 → 저장 글자(None 은 그대로 None). 회원은 사번, 이름, 부서, 회원이 아니면 메일 주소만 남긴다."""
     if cc is None:
         return None
-    keep = [{"employee_id": str(p.get("employee_id") or "")[:30], "name": str(p.get("name") or "")[:50],
-             "department": str(p.get("department") or "")[:100]} for p in cc[:CC_MAX] if p.get("employee_id")]
+    keep = []
+    for p in cc[:CC_MAX]:
+        if p.get("employee_id"):
+            keep.append({"employee_id": str(p["employee_id"])[:30], "name": str(p.get("name") or "")[:50],
+                         "department": str(p.get("department") or "")[:100]})
+        elif p.get("email"):                 # 회원이 아닌 사람은 메일 주소만(2026-12-09)
+            keep.append({"email": str(p["email"])[:254]})
     return json.dumps(keep, ensure_ascii=False)
 
 
@@ -183,7 +190,7 @@ class Board:
             con.executescript(SCHEMA)
             # 옛 DB 에 나중에 생긴 칸을 더한다(답변 하나 지우기, 고치기 2026-12-03)
             for table, cols in (("replies", ("deleted_at TEXT", "deleted_by TEXT NOT NULL DEFAULT ''", "edited_at TEXT", "cc TEXT")),
-                                ("requests", ("edited_at TEXT",))):
+                                ("requests", ("edited_at TEXT", "registered_by TEXT NOT NULL DEFAULT ''", "registered_name TEXT NOT NULL DEFAULT ''"))):
                 have = {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}
                 for col in cols:
                     if col.split()[0] not in have:
@@ -402,15 +409,16 @@ class Board:
         return dict(row) if row else None
 
     def add(self, *, author_id: str, author_name: str, author_department: str, target: str, title: str, content: str,
-            images=()) -> int:
+            images=(), registered_by: str = "", registered_name: str = "") -> int:
+        """registered_by = 관리자가 메일 문의를 대신 올렸을 때 그 관리자 사번(2026-12-09, 관리자 화면에만 보인다)."""
         clean = validate(target=target, title=title, content=content)
         pics = check_images(images)
         with self._lock, self._open() as con:
             now = _now()
-            cur = con.execute("INSERT INTO requests (created_at, author_id, author_name, author_department, target, title, content) "
-                              "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            cur = con.execute("INSERT INTO requests (created_at, author_id, author_name, author_department, target, title, content, "
+                              "registered_by, registered_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                               (now, author_id, author_name[:50], author_department[:100], clean["target"], clean["title"],
-                               clean["content"]))
+                               clean["content"], registered_by[:30], registered_name[:50]))
             new_id = int(cur.lastrowid or 0)
             self._save_images(con, new_id, None, author_id, now, pics)
             return new_id
