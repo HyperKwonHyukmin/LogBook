@@ -913,9 +913,9 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
         if is_dev:
             options = "".join(f'<option value="{esc(s)}"{" selected" if s == post["status"] else ""}>{esc(s)}'
                               f'{" (지금)" if s == post["status"] else ""}</option>' for s in board_mod.STATUSES)
-            extra = f'<label class="state">상태<select name="status">{options}</select></label>'
+            extra = f'<label class="state">처리 상태<select name="status">{options}</select></label>'
             heading, button, ph = f"{board_mod.ANSWER_NAME} 이름으로 답변", "답변 등록", "확인한 내용, 처리 계획, 고친 판 번호를 적어 주세요."
-            hint = "캡처는 Ctrl+V 로 붙입니다. 상태만 바꿀 때는 비워 두세요."
+            hint = "캡처는 Ctrl+V 로 붙입니다. 처리 상태만 바꿀 때는 내용을 비우고 등록하세요."
         else:
             extra, heading, button, ph = "", "덧붙이기", "덧붙이기", "더 알게 된 점이나 아직 안 되는 점을 적어 주세요."
             hint = "캡처는 Ctrl+V 로 붙입니다."
@@ -944,13 +944,9 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
                 f'<form method="post" action="/board/{post["id"]}/vote"><button class="btn sub" type="submit" aria-pressed="{"true" if voted else "false"}">'
                 f'{"같은 문제 표시 취소" if voted else "저도 같은 문제예요"}</button></form></div>')
     tool = f'<div class="tool"><a href="/board/{post["id"]}/edit">{ICON_EDIT}요청 고치기</a></div>' if mine else ""
+    # 처리 상태는 답변 칸 머리의 '처리 상태' 하나로 바꾼다(2026-12-09 사용자 결정: 옆 칸과 두 곳이라 헷갈림, 옆 칸 '처리 상태' 를 뺌).
+    # 상태만 바꿀 때는 답변 내용을 비우고 [답변 등록]. 서버의 only_status 는 예전 화면에서 보낸 요청을 위해 남긴다
     status_box = ""
-    if is_dev:   # 상태만 바꾸기(2026-12-04): 답변 칸 머리의 고르기만으로는 찾기 어렵다는 신고
-        opts = "".join(f'<option value="{esc(s)}"{" selected" if s == post["status"] else ""}>{esc(s)}</option>' for s in board_mod.STATUSES)
-        status_box = (f'<form class="side" method="post" action="/board/{post["id"]}/reply" data-once>'
-                      f'<input type="hidden" name="only_status" value="1"><label for="side-status">처리 상태</label>'
-                      f'<div class="row"><select id="side-status" name="status">{opts}</select><button class="btn sub" type="submit">바꾸기</button></div>'
-                      f'<p class="hint">바꾸면 대화에 기록되고{"" if mine else " 요청한 분께 메일로 알립니다"}.</p></form>')
     note_box = _note_box(post, notes, choices) if linker else ""
     facts = (f'<aside class="facts" aria-label="요청 정보"><div class="box">{status_box}<dl>'
              f'<dt>등록</dt><dd class="num">{esc(post["created_at"])}</dd>'

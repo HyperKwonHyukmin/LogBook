@@ -916,7 +916,8 @@ class Handler(BaseHTTPRequestHandler):
                 new_status = form.get("status", "")   # 관리자 자신이 쓴 글이어도 작성자에게 보낸다(2026-12-09 사용자 지적: 시험 글 답변 메일이 안 옴)
                 self._notify_author(post, str(user.get("name") or ""), content, saved,
                                     new_status if new_status in board_mod.STATUSES and new_status != post["status"] else "",
-                                    cc=[p.get("employee_id") or p["email"] for p in cc or [] if p.get("employee_id") != post["author_id"]])
+                                    cc=[p.get("employee_id") or p["email"] for p in cc or [] if p.get("employee_id") != post["author_id"]],
+                                    cc_names=[p.get("name") or p.get("email") or "" for p in cc or [] if p.get("employee_id") != post["author_id"]])
             if is_admin and saved and form.get("draft_at"):   # 초안을 보고 답변했으면 그 초안은 할 일을 다 했다(계획 85, 그 뒤 새 초안은 남김)
                 self.board.discard_draft(post["id"], form["draft_at"])
             new_status = form.get("status", "") if is_admin else ""
@@ -958,7 +959,8 @@ class Handler(BaseHTTPRequestHandler):
                             "회원이 아니면 메일 주소를 적어 넣어 주세요.")
         return picked, ""
 
-    def _notify_author(self, post: dict, dev_name: str, content: str, reply_id: int, new_status: str, cc=(), to_author: bool = True) -> None:
+    def _notify_author(self, post: dict, dev_name: str, content: str, reply_id: int, new_status: str, cc=(), to_author: bool = True,
+                       cc_names=()) -> None:
         """답변 알림. to_author 면 작성자에게(관리자 자신이 쓴 글이어도, 2026-12-09), cc 는 참조로."""
         if self.mailer is None or not self.mailer.enabled or not (reply_id or new_status):
             return
@@ -979,6 +981,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.mailer.notify(subject, body, att, to_employee=str(post["author_id"]), cc_employees=cc)
             else:
                 self.mailer.notify(subject, body, att, to_employee=cc[0], cc_employees=cc[1:])
+            copy = list(getattr(self.mailer.settings, "answer_copy", ()) or ())
+            if copy:                  # 관리자 사본(2026-12-09): .env HITESS_MAIL_ANSWER_COPY 주소로 같은 내용을 '[Hi-TESS 답변]' 제목으로 따로
+                who = f'{post.get("author_name") or "작성자"}님께' if to_author else "참조자에게"
+                names = [str(n) for n in cc_names if n]
+                if names:
+                    who += f"(참조 {', '.join(names[:5])}{f' 외 {len(names) - 5}명' if len(names) > 5 else ''})"
+                c_subject, c_body, c_att = mailer_mod.answer_mail(post, dev_name, content if reply_id else "", self._board_link(post["id"]), images,
+                                                                  old_status=post["status"], new_status=new_status, notes=notes, copy_of=who)
+                self.mailer.notify(c_subject, c_body, c_att, to_employee=copy[0], cc_employees=copy[1:])
         except Exception as exc:      # noqa: BLE001
             self.mailer.log("WARNING", f"답변 알림 준비 실패({type(exc).__name__})")
 

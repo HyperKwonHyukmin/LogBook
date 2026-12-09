@@ -191,6 +191,13 @@ def test_answer_mail_texts():
     assert "업데이트 안내" not in b                     # 연결된 안내가 없으면 칸도 없다
 
 
+def test_answer_copy_setting():
+    from pathlib import Path
+    s = mailer.load_settings(path=Path("없는.env"), environ={"HITESS_MAIL_ANSWER_COPY": " A@hd.com; bad, b@hd.com ,a@hd.com"})
+    assert s.answer_copy == ("a@hd.com", "b@hd.com")
+    assert mailer.load_settings(path=Path("없는.env"), environ={}).answer_copy == ()
+
+
 def test_link_html_and_mail_links():
     """글 속 http(s) 주소는 링크로(2026-12-09). 뒤에 붙은 한글, 마침표, 짝 없는 괄호는 빼고, 나머지는 그대로 이스케이프."""
     from app.portal.board import link_html

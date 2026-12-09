@@ -1242,13 +1242,30 @@ def test_board_admin_own_post_answer_mails_author(member_server, mail_outbox):
     assert '<a href="http://hitess.hd.com/lbupdates/x-1" target="_blank" rel="noopener noreferrer">' in page and "x-1</a>에서 &lt;보기&gt;" in page
 
 
+def test_board_answer_copy_to_admin(member_server, mail_outbox):
+    """답변 사본(2026-12-09): .env HITESS_MAIL_ANSWER_COPY 주소로 같은 답변을 '[Hi-TESS 답변] 제목'으로 따로 보낸다."""
+    import dataclasses
+    port, _, _ = member_server
+    assert _post(port, "/board/new", {"target": "WorkBench", "title": "검색 느림", "content": "c"}, "kim")[0] == 302
+    mail_outbox.drain()
+    mail_outbox.box.clear()
+    mail_outbox.settings = dataclasses.replace(mail_outbox.settings, answer_copy=("boss@hd.test",))
+    assert _post(port, "/board/1/reply", {"content": "고쳤습니다 http://hitess.hd.com", "cc": "x@out.test"}, "admin")[0] == 302
+    mail_outbox.drain()
+    (s1, _, to1, _), (s2, b2, to2, _) = mail_outbox.box
+    assert to1 == ["a2@hd.test"] and s1.startswith("[Hi-TESS 게시판]")
+    assert to2 == ["boss@hd.test"] and s2 == "[Hi-TESS 답변] 검색 느림" and mail_outbox.ccs[-2:] == [["x@out.test"], []]
+    assert "&lt;김&gt;님께(참조 x@out.test) 보낸 답변입니다." in b2 and "고쳤습니다" in b2
+
+
 def test_board_side_status_change(member_server):
-    """관리자 옆 칸 '처리 상태 바꾸기'(2026-12-04 신고: 검토 중에서 바꿀 곳을 못 찾음)."""
+    """처리 상태는 답변 칸 머리 한 곳에서(2026-12-09 사용자 결정, 옆 칸 '처리 상태'는 뺌). 예전 옆 칸 요청(only_status)도 그대로 받는다."""
     port, store, _ = member_server
     assert _post(port, "/board/new", {"target": "WorkBench", "title": "t", "content": "c"}, "kim")[0] == 302
     _, _, page = _lab(port, "/board/1", "admin")
-    assert 'id="side-status"' in page and 'name="only_status"' in page
-    assert 'id="side-status"' not in _lab(port, "/board/1", "kim")[2]
+    assert 'id="side-status"' not in page and 'name="only_status"' not in page and page.count('name="status"') == 1
+    assert "처리 상태<select" in page
+    assert _post(port, "/board/1/reply", {"content": "", "status": "진행 중"}, "admin")[0] == 302 and store.get(1)["status"] == "진행 중"
     assert _post(port, "/board/1/reply", {"only_status": "1", "status": "검토 중"}, "admin")[0] == 302 and store.get(1)["status"] == "검토 중"
     assert _post(port, "/board/1/reply", {"only_status": "1", "status": "완료"}, "admin")[0] == 302 and store.get(1)["status"] == "완료"
     status, headers, _ = _post(port, "/board/1/reply", {"only_status": "1", "status": "완료"}, "admin")   # 같은 상태면 오류 화면 대신 안내

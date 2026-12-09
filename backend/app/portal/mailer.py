@@ -8,6 +8,7 @@ r"""Hi-TESS 게시판 알림 메일(2026-12-03). 새 글과 사용자 댓글을 
 - 인증은 pywin32 의 sspi(Windows 내장 인증)로 직접 한다. requirements 에 이미 있는 pywin32 만 쓰므로 145 에서 pip 를 새로
   받을 필요가 없다. pywin32 가 없으면 알림만 꺼지고 안내 페이지는 그대로 돈다.
 - 계정과 암호는 backend\.env 의 HITESS_MAIL_USER, HITESS_MAIL_PASSWORD 에서만 읽는다(git 밖, 145 에서 손으로 넣음).
+- HITESS_MAIL_ANSWER_COPY(2026-12-09) = 답변 사본을 따로 받을 주소. 답변과 상태 변경 알림을 '[Hi-TESS 답변] 제목' 으로 그 주소에 한 통 더 보낸다.
   환경 변수가 있으면 그것이 먼저다. 암호는 화면, 로그, 예외 문구 어디에도 찍지 않는다.
 - 발송은 뒤의 스레드 하나가 차례로 한다. 글 저장은 큐에 넣기만 하고 돌아가므로 메일이 느리거나 실패해도 막히지 않는다.
   서버를 다시 시작하는 순간 큐에 남은 메일은 사라진다(드문 일이라 감수).
@@ -73,6 +74,7 @@ class Settings:
     sender: str = DEFAULT_SENDER
     ews: str = DEFAULT_EWS
     auth: str = "Negotiate"            # PowerShell Invoke-WebRequest -Credential 과 같은 방식. 안 되면 .env 에 NTLM
+    answer_copy: tuple = ()            # 답변 사본을 따로 받을 주소(HITESS_MAIL_ANSWER_COPY, 쉼표로 여럿, 2026-12-09)
 
     @property
     def ready(self) -> bool:
@@ -104,7 +106,20 @@ def load_settings(path: Path = ENV_FILE, environ: dict | None = None) -> Setting
     return Settings(user=env.get("HITESS_MAIL_USER", "").strip(), password=env.get("HITESS_MAIL_PASSWORD", ""),
                     sender=env.get("HITESS_MAIL_ADDRESS", "").strip() or DEFAULT_SENDER,
                     ews=env.get("HITESS_MAIL_EWS", "").strip() or DEFAULT_EWS,
-                    auth=auth if auth in ("Negotiate", "NTLM") else "Negotiate")
+                    auth=auth if auth in ("Negotiate", "NTLM") else "Negotiate",
+                    answer_copy=answer_copy_addresses(env.get("HITESS_MAIL_ANSWER_COPY", "")))
+
+
+def answer_copy_addresses(raw: str) -> tuple:
+    """HITESS_MAIL_ANSWER_COPY → 주소들(모양이 틀린 값은 뺀다). 주소는 공개 저장소에 두지 않으려고 145 .env 에만 적는다."""
+    from .board import EMAIL_RE
+
+    out = []
+    for part in (raw or "").replace(";", ",").split(","):
+        addr = part.strip().lower()
+        if addr and len(addr) <= 254 and EMAIL_RE.fullmatch(addr) and addr not in out:
+            out.append(addr)
+    return tuple(out)
 
 
 # ── EWS ────────────────────────────────────────────────────────────────
@@ -481,8 +496,11 @@ def reply_mail(post: dict, author_name: str, content: str, link: str, images=(),
     return subject, page, picked + ([logo] if logo else [])
 
 
+COPY_TAG = "[Hi-TESS 답변]"          # 관리자가 따로 받는 답변 사본의 제목 머리(2026-12-09 사용자 지정)
+
+
 def answer_mail(post: dict, dev_name: str, content: str, link: str, images=(), old_status: str = "", new_status: str = "",
-                when: str = "", notes=()) -> tuple[str, str, list]:
+                when: str = "", notes=(), copy_of: str | None = None) -> tuple[str, str, list]:
     """개발자 답변이나 상태 변경을 요청한 사람에게 알린다 → (제목, HTML, 첨부).
     notes = 글에 연결된 업데이트 안내(board.note_links). 있으면 본문 아래 '반영된 업데이트 안내' 칸을 넣는다(2026-12-09)."""
     title = post.get("title", "")
@@ -495,6 +513,9 @@ def answer_mail(post: dict, dev_name: str, content: str, link: str, images=(), o
     else:
         subject = f"{SUBJECT_TAG} 요청하신 글의 처리 상태가 '{new_status}'(으)로 바뀌었습니다: {title}"
         lead = f'{f"<b>{_esc(author)}</b>님, " if author else ""}요청하신 글의 처리 상태가 바뀌었습니다.'
+    if copy_of is not None:              # 관리자 사본(2026-12-09): 보낸 편지함을 열지 않아도 무엇을 누구에게 보냈는지 보이게
+        subject = f"{COPY_TAG} {title}"
+        lead = f'{_esc(copy_of)} 보낸 답변입니다.'
     if changed:
         lead += (f'<div style="margin-top:8px;font-size:13.5px;color:#4E5359">처리 상태 '
                  f'<span style="color:#90959C">{_esc(old_status or "접수")}</span> &rarr; '
