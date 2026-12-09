@@ -196,6 +196,31 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .composer textarea{min-height:130px}
 .c-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .c-foot .hint{flex:1;min-width:200px}
+/* 답변 참조(2026-12-09, 관리자 답변 칸): 고른 회원은 칩, 찾은 회원은 입력 칸 아래 목록 */
+.cc{position:relative;display:grid;grid-template-columns:auto 1fr;align-items:start;gap:6px 12px}
+.cc-label{padding-top:8px;font-size:13px;font-weight:600;color:var(--n-700)}
+.cc-box{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:38px;padding:4px 8px;border:1px solid var(--n-250);border-radius:8px;background:var(--n-0);cursor:text}
+.cc-box:focus-within{border-color:var(--brand-ring);box-shadow:0 0 0 3px var(--brand-subtle)}
+.cc-chips{display:contents;list-style:none;margin:0;padding:0}
+.cc-chips li{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 4px 0 10px;border-radius:999px;background:var(--brand-subtle);color:var(--brand);font-size:13px;font-weight:500}
+.cc-chips small{margin-left:5px;font-size:12px;font-weight:400;color:var(--n-600)}
+.cc-chips button{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:none;color:var(--n-500);cursor:pointer}
+.cc-chips button:hover{background:var(--brand-muted);color:var(--brand)}
+.cc-chips button svg{width:12px;height:12px}
+.cc-box input{flex:1;min-width:160px;height:28px;padding:0 2px;border:0;outline:0;background:none;font-size:14px;box-shadow:none}
+.cc-box input:disabled{background:none}
+#cc-input,#cc-input:hover,#cc-input:focus,#cc-input:focus-visible{border:0;outline:none;box-shadow:none}   /* 테두리는 바깥 상자(.cc-box:focus-within)가 그린다 */
+.cc .hint{grid-column:2}
+.cc-list{position:absolute;left:calc(var(--cc-label, 40px) + 12px);right:0;top:calc(100% - 22px);z-index:20;max-height:264px;overflow-y:auto;margin:0;padding:4px;list-style:none;border-radius:8px;background:var(--n-0);box-shadow:0 12px 28px rgba(0,22,51,.16),0 0 0 1px rgba(0,22,51,.08)}
+.cc-list li{display:flex;align-items:baseline;gap:8px;padding:8px 10px;border-radius:6px;font-size:14px;cursor:pointer}
+.cc-list li small{font-size:12.5px;color:var(--n-500)}
+.cc-list li .eid{margin-left:auto;font-size:12px;color:var(--n-400);font-variant-numeric:tabular-nums}
+.cc-list li[aria-selected="true"],.cc-list li:hover{background:var(--n-50)}
+.cc-list li.empty{cursor:default;color:var(--n-500)}
+.cc-list li.empty:hover{background:none}
+.post .cc-note{display:flex;align-items:center;gap:6px;margin:-4px 0 0;padding:0 20px 14px;font-size:12.5px;color:var(--n-500)}
+.post > header + .cc-note{padding-top:14px;margin:0}
+.cc-note svg{width:14px;height:14px;flex:none}
 .keys{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--n-500);white-space:nowrap}
 kbd{display:inline-block;min-width:22px;padding:1px 6px;border:1px solid var(--n-250);border-bottom-width:2px;border-radius:5px;background:var(--n-50);
   font-family:var(--mono);font-size:11px;line-height:16px;color:var(--n-700);text-align:center}
@@ -561,6 +586,8 @@ ICON_X = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wid
           '<path d="M6 6l12 12M18 6 6 18"/></svg>')
 ICON_TRASH = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
               'aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>')
+ICON_MAIL = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+             'aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>')
 
 
 def _initial(name: str) -> str:
@@ -572,8 +599,13 @@ ICON_EDIT = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
              'aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>')
 
 
+def _cc_names(cc) -> str:
+    return ", ".join(esc(p.get("name") or p.get("employee_id") or "") + (f'({esc(p["department"])})' if p.get("department") else "")
+                     for p in cc or [])
+
+
 def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: bool, pics: list[dict] | None = None,
-                remove: str = "", edit: str = "", edited: str = "", real: str = "") -> str:
+                remove: str = "", edit: str = "", edited: str = "", real: str = "", cc=None) -> str:
     """대화 한 칸: 왼쪽 동그라미(이름 첫 글자, Hi-TESS 는 네이비)와 글 상자. 동그라미들은 세로선(.turns::before)으로 이어진다.
     edit = 고치기 주소(남긴 사람에게만), edited = 고친 때, real = Hi-TESS 답변의 실제 답변자(관리자 화면에만)."""
     who = f'<b>{esc(name)}</b>' + (f'<span class="dept">{esc(dept)}</span>' if dept else "")
@@ -594,9 +626,28 @@ def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: 
               f'<button class="btn danger" type="submit">지우기</button></form></details>')
     ed = f'<a class="ed" href="{esc(edit)}" title="고치기" aria-label="이 글 고치기">{ICON_EDIT}</a>' if edit else ""
     cls = ("post" + (" dev" if dev else "") + (" can-rm" if rm else "") + (" can-ed" if ed else ""))
+    # 참조로 메일을 함께 받은 사람(2026-12-09, 관리자 화면에만)
+    ccl = (f'<p class="cc-note" title="관리자에게만 보입니다">{ICON_MAIL}참조 메일 {_cc_names(cc)}</p>') if cc else ""
     return (f'<div class="turn{" dev" if dev else ""}"><span class="av" aria-hidden="true">{esc(_initial(name))}</span>'
             f'<article class="{cls}"><header>{who}{tag}{mark}<time>{esc(stamp)}</time></header>'
-            f'{ed}{rm}{text}{shots}</article></div>')
+            f'{ed}{rm}{text}{shots}{ccl}</article></div>')
+
+
+def _cc_field(cc: list[dict], mine: bool) -> str:
+    """관리자 답변 칸의 '참조'(2026-12-09): Hi-TESS 회원을 이름, 부서, 사번으로 찾아 고른다. 고른 사번은 숨은 칸 cc 에 쉼표로.
+    처음에는 이 글에서 마지막으로 보낸 참조로 채운다. 찾기와 고르기는 CC_SCRIPT 가 맡는다(스크립트가 없으면 채운 값만 보낸다)."""
+    chips = "".join(f'<li data-id="{esc(p["employee_id"])}"><span>{esc(p.get("name") or p["employee_id"])}'
+                    + ('<small>' + esc(p.get("department") or "") + '</small>' if p.get("department") else "") + '</span>'
+                    f'<button type="button" aria-label="{esc(p.get("name") or p["employee_id"])} 빼기" title="빼기">{ICON_X}</button></li>'
+                    for p in cc)
+    who = "참조자에게만" if mine else "작성자에게 가는 답변 메일을 참조로 함께"
+    return (f'<div class="cc" data-cc data-max="{board_mod.CC_MAX}"><label class="cc-label" for="cc-input">참조</label>'
+            f'<div class="cc-box"><ul class="cc-chips" aria-label="참조로 고른 회원">{chips}</ul>'
+            f'<input id="cc-input" type="text" autocomplete="off" placeholder="이름, 부서, 사번으로 찾기" maxlength="40" role="combobox" '
+            f'aria-expanded="false" aria-controls="cc-list" aria-autocomplete="list" aria-describedby="cc-hint"></div>'
+            f'<ul class="cc-list" id="cc-list" role="listbox" aria-label="찾은 회원" hidden></ul>'
+            f'<input type="hidden" name="cc" value="{esc(",".join(p["employee_id"] for p in cc))}">'
+            f'<p class="hint" id="cc-hint">{who} 받습니다. Hi-TESS 회원만, {board_mod.CC_MAX}명까지.</p></div>')
 
 
 IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp"
@@ -662,12 +713,93 @@ document.querySelectorAll('form[data-pics]').forEach(function (box) {
   form.addEventListener('dragleave', function (e) { if (!form.contains(e.relatedTarget)) form.classList.remove('dropping'); });
   form.addEventListener('drop', function (e) { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); form.classList.remove('dropping'); add(e.dataTransfer.files); } });
 });
+// 답변 참조(2026-12-09): Hi-TESS 회원을 찾아 고른다. 고른 사번은 숨은 칸 cc 에 쉼표로 넣는다
+document.querySelectorAll('[data-cc]').forEach(function (box) {
+  var input = box.querySelector('#cc-input'), list = box.querySelector('.cc-list'), chips = box.querySelector('.cc-chips'),
+      hidden = box.querySelector('input[name=cc]'), MAX = parseInt(box.getAttribute('data-max'), 10) || 5,
+      timer = 0, seq = 0, rows = [], active = -1;
+  box.style.setProperty('--cc-label', box.querySelector('.cc-label').offsetWidth + 'px');
+  box.querySelector('.cc-box').addEventListener('click', function (e) { if (e.target === this) input.focus(); });
+  function ids() { return Array.prototype.map.call(chips.children, function (li) { return li.getAttribute('data-id'); }); }
+  function sync() {
+    hidden.value = ids().join(',');
+    var full = chips.children.length >= MAX;
+    input.disabled = full;
+    input.placeholder = full ? MAX + '명까지 고를 수 있습니다' : (chips.children.length ? '더 찾기' : '이름, 부서, 사번으로 찾기');
+  }
+  function close() { list.hidden = true; list.innerHTML = ''; rows = []; active = -1; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
+  function chip(p) {
+    var li = document.createElement('li'), name = document.createElement('span'), x = document.createElement('button');
+    li.setAttribute('data-id', p.employee_id);
+    name.textContent = p.name || p.employee_id;
+    if (p.department) { var s = document.createElement('small'); s.textContent = p.department; name.appendChild(s); }
+    x.type = 'button'; x.innerHTML = '__ICON_X__'; x.title = '빼기'; x.setAttribute('aria-label', (p.name || p.employee_id) + ' 빼기');
+    li.appendChild(name); li.appendChild(x); chips.appendChild(li);
+  }
+  chips.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    b.parentNode.remove(); sync(); input.focus();
+  });
+  function pick(i) {
+    var p = rows[i]; if (!p) return;
+    if (ids().indexOf(p.employee_id) < 0 && chips.children.length < MAX) chip(p);
+    input.value = ''; close(); sync(); if (!input.disabled) input.focus();
+  }
+  function mark(i) {
+    active = i;
+    Array.prototype.forEach.call(list.children, function (li, k) { li.setAttribute('aria-selected', k === i ? 'true' : 'false'); });
+    if (i >= 0 && list.children[i]) { input.setAttribute('aria-activedescendant', list.children[i].id); list.children[i].scrollIntoView({ block: 'nearest' }); }
+  }
+  function show(found, down) {
+    var have = ids();
+    rows = found.filter(function (p) { return have.indexOf(p.employee_id) < 0; });
+    list.innerHTML = '';
+    if (!rows.length) {
+      var li = document.createElement('li'); li.className = 'empty';
+      li.textContent = down ? '회원 목록을 불러오지 못했습니다. 잠시 뒤 다시 찾아 주세요.' : '찾은 회원이 없습니다.';
+      list.appendChild(li);
+    }
+    rows.forEach(function (p, i) {
+      var li = document.createElement('li'), b = document.createElement('b'), eid = document.createElement('span');
+      li.id = 'cc-opt-' + i; li.setAttribute('role', 'option');
+      b.textContent = p.name || p.employee_id; li.appendChild(b);
+      if (p.department) { var s = document.createElement('small'); s.textContent = p.department; li.appendChild(s); }
+      eid.className = 'eid'; eid.textContent = p.employee_id; li.appendChild(eid);
+      li.addEventListener('mousedown', function (e) { e.preventDefault(); pick(i); });
+      list.appendChild(li);
+    });
+    list.hidden = false; input.setAttribute('aria-expanded', 'true'); mark(rows.length ? 0 : -1);
+  }
+  input.addEventListener('input', function () {
+    clearTimeout(timer);
+    seq++; close();     // 검색어가 바뀌면 지난 결과를 바로 버린다(곧바로 Enter 를 눌러 지난 결과의 사람이 들어가지 않게)
+    var q = input.value.trim();
+    if (!q) return;
+    timer = setTimeout(function () {
+      var mine = ++seq;
+      fetch('/board/members?q=' + encodeURIComponent(q), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : { rows: [], down: true }; })
+        .catch(function () { return { rows: [], down: true }; })
+        .then(function (d) { if (mine === seq && input.value.trim()) show(d.rows || [], d.down); });
+    }, 200);
+  });
+  input.addEventListener('keydown', function (e) {
+    if (e.isComposing) return;
+    if (e.key === 'ArrowDown' && rows.length) { e.preventDefault(); mark((active + 1) % rows.length); }
+    else if (e.key === 'ArrowUp' && rows.length) { e.preventDefault(); mark((active - 1 + rows.length) % rows.length); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (active >= 0) pick(active); }   // 참조 칸의 Enter 는 답변을 보내지 않는다
+    else if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); close(); }
+    else if (e.key === 'Backspace' && !input.value && chips.lastElementChild) { chips.lastElementChild.remove(); sync(); }
+  });
+  input.addEventListener('blur', function () { setTimeout(close, 120); });
+  sync();
+});
 </script>""".replace("__IMAGE_MAX__", str(board_mod.IMAGE_MAX)).replace("__IMAGES_PER_POST__", str(board_mod.IMAGES_PER_POST)).replace("__ICON_X__", ICON_X)
 
 
 def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: list[dict] | None = None, error: str = "",
                draft: str = "", files: list[dict] | None = None, mail: dict | None = None, votes: tuple[int, bool] | None = None,
-               notes: list[dict] | None = None, linker: bool = False, choices: dict | None = None) -> bytes:
+               notes: list[dict] | None = None, linker: bool = False, choices: dict | None = None, cc: list[dict] | None = None) -> bytes:
     replies = replies or []
     notes = notes or []
     by_reply: dict = {}
@@ -683,6 +815,8 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
         if r["kind"] == "status":
             word = with_ro(r["content"])[len(r["content"]):]
             who = f' <span class="real" title="실제로 바꾼 사람, 관리자에게만 보입니다">({esc(real)})</span>' if real else ""
+            if is_dev and r.get("cc"):
+                who += f' <span class="real" title="관리자에게만 보입니다">참조 메일 {_cc_names(r["cc"])}</span>'
             blocks.append(f'<div class="turn ev"><span class="av" aria-hidden="true">{ICON_FLAG}</span>'
                           f'<p class="event"><span>{esc(board_mod.ANSWER_NAME)}가 처리 상태를 {status_badge(r["content"])}{word} 바꿨습니다{who}</span>'
                           f'<time>{esc(r["created_at"])}</time></p></div>')
@@ -695,7 +829,7 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
                                   bool(r["is_dev"]), by_reply.get(r["id"]) if r["id"] else None,
                                   remove=f'/board/{post["id"]}/reply/{int(r["id"])}/delete' if can_rm else "",
                                   edit=f'/board/{post["id"]}/reply/{int(r["id"])}/edit' if can_ed else "",
-                                  edited=r.get("edited_at") or "", real=real))
+                                  edited=r.get("edited_at") or "", real=real, cc=r.get("cc") if is_dev and r["is_dev"] else None))
     flash = f'<p class="done" role="status">{esc(note)}</p>' if note else ""
     err = f'<p class="err" role="alert" id="composer-error">{esc(error)}</p>' if error else ""
     focus = " autofocus" if error else ""      # 저장 오류는 답변 칸 안에 뜨므로 그 칸으로 바로 내려간다(P0, 2026-12-03)
@@ -714,7 +848,7 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
                     f'<label class="sr" for="reply-body">{heading} 내용</label>'
                     f'<textarea id="reply-body" name="content" maxlength="{board_mod.ANSWER_MAX}" placeholder="{esc(ph)}" data-submit{focus}'
                     f'{" aria-describedby=composer-error" if error else ""}>{esc(draft)}</textarea>'
-                    f'{PICK_LIST}'
+                    f'{PICK_LIST}{_cc_field(cc or [], mine) if is_dev else ""}'
                     f'<div class="c-foot">{_pick_button("reply-images")}<span class="hint">{hint}</span>'
                     f'<span class="keys" aria-hidden="true"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span>'
                     f'<button class="btn" type="submit">{button}</button></div></form>')

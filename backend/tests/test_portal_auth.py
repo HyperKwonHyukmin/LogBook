@@ -75,3 +75,25 @@ def test_states_new_and_pending_still_get_cookie(client, monkeypatch):
     wb_put("A355555", name="대기자", active=True, department="구조시스템연구실")
     body = client.get("/api/portal/whoami", headers={"X-Portal-Token": token}).json()
     assert body["state"] == "member" and body["department"] == "구조시스템연구실"
+
+
+def test_members_for_board_cc(client, make_user):
+    """게시판 답변 참조 고르기(2026-12-09): 관리자만, 활성 회원을 이름, 부서, 사번으로 찾는다. 메일 주소는 주지 않는다."""
+    from conftest import wb_put
+
+    make_user("A300001", level=3)
+    make_user("A300002", level=2)
+    wb_put("A300010", name="김선체", department="선체설계부")
+    wb_put("A300011", name="김의장", department="의장설계부")
+    wb_put("A300012", name="김대기", department="선체설계부", active=False)
+    admin = {"X-Portal-Token": portal_auth.sign("A300001", 1)}
+    rows = client.get("/api/portal/members", params={"q": "김"}, headers=admin).json()["rows"]
+    assert [r["employee_id"] for r in rows] == ["A300010", "A300011"]               # 승인 대기(비활성)는 빠진다
+    assert set(rows[0]) == {"employee_id", "name", "department"}
+    assert [r["name"] for r in client.get("/api/portal/members", params={"q": "선체설계"}, headers=admin).json()["rows"]] == ["김선체"]
+    assert client.get("/api/portal/members", params={"q": " "}, headers=admin).json()["rows"] == []
+    got = client.get("/api/portal/members", params={"ids": "a300011,A300012,A399999"}, headers=admin).json()["rows"]
+    assert [r["employee_id"] for r in got] == ["A300011"]                               # 사번 확인: 활성 회원만
+    member = {"X-Portal-Token": portal_auth.sign("A300002", 1)}
+    assert client.get("/api/portal/members", params={"q": "김"}, headers=member).status_code == 403
+    assert client.get("/api/portal/members", params={"q": "김"}).status_code == 401

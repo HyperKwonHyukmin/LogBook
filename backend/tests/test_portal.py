@@ -638,11 +638,17 @@ def mail_outbox(tmp_path):
     import io
 
     from app.portal import mailer as mailer_mod
-    box = []
-    m = mailer_mod.Mailer(mailer_mod.Settings(user="u@test", password="p"),
-                          send=lambda s, subj, body, to, att=(): box.append((subj, body, to, att)),
-                          log_file=tmp_path / "mail.log", out=io.StringIO(), resolve=lambda s, eid: f"{eid.lower()}@hd.test")
+    box, ccs = [], []
+
+    def send(s, subj, body, to, att=(), cc=()):
+        box.append((subj, body, to, att))
+        ccs.append(list(cc))
+
+    m = mailer_mod.Mailer(mailer_mod.Settings(user="u@test", password="p"), send=send,
+                          log_file=tmp_path / "mail.log", out=io.StringIO(),
+                          resolve=lambda s, eid: None if eid == "A8" else f"{eid.lower()}@hd.test")
     m.box = box
+    m.ccs = ccs                       # 메일마다 참조 주소(2026-12-09)
     return m
 
 
@@ -666,6 +672,7 @@ def member_server(tmp_path, monkeypatch, mail_outbox):
     page.write_text("[{{DOWNLOADS}}]", encoding="utf-8")
     people = {
         "admin": {"state": "member", "employee_id": "A1", "name": "관리자", "department": "구조시스템연구실", "level": 3, "is_admin": True},
+        "down-admin": {"state": "member", "employee_id": "A1", "name": "관리자", "department": "구조시스템연구실", "level": 3, "is_admin": True},
         "kim": {"state": "member", "employee_id": "A2", "name": "<김>", "department": "선체설계부", "level": 2, "is_admin": False},
         "lee": {"state": "member", "employee_id": "A3", "name": "이", "department": "선체설계부", "level": 2, "is_admin": False},
         "wait": {"state": "pending", "employee_id": "A4", "name": "대기", "department": "", "level": 0, "is_admin": False},
@@ -842,6 +849,63 @@ def test_board_mail_new_post_and_user_reply_only(member_server, mail_outbox):
     assert "화면 번호는 3" in mail_outbox.box[1][1]
     assert "고쳤습니다" in mail_outbox.box[2][1] and "&rarr; <b" in mail_outbox.box[2][1] and ">완료</b>" in mail_outbox.box[2][1]
     assert ">보류</b>" in mail_outbox.box[3][1] and ">완료</span>" in mail_outbox.box[3][1]                   # 완료 → 보류
+
+
+def test_board_reply_cc_members(member_server, mail_outbox, monkeypatch):
+    """답변 참조(2026-12-09): 관리자가 고른 Hi-TESS 회원이 작성자 메일의 참조로 받는다. 찾기와 저장 전 확인은 LogBook 에 묻는다."""
+    port, store, _ = member_server
+    people = {"A6": {"employee_id": "A6", "name": "박참조", "department": "의장설계부"},
+              "A7": {"employee_id": "A7", "name": "최참조", "department": ""},
+              "A8": {"employee_id": "A8", "name": "주소없음", "department": ""},
+              "A2": {"employee_id": "A2", "name": "<김>", "department": "선체설계부"}}
+    asked = []
+
+    def fake_members(url, token, q="", ids=(), timeout=3.0):
+        asked.append((url, token, q, tuple(ids)))
+        if token == "down-admin":
+            return "down", []
+        if ids:
+            return "ok", [people[e] for e in ids if e in people]
+        return "ok", [p for p in people.values() if q in p["name"]]
+
+    monkeypatch.setattr(portal, "fetch_members", fake_members)
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "참조 시험", "content": "c"}, "kim")[0] == 302
+    mail_outbox.drain()
+    mail_outbox.box.clear()
+    mail_outbox.ccs.clear()
+    # 찾기: 관리자만(LogBook 주소는 whoami 옆 /members, 쿠키 값을 그대로 넘긴다)
+    status, headers, raw = _get_raw(port, "/board/members?q=%EB%B0%95", "admin")
+    assert status == 200 and json.loads(raw.decode("utf-8"))["rows"] == [people["A6"]] and "no-store" in headers["Cache-Control"]
+    assert asked[-1][:3] == ("http://lb.test/members", "admin", "박")
+    assert _get_raw(port, "/board/members?q=x", "kim")[0] == 403
+    _, _, page = _lab(port, "/board/1", "admin")
+    assert 'name="cc" value=""' in page and 'id="cc-input"' in page
+    assert 'id="cc-input"' not in _lab(port, "/board/1", "kim")[2]                     # 작성자 덧붙이기 칸에는 참조가 없다
+    # 회원이 아닌 사번은 저장 전에 되돌린다(답변도 저장하지 않음)
+    status, _, text = _post(port, "/board/1/reply", {"content": "답", "cc": "A6,A9"}, "admin")
+    assert status == 400 and "A9" in text and "답" in text and 'name="cc" value="A6"' in text and len(store.replies(1)) == 0
+    assert _post(port, "/board/1/reply", {"content": "답", "cc": "A1,A2,A3,A4,A5,A6"}, "admin")[0] == 400   # 5명까지
+    # 보내기: 작성자(A2)는 받는 사람, 참조 둘(작성자를 참조에 넣어도 한 번만), 주소록에 없는 A8 은 빼고 보낸다
+    assert _post(port, "/board/1/reply", {"content": "확인했습니다", "cc": "a6, A7,A2,A8"}, "admin")[0] == 302
+    mail_outbox.drain()
+    assert [m[2] for m in mail_outbox.box] == [["a2@hd.test"]] and mail_outbox.ccs == [["a6@hd.test", "a7@hd.test"]]
+    assert "참조 A8" in mail_outbox._log_file.read_text(encoding="utf-8")
+    dev = [r for r in store.replies(1) if r["is_dev"]][-1]
+    assert [p["employee_id"] for p in dev["cc"]] == ["A6", "A7", "A2", "A8"]
+    # 다음 답변 칸은 지난 참조로 채우고, 기록은 관리자에게만 보인다
+    _, _, page = _lab(port, "/board/1", "admin")
+    assert 'name="cc" value="A6,A7,A2,A8"' in page and "참조 메일 박참조(의장설계부), 최참조" in page
+    assert "참조 메일" not in _lab(port, "/board/1", "kim")[2] and "박참조" not in _lab(port, "/board/1", "kim")[2]
+    # 비우고 보내면 다음 칸도 비고 참조 없이 간다. 옆 칸 '상태 바꾸기'는 지난 참조를 지우지 않는다
+    assert _post(port, "/board/1/reply", {"content": "두 번째", "cc": ""}, "admin")[0] == 302
+    assert _post(port, "/board/1/reply", {"content": "세 번째", "cc": "A6"}, "admin")[0] == 302
+    assert _post(port, "/board/1/reply", {"only_status": "1", "status": "진행 중"}, "admin")[0] == 302
+    mail_outbox.drain()
+    assert mail_outbox.ccs[1:] == [[], ["a6@hd.test"], []]
+    assert 'name="cc" value="A6"' in _lab(port, "/board/1", "admin")[2]
+    # LogBook 이 꺼져 있으면 참조를 확인할 수 없다고 되돌린다
+    status, _, text = _post(port, "/board/1/reply", {"content": "넷", "cc": "A6"}, "down-admin")
+    assert status == 400 and "LogBook 연결 실패" in text and 'name="cc" value="A6"' in text   # 고른 사람은 칸에 남는다
 
 
 def test_board_mail_state_only_for_admins(member_server, mail_outbox):

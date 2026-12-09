@@ -279,3 +279,29 @@ def test_mail_state_view():
     assert 'role="alert"' in warn and "메일 알림이 멈췄습니다" in warn and "HITESS_MAIL_PASSWORD" in warn and "3건" in warn
     assert "·" not in warn + ok
     assert "꺼짐" in views.mail_state({"state": "off"})
+
+
+def test_soap_message_cc():
+    """게시판 답변 참조(2026-12-09): 참조가 있으면 ToRecipients 바로 뒤에 CcRecipients, 없으면 칸이 없다."""
+    xml = mailer.soap_message("s", "b", ["k@hd.com"], cc=["p@hd.com", "q&lt;@hd.com"]).decode("utf-8")
+    assert "</t:ToRecipients><t:CcRecipients><t:Mailbox><t:EmailAddress>p@hd.com</t:EmailAddress></t:Mailbox>" in xml
+    assert "q&amp;lt;@hd.com" in xml and "<t:CcRecipients>" in xml
+    assert "CcRecipients" not in mailer.soap_message("s", "b", ["k@hd.com"]).decode("utf-8")
+
+
+def test_cc_lookup_error_does_not_cancel_mail(tmp_path):
+    """참조 한 사람의 주소록 조회가 실패해도(중복 결과, EWS 거절) 작성자와 나머지 참조자에게는 보낸다(2026-12-09 Codex 검토)."""
+    import io
+
+    sent = []
+
+    def resolve(s, eid):
+        if eid == "BAD":
+            raise mailer.MailError("ews", "주소록 찾기 실패")
+        return f"{eid.lower()}@hd.test"
+
+    m = mailer.Mailer(mailer.Settings(user="u", password="p"), send=lambda s, subj, body, to, att=(), cc=(): sent.append((to, list(cc))),
+                      log_file=tmp_path / "mail.log", out=io.StringIO(), resolve=resolve)
+    m.notify("s", "b", to_employee="A2", cc_employees=["BAD", "A6"])
+    m.drain()
+    assert sent == [(["a2@hd.test"], ["a6@hd.test"])] and "참조 BAD" in (tmp_path / "mail.log").read_text(encoding="utf-8")

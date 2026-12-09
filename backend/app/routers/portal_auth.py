@@ -156,3 +156,31 @@ def whoami(x_portal_token: str | None = Header(default=None), db: Session = Depe
     # 입구는 wb_admin 으로 판단한다
     return ({"state": "member"} | {key: out[key] for key in ("employee_id", "name", "department", "level", "is_admin")}
             | {"wb_admin": bool(wb.is_admin)})
+
+
+MEMBER_LIMIT = 15      # 참조 고르기 한 번에 보이는 사람 수
+MEMBER_IDS_MAX = 10
+
+
+@router.get("/members")
+def members(q: str = Query(default="", max_length=40), ids: str = Query(default="", max_length=200),
+            x_portal_token: str | None = Header(default=None), db: Session = Depends(get_db)):
+    """게시판 답변의 참조 고르기(2026-12-09). 메인 페이지(게시판)가 서버끼리 부른다. 관리자(whoami is_admin)만.
+
+    q = 이름, 사번, 부서의 일부 → WorkBench 활성 회원 최대 15명(이름 순). ids = 쉼표로 나눈 사번 → 그중 활성 회원만
+    (답변을 저장하기 전에 고른 사람이 아직 회원인지 확인). 메일 주소는 여기서 주지 않는다 — 메인 페이지가 보낼 때 사번으로
+    사내 주소록에서 찾는다(mailer.resolve_email)."""
+    me = whoami(x_portal_token, db)
+    if me.get("state") != "member" or not me.get("is_admin"):
+        raise HTTPException(status_code=403, detail="admin_required")
+    try:
+        if ids.strip():
+            want = [e.strip().upper() for e in ids.split(",") if e.strip()][:MEMBER_IDS_MAX]
+            found = wb_users.fetch_many(db, want)
+            rows = [found[e] for e in want if e in found and found[e].is_active]
+        else:
+            rows = wb_users.list_active(db, q, limit=MEMBER_LIMIT) if q.strip() else []
+    except wb_users.WbUnavailable:
+        raise HTTPException(status_code=503, detail="wb_unavailable")
+    return {"rows": [{"employee_id": u.employee_id, "name": u.name or u.employee_id, "department": u.department or ""}
+                     for u in rows]}

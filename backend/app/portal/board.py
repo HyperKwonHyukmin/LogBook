@@ -14,9 +14,13 @@ WorkBench 의 User Requests 를 없앨 예정이라(사용자 결정) 요청은 
 - 그림(2026-12-03): 글과 답변에 화면 캡처를 붙인다. 파일은 board.sqlite3 옆 board-files/<글 번호>/ 에, 목록은 files 표.
   PNG, JPEG, GIF, WEBP 만 받고 종류는 파일 앞 바이트로 정한다(브라우저가 보낸 이름과 종류는 믿지 않는다, SVG 는 스크립트가 들어갈 수 있어 받지 않음).
   ⚠ 이 폴더도 MySQL 백업에 들어가지 않는다 — board.sqlite3 와 같이 복사해 둔다.
+- 답변 참조(2026-12-09): 관리자 답변 칸에서 고른 Hi-TESS 회원이 작성자 메일의 참조로 함께 받는다. replies.cc 에
+  [{employee_id, name, department}] JSON. NULL 은 '참조 칸 없이 남긴 줄'(옆 칸 상태 바꾸기, 예전 줄), '[]' 는 참조를 비우고 보낸 답변.
+  다음 답변 칸은 마지막으로 참조 칸을 거친 줄의 값으로 미리 채운다(last_cc).
 """
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import threading
@@ -39,6 +43,7 @@ NOTE_SOURCES = {"wb": "WorkBench", "lb": "LogBook"}
 NOTE_PATHS = {"wb": "/wbupdates/", "lb": "/lbupdates/"}   # lb = 로그인 없는 공개 페이지(2026-12-07, lb_updates.py)
 IMAGE_MAX = 10 * 1024 * 1024        # 그림 한 장
 IMAGES_PER_POST = 6                 # 한 번에 붙이는 그림 수
+CC_MAX = 5                          # 답변 하나의 참조 인원(2026-12-09)
 # 답변 기다림: 마지막 대화가 Hi-TESS(개발자) 것이 아니다(대화가 없으면 예전 한 칸 답변으로 본다). r = requests 별칭
 WAITING_SQL = ("COALESCE((SELECT p.is_dev FROM replies p WHERE p.request_id = r.id AND p.deleted_at IS NULL "
                "ORDER BY p.id DESC LIMIT 1), r.answer != '') = 0")
@@ -137,6 +142,25 @@ def _now() -> str:
     return time.strftime("%Y-%m-%d %H:%M")
 
 
+def _dump_cc(cc: list[dict] | None) -> str | None:
+    """참조 목록 → 저장 글자(None 은 그대로 None). 사번, 이름, 부서만 남긴다."""
+    if cc is None:
+        return None
+    keep = [{"employee_id": str(p.get("employee_id") or "")[:30], "name": str(p.get("name") or "")[:50],
+             "department": str(p.get("department") or "")[:100]} for p in cc[:CC_MAX] if p.get("employee_id")]
+    return json.dumps(keep, ensure_ascii=False)
+
+
+def _load_cc(text) -> list[dict] | None:
+    if text is None:
+        return None
+    try:
+        value = json.loads(text)
+    except (TypeError, ValueError):
+        return []
+    return [p for p in value if isinstance(p, dict)] if isinstance(value, list) else []
+
+
 class Board:
     def __init__(self, path: Path = BOARD_FILE):
         self.path = path
@@ -150,7 +174,7 @@ class Board:
         if not self._ready:
             con.executescript(SCHEMA)
             # 옛 DB 에 나중에 생긴 칸을 더한다(답변 하나 지우기, 고치기 2026-12-03)
-            for table, cols in (("replies", ("deleted_at TEXT", "deleted_by TEXT NOT NULL DEFAULT ''", "edited_at TEXT")),
+            for table, cols in (("replies", ("deleted_at TEXT", "deleted_by TEXT NOT NULL DEFAULT ''", "edited_at TEXT", "cc TEXT")),
                                 ("requests", ("edited_at TEXT",))):
                 have = {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}
                 for col in cols:
@@ -226,17 +250,28 @@ class Board:
         """대화(오래된 것이 위). 예전 한 칸 답변이 있으면 맨 앞에 개발자 답변으로 끼운다."""
         with self._lock, self._open() as con:
             head = con.execute("SELECT answer, answered_at, answered_by FROM requests WHERE id = ?", (request_id,)).fetchone()
-            rows = [dict(r) for r in con.execute("SELECT id, created_at, author_id, author_name, is_dev, kind, content, edited_at FROM replies "
+            rows = [dict(r) for r in con.execute("SELECT id, created_at, author_id, author_name, is_dev, kind, content, edited_at, cc FROM replies "
                                                  "WHERE request_id = ? AND deleted_at IS NULL ORDER BY id", (request_id,)).fetchall()]
         if head and head["answer"]:
             rows.insert(0, {"id": 0, "created_at": head["answered_at"] or "", "author_id": head["answered_by"], "author_name": "",
-                            "is_dev": 1, "kind": "reply", "content": head["answer"], "edited_at": None})
+                            "is_dev": 1, "kind": "reply", "content": head["answer"], "edited_at": None, "cc": None})
+        for r in rows:
+            r["cc"] = _load_cc(r.get("cc"))
         return rows
 
+    def last_cc(self, request_id: int) -> list[dict]:
+        """다음 답변 칸에 미리 채울 참조(2026-12-09): 참조 칸을 거친 마지막 Hi-TESS 줄의 값. 비우고 보냈으면 빈 목록."""
+        with self._lock, self._open() as con:
+            row = con.execute("SELECT cc FROM replies WHERE request_id = ? AND is_dev = 1 AND cc IS NOT NULL AND deleted_at IS NULL "
+                              "ORDER BY id DESC LIMIT 1", (request_id,)).fetchone()
+        return (_load_cc(row["cc"]) or []) if row else []
+
     def reply(self, request_id: int, *, author_id: str, author_name: str, is_dev: bool, content: str, status: str = "",
-              images=()) -> int | None:
+              images=(), cc: list[dict] | None = None) -> int | None:
         """답변이나 덧붙임을 남긴다(그림만 있어도 된다). 개발자는 상태도 함께 바꿀 수 있다(바뀌면 대화에 기록).
+        cc = 관리자 답변 칸에서 고른 참조(None 이면 참조 칸 없이 남긴 것). 답변 줄이 생기면 그 줄에, 상태만 바꿨으면 상태 줄에 적는다.
         돌려주는 값: 지워진 글이면 None, 남긴 답변 번호, 상태만 바꿨으면 0."""
+        cc_text = _dump_cc(cc) if is_dev else None
         content = (content or "").strip().replace("\r\n", "\n")
         if len(content) > ANSWER_MAX:
             raise ValueError("content_too_long")
@@ -253,14 +288,15 @@ class Board:
             now = _now()
             reply_id = 0
             if content or pics:
-                cur = con.execute("INSERT INTO replies (request_id, created_at, author_id, author_name, is_dev, kind, content) "
-                                  "VALUES (?, ?, ?, ?, ?, 'reply', ?)", (request_id, now, author_id, author_name[:50], int(is_dev), content))
+                cur = con.execute("INSERT INTO replies (request_id, created_at, author_id, author_name, is_dev, kind, content, cc) "
+                                  "VALUES (?, ?, ?, ?, ?, 'reply', ?, ?)", (request_id, now, author_id, author_name[:50], int(is_dev), content, cc_text))
                 reply_id = int(cur.lastrowid or 0)
                 self._save_images(con, request_id, reply_id, author_id, now, pics)
             if change:
                 con.execute("UPDATE requests SET status = ? WHERE id = ?", (status, request_id))
-                con.execute("INSERT INTO replies (request_id, created_at, author_id, author_name, is_dev, kind, content) "
-                            "VALUES (?, ?, ?, ?, 1, 'status', ?)", (request_id, now, author_id, author_name[:50], status))
+                con.execute("INSERT INTO replies (request_id, created_at, author_id, author_name, is_dev, kind, content, cc) "
+                            "VALUES (?, ?, ?, ?, 1, 'status', ?, ?)", (request_id, now, author_id, author_name[:50], status,
+                                                                      None if reply_id else cc_text))
             return reply_id
 
     def _save_images(self, con, request_id: int, reply_id: int | None, author_id: str, now: str, pics) -> None:

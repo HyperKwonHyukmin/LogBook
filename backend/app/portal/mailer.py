@@ -112,10 +112,13 @@ def _xml(text: str) -> str:
     return escape(_CTRL_RE.sub("", text or ""))
 
 
-def soap_message(subject: str, body: str, to: list[str], attachments=(), html_body: bool = True) -> bytes:
+def soap_message(subject: str, body: str, to: list[str], attachments=(), html_body: bool = True, cc=()) -> bytes:
     """CreateItem(보내고 보낸 편지함에 사본). 본문은 HTML(사용자가 쓴 값은 html_page 가 이스케이프한다).
     attachments = [(이름, mime, 바이트, content_id)] — 본문의 <img src="cid:..."> 가 가리키는 그림(IsInline)."""
     rcpt = "".join(f"<t:Mailbox><t:EmailAddress>{_xml(a)}</t:EmailAddress></t:Mailbox>" for a in to)
+    # 참조(2026-12-09, 게시판 답변). EWS 스키마 순서상 ToRecipients 바로 뒤에 둔다
+    ccs = "".join(f"<t:Mailbox><t:EmailAddress>{_xml(a)}</t:EmailAddress></t:Mailbox>" for a in cc)
+    ccs = f"<t:CcRecipients>{ccs}</t:CcRecipients>" if ccs else ""
     files = "".join(f"<t:FileAttachment><t:Name>{_xml(name)}</t:Name><t:ContentType>{_xml(mime)}</t:ContentType>"
                     f"<t:ContentId>{_xml(cid)}</t:ContentId><t:IsInline>true</t:IsInline>"
                     f"<t:Content>{base64.b64encode(data).decode('ascii')}</t:Content></t:FileAttachment>"
@@ -130,7 +133,7 @@ def soap_message(subject: str, body: str, to: list[str], attachments=(), html_bo
            '<m:SavedItemFolderId><t:DistinguishedFolderId Id="sentitems"/></m:SavedItemFolderId>'
            f'<m:Items><t:Message><t:Subject>{_xml(subject)}</t:Subject>'
            f'<t:Body BodyType="{"HTML" if html_body else "Text"}">{_xml(body)}</t:Body>{files}'
-           f'<t:ToRecipients>{rcpt}</t:ToRecipients></t:Message></m:Items>'
+           f'<t:ToRecipients>{rcpt}</t:ToRecipients>{ccs}</t:Message></m:Items>'
            '</m:CreateItem></soap:Body></soap:Envelope>')
     return xml.encode("utf-8")
 
@@ -170,9 +173,9 @@ def _client(settings: Settings, host: str):
     return sspi.ClientAuth(settings.auth, auth_info=(user, domain, settings.password), targetspn=f"HTTP/{host}")
 
 
-def send_ews(settings: Settings, subject: str, body: str, to: list[str], attachments=()) -> None:
+def send_ews(settings: Settings, subject: str, body: str, to: list[str], attachments=(), cc=()) -> None:
     """한 통 보낸다. 실패하면 MailError."""
-    check_response(ews_call(settings, soap_message(subject, body, to, attachments)))
+    check_response(ews_call(settings, soap_message(subject, body, to, attachments, cc=cc)))
 
 
 EMPLOYEE_RE = re.compile(r"^[A-Za-z0-9._-]{2,30}$")
@@ -616,8 +619,9 @@ class Mailer:
         self._checker = threading.Thread(target=loop, name="portal-mail-check", daemon=True)
         self._checker.start()
 
-    def notify(self, subject: str, body: str, attachments=(), to_employee: str = "") -> bool:
-        """to_employee 가 없으면 Hi-TESS 메일함 자신(→ 관리자 규칙), 있으면 그 사번의 회사 주소로 보낸다."""
+    def notify(self, subject: str, body: str, attachments=(), to_employee: str = "", cc_employees=()) -> bool:
+        """to_employee 가 없으면 Hi-TESS 메일함 자신(→ 관리자 규칙), 있으면 그 사번의 회사 주소로 보낸다.
+        cc_employees = 참조로 함께 받을 사번(2026-12-09, 게시판 답변). 주소록에서 못 찾은 사람은 빼고 로그만 남긴다."""
         try:
             if not self.enabled:
                 return False
@@ -625,7 +629,7 @@ class Mailer:
                 self._mark_missed()
                 self.log("WARNING", f"보내지 않음(로그인 거부 뒤 멈춤): {subject}")
                 return False
-            self._queue.put_nowait((subject, body, list(attachments or []), to_employee))
+            self._queue.put_nowait((subject, body, list(attachments or []), to_employee, list(cc_employees or [])))
             with self._lock:
                 if self._thread is None or not self._thread.is_alive():
                     self._thread = threading.Thread(target=self._run, name="portal-mailer", daemon=True)
@@ -637,9 +641,17 @@ class Mailer:
             self.log("WARNING", f"알림 준비 실패({type(exc).__name__}): {subject}")
         return False
 
+
+    def _address(self, employee_id: str) -> str | None:
+        """사번 → 회사 주소(사내 주소록, 프로세스가 도는 동안 기억). 못 찾으면 None."""
+        address = self._emails.get(employee_id) or self._resolve(self.settings, employee_id)
+        if address:
+            self._emails[employee_id] = address
+        return address
+
     def _run(self) -> None:
         while True:
-            subject, body, attachments, to_employee = self._queue.get()
+            subject, body, attachments, to_employee, cc_employees = self._queue.get()
             try:
                 if self.blocked:
                     self._mark_missed()
@@ -647,15 +659,33 @@ class Mailer:
                     continue
                 started = time.monotonic()
                 to = [self.settings.sender]
+                cc: list[str] = []
+                for eid in cc_employees:
+                    try:                            # 참조 한 사람 때문에 메일 전체가 취소되지 않게(로그인 거부는 아래 발송에서 다시 걸린다)
+                        found = self._address(eid)
+                    except MailError as exc:
+                        if exc.kind == "auth":
+                            raise
+                        self.log("WARNING", f"참조 {eid} 의 주소를 찾다 실패해 참조에서 뺌({exc}): {subject}")
+                        continue
+                    if found and found not in cc:
+                        cc.append(found)
+                    elif not found:
+                        self.log("WARNING", f"참조 {eid} 의 메일 주소를 사내 주소록에서 찾지 못해 참조에서 뺌: {subject}")
                 if to_employee:
-                    address = self._emails.get(to_employee) or self._resolve(self.settings, to_employee)
-                    if not address:
+                    address = self._address(to_employee)
+                    if not address and not cc:
                         self.log("WARNING", f"{to_employee} 의 메일 주소를 사내 주소록에서 찾지 못해 보내지 않음: {subject}")
                         continue
-                    self._emails[to_employee] = address
-                    to = [address]
+                    if address:
+                        to = [address]
+                        cc = [a for a in cc if a != address]
+                    else:                           # 작성자 주소는 못 찾았지만 참조자에게는 보낸다
+                        self.log("WARNING", f"{to_employee} 의 메일 주소를 찾지 못해 참조자에게만 보냄: {subject}")
+                        to, cc = cc[:1], cc[1:]
+                extra = {"cc": cc} if cc else {}    # 참조가 없으면 예전 모양 그대로 부른다(시험의 가짜 send 호환)
                 try:
-                    self._send(self.settings, subject, body, to, attachments)
+                    self._send(self.settings, subject, body, to, attachments, **extra)
                 except MailError as exc:
                     keep = [a for a in attachments if a[3] == LOGO_CID]
                     if len(keep) == len(attachments) or exc.kind not in ("ews", "http"):
@@ -665,10 +695,10 @@ class Mailer:
                     note = ('<p style="font-family:Malgun Gothic,sans-serif;font-size:13px;color:#A34A07">'
                             '붙인 그림을 메일에 싣지 못했습니다. 게시판에서 보세요.</p>')
                     body = body.replace("</body>", note + "</body>", 1)
-                    self._send(self.settings, subject, body, to, keep)
+                    self._send(self.settings, subject, body, to, keep, **extra)
                 self._mark_ok()
                 self.log("INFO", f"보냄({time.monotonic() - started:.1f}초, 그림 {len(attachments)}장"
-                                 f"{', 작성자 ' + to_employee if to_employee else ''}): {subject}")
+                                 f"{', 작성자 ' + to_employee if to_employee else ''}{f', 참조 {len(cc)}명' if cc else ''}): {subject}")
             except MailError as exc:
                 self._mark_fail(exc.kind, str(exc), subject)
                 if exc.kind == "auth":

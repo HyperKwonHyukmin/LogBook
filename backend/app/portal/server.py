@@ -282,6 +282,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._doc(path[len("/docs/"):], send_body)
         if path in ("/lab", "/lab/", "/lab/council", "/lab/ops", "/lab/ops/", "/lab/strategy", "/lab/strategy/view", "/lab/logout", "/council"):
             return self._lab(path.rstrip("/") or "/lab", query, send_body)
+        if path == "/board/members":              # 답변 참조 고르기(관리자만, 2026-12-09)
+            return self._board_members(query, send_body)
         if re.fullmatch(r"/board/files/\d+", path):
             return self._board_file(int(path.rsplit("/", 1)[1]), query, send_body)
         if path in ("/board", "/board/", "/board/new") or re.fullmatch(r"/board/\d+(/edit|/reply/\d+/edit)?", path):
@@ -628,7 +630,27 @@ class Handler(BaseHTTPRequestHandler):
         return self._page(HTTPStatus.OK, views.board_post(post, user, font, note, self.board.replies(post["id"]),
                                                           files=self.board.files(post["id"]), mail=self._mail_state(user),
                                                           votes=self.board.votes(post["id"], by), notes=self.board.note_links(post["id"]),
-                                                          linker=linker, choices=self._note_choices() if linker else None), send_body)
+                                                          linker=linker, choices=self._note_choices() if linker else None,
+                                                          cc=self.board.last_cc(post["id"]) if user.get("is_admin") else None), send_body)
+
+    def _members_url(self) -> str:
+        """LogBook 회원 찾기 주소(whoami 주소와 같은 곳의 /members)."""
+        url = self.config.get().lab["whoami_url"]
+        return url.rsplit("/", 1)[0] + "/members" if url else ""
+
+    def _board_members(self, query: str, send_body: bool):
+        """답변 참조 고르기(2026-12-09): 관리자만. LogBook(/api/portal/members)에 서버끼리 묻고 [{employee_id, name, department}]."""
+        user = self._identify("/board", query, send_body)
+        if user is None:
+            return None
+        kind = "application/json; charset=utf-8"
+        if not user.get("is_admin"):
+            return self._send(HTTPStatus.FORBIDDEN, b'{"rows": []}', kind, send_body, "no-store")
+        from urllib.parse import parse_qs
+        q = (parse_qs(query).get("q") or [""])[0].strip()[:40]
+        state, rows = fetch_members(self._members_url(), read_cookie(self.headers.get("Cookie"), LAB_COOKIE), q=q)
+        body = json.dumps({"rows": rows, "down": state != "ok"}, ensure_ascii=False).encode("utf-8")
+        return self._send(HTTPStatus.OK, body, kind, send_body, "no-store")
 
     # ── 접속 통계(/stats) ──────────────────────────────────────────
     def _stats_body(self, query: str) -> bytes:
@@ -761,23 +783,33 @@ class Handler(BaseHTTPRequestHandler):
             content = form.get("content", form.get("answer", ""))
             if is_admin and form.get("only_status") == "1" and form.get("status", "") == post["status"]:   # 옆 칸 '상태 바꾸기'에서 그대로 누름
                 return self._redirect(f"/board/{post['id']}?done=status_same")
+            # 참조(2026-12-09): 관리자 답변 칸에서 고른 회원. 옆 칸 '상태 바꾸기'에는 참조 칸이 없다(None = 참조 칸을 거치지 않음)
+            cc, cc_error = (None, "") if not is_admin or form.get("only_status") == "1" else self._check_cc(form.get("cc", ""))
+
+            def again(text: str):
+                return self._page(HTTPStatus.BAD_REQUEST, views.board_post(post, user, font, replies=self.board.replies(post["id"]), files=self.board.files(post["id"]),
+                                                                          error=text, draft=content, votes=self.board.votes(post["id"], by),
+                                                                          cc=cc if is_admin else None), True)
+            if cc_error:
+                return again(cc_error + (" 그림은 다시 붙여 주세요." if form.get("_images") else ""))
             try:
                 images = form.get("_images") or []
                 saved = self.board.reply(post["id"], author_id=by, author_name=str(user.get("name") or ""), is_dev=is_admin,
-                                         content=content, status=form.get("status", "") if is_admin else "", images=images)
+                                         content=content, status=form.get("status", "") if is_admin else "", images=images, cc=cc)
             except ValueError as exc:
                 text = {**BOARD_ERRORS, "content_empty": "내용을 적거나 그림을 붙여 주세요." + (" 상태만 바꾸려면 다른 상태를 고르세요." if is_admin else ""),
                         "status": "상태를 다시 골라 주세요."}.get(str(exc), "입력을 다시 확인해 주세요.") + (" 그림은 다시 붙여 주세요." if form.get("_images") else "")
-                return self._page(HTTPStatus.BAD_REQUEST, views.board_post(post, user, font, replies=self.board.replies(post["id"]), files=self.board.files(post["id"]),
-                                                                          error=text, draft=content, votes=self.board.votes(post["id"], by)), True)
+                return again(text)
             if saved is None:                    # 그 사이 지워졌다
                 return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "그 사이 지워진 요청이라 저장하지 못했습니다.", user, font), True)
             if not is_admin and saved:           # 작성자 덧붙임 → 관리자(Hi-TESS 메일함 규칙)
                 self._notify_reply(post, str(user.get("name") or ""), content, saved)
-            elif is_admin and post["author_id"] != by:   # 개발자 답변이나 상태 변경 → 요청한 사람(2026-12-03)
+            elif is_admin and (post["author_id"] != by or cc):   # 개발자 답변이나 상태 변경 → 요청한 사람(2026-12-03), 참조자(2026-12-09)
                 new_status = form.get("status", "")
                 self._notify_author(post, str(user.get("name") or ""), content, saved,
-                                    new_status if new_status in board_mod.STATUSES and new_status != post["status"] else "")
+                                    new_status if new_status in board_mod.STATUSES and new_status != post["status"] else "",
+                                    cc=[p["employee_id"] for p in cc or [] if p["employee_id"] != post["author_id"]],
+                                    to_author=post["author_id"] != by)
             new_status = form.get("status", "") if is_admin else ""
             changed = new_status in board_mod.STATUSES and new_status != post["status"]
             if not saved:                        # 상태만 바꿨다
@@ -790,14 +822,39 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect("/board?done=deleted")
         return self._not_found(True)
 
-    def _notify_author(self, post: dict, dev_name: str, content: str, reply_id: int, new_status: str) -> None:
+    def _check_cc(self, raw: str) -> tuple[list[dict], str]:
+        """답변 칸의 참조(쉼표로 나눈 사번) → ([{employee_id, name, department}], 오류 문구). 저장 전에 아직 회원인지 LogBook 에 묻는다."""
+        want = list(dict.fromkeys(e.strip().upper() for e in str(raw or "").split(",") if e.strip()))
+        if not want:
+            return [], ""
+        if len(want) > board_mod.CC_MAX or not all(mailer_mod.EMPLOYEE_RE.fullmatch(e) for e in want):
+            return [], f"참조는 {board_mod.CC_MAX}명까지 고를 수 있습니다."
+        state, rows = fetch_members(self._members_url(), read_cookie(self.headers.get("Cookie"), LAB_COOKIE), ids=want)
+        if state != "ok":    # 고른 사람은 칸에 그대로 남긴다(다시 보낼 때 다시 확인한다)
+            return ([{"employee_id": e, "name": e, "department": ""} for e in want],
+                    "참조자가 회원인지 확인하지 못했습니다(LogBook 연결 실패). 잠시 뒤 다시 보내거나 참조를 비우고 보내 주세요.")
+        found = {r["employee_id"]: r for r in rows}
+        missing = [e for e in want if e not in found]
+        picked = [found[e] for e in want if e in found]
+        if missing:
+            return picked, f"참조에서 Hi-TESS 회원이 아닌 사번을 뺐습니다({', '.join(missing)}). 확인하고 다시 보내 주세요."
+        return picked, ""
+
+    def _notify_author(self, post: dict, dev_name: str, content: str, reply_id: int, new_status: str, cc=(), to_author: bool = True) -> None:
+        """답변 알림. to_author 면 작성자에게, cc 는 참조로(작성자가 관리자 자신이면 참조자에게만)."""
         if self.mailer is None or not self.mailer.enabled or not (reply_id or new_status):
+            return
+        cc = list(cc or [])
+        if not to_author and not cc:
             return
         try:
             images = self.board.read_images(post["id"], reply_id) if reply_id else []
             subject, body, att = mailer_mod.answer_mail(post, dev_name, content if reply_id else "", self._board_link(post["id"]), images,
                                                         old_status=post["status"], new_status=new_status)
-            self.mailer.notify(subject, body, att, to_employee=str(post["author_id"]))
+            if to_author:
+                self.mailer.notify(subject, body, att, to_employee=str(post["author_id"]), cc_employees=cc)
+            else:
+                self.mailer.notify(subject, body, att, to_employee=cc[0], cc_employees=cc[1:])
         except Exception as exc:      # noqa: BLE001
             self.mailer.log("WARNING", f"답변 알림 준비 실패({type(exc).__name__})")
 
@@ -1575,6 +1632,32 @@ def fetch_identity(url: str, token: str, timeout: float = 3.0) -> tuple[str, dic
     except Exception:  # noqa: BLE001 — LogBook 이 꺼져 있음
         return "down", None
     return ("ok", data) if isinstance(data, dict) and data.get("employee_id") else ("invalid", None)
+
+
+def fetch_members(url: str, token: str, q: str = "", ids=(), timeout: float = 3.0) -> tuple[str, list[dict]]:
+    """LogBook 회원 찾기(/api/portal/members, 2026-12-09) → ("ok", 사람들) | ("denied", []) | ("down", []).
+    q = 이름, 사번, 부서 일부. ids = 사번 목록(그중 활성 회원만 돌아온다)."""
+    import urllib.error
+    import urllib.request
+    from urllib.parse import urlencode
+
+    if not url or not token:
+        return "denied", []
+    query = urlencode({"ids": ",".join(ids)} if ids else {"q": q})
+    req = urllib.request.Request(f"{url}?{query}", headers={"X-Portal-Token": token})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read(262144).decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return ("denied", []) if exc.code in (401, 403) else ("down", [])
+    except Exception:  # noqa: BLE001 — LogBook 이 꺼져 있음
+        return "down", []
+    rows = data.get("rows") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return "down", []
+    out = [{"employee_id": str(r.get("employee_id") or ""), "name": str(r.get("name") or ""), "department": str(r.get("department") or "")}
+           for r in rows if isinstance(r, dict) and r.get("employee_id")]
+    return "ok", out
 
 
 def read_cookie(header: str | None, name: str) -> str:
