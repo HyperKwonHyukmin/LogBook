@@ -283,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._doc(path[len("/docs/"):], send_body)
         if path in ("/lab", "/lab/", "/lab/council", "/lab/ops", "/lab/ops/", "/lab/strategy", "/lab/strategy/view", "/lab/logout", "/council"):
             return self._lab(path.rstrip("/") or "/lab", query, send_body)
-        if path == "/api/board/posts" or re.fullmatch(r"/api/board/posts/\d+", path):   # 답변 초안 API(계획 85, 토큰)
+        if path in ("/api/board/posts", "/api/board/notes") or re.fullmatch(r"/api/board/posts/\d+", path):   # 답변 초안 API(계획 85, 토큰)
             return self._board_api_get(path, query, send_body)
         if path == "/board/members":              # 답변 참조 고르기(관리자만, 2026-12-09)
             return self._board_members(query, send_body)
@@ -655,6 +655,9 @@ class Handler(BaseHTTPRequestHandler):
     def _board_api_get(self, path: str, query: str, send_body: bool):
         if not self._board_api_auth(send_body):
             return None
+        if path == "/api/board/notes":                 # 연결할 수 있는 업데이트 안내(최근 순)
+            choices = self._note_choices()
+            return self._api_json(HTTPStatus.OK, {k: list(v)[:board_api.NOTE_LIMIT] for k, v in choices.items()}, send_body)
         if path == "/api/board/posts":
             from urllib.parse import parse_qs
             params = parse_qs(query)
@@ -687,6 +690,28 @@ class Handler(BaseHTTPRequestHandler):
         if state is None:
             return self._api_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
         return self._api_json(HTTPStatus.OK, {"state": state, "link": self._board_link(post_id)})
+
+    def _board_api_link(self, path: str, body: bytes):
+        """업데이트 안내를 글에 연결한다(78 과 같은 기록, 메일 없음). 안내는 지금 목록에 있는 것만(배포 전 안내는 404 note_not_found)."""
+        if not self._board_api_auth(True):
+            return None
+        try:
+            data = json.loads(body.decode("utf-8") or "{}")
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or not isinstance(data.get("source"), str) or not isinstance(data.get("note_id"), str):
+            return self._api_json(HTTPStatus.BAD_REQUEST, {"error": "bad_json"})
+        post_id = int(path.split("/")[4])
+        if post_id > POST_ID_MAX or self.board.get(post_id) is None:
+            return self._api_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+        source, note_id = data["source"], data["note_id"]
+        pick = next((c for c in self._note_choices().get(source, []) if c["id"] == note_id), None)
+        if pick is None:
+            return self._api_json(HTTPStatus.NOT_FOUND, {"error": "note_not_found"})
+        state = self.board.link_note(post_id, source=source, note_id=note_id, title=pick["title"], date=pick["date"], by=board_api.API_ACTOR)
+        if state is None:
+            return self._api_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+        return self._api_json(HTTPStatus.OK, {"state": state, "title": pick["title"], "link": self._board_link(post_id)})
 
     def _members_url(self) -> str:
         """LogBook 회원 찾기 주소(whoami 주소와 같은 곳의 /members)."""
@@ -1066,6 +1091,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._join("", True, form)
         if re.fullmatch(r"/api/board/posts/\d+/draft", path):     # 답변 초안 저장(계획 85, 토큰)
             return self._board_api_draft(path, body)
+        if re.fullmatch(r"/api/board/posts/\d+/notes", path):     # 업데이트 안내 연결(계획 85 3단계, 토큰)
+            return self._board_api_link(path, body)
         if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply|delete|edit|vote|notes|notes/remove|draft/delete|reply/\d+/(delete|edit))", path):
             return self._board_post(path, form)
         return self._not_found(True)

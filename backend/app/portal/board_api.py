@@ -6,6 +6,8 @@
   LogBook 로그인(사번만)을 쓰지 않는 것은 사번만 알면 누구나 초안을 넣게 되기 때문이다. 이 토큰으로는 읽기와 초안 저장만 된다.
 - 응답에 사번은 싣지 않는다(이름과 부서만). 답변자는 화면과 같이 'Hi-TESS' 로만 보인다.
 - .env 는 요청마다 읽는다(작은 파일). 토큰을 바꾸면 Portal 을 다시 켜지 않아도 바로 바뀐다.
+- 3단계(업데이트 안내 연결): GET /api/board/notes 와 POST /api/board/posts/<번호>/notes. 기록은 78 과 같은 note_links,
+  메일은 보내지 않는다(2026-12-04 결정). 화면의 연결 칸은 note_linkers 사번만이지만 토큰은 그 사람(개발자)의 손이라 같은 권한으로 본다.
 """
 from __future__ import annotations
 
@@ -19,6 +21,8 @@ from .mailer import ENV_FILE
 ENV_KEY = "HITESS_BOARD_TOKEN"
 TOKEN_MIN = 24                  # 이보다 짧은 값은 켜지 않는다(추측하기 쉬운 값 방지)
 LIST_LIMIT = 100
+NOTE_LIMIT = 30                 # 안내 목록은 최근 것만(연결은 보통 방금 쓴 안내)
+API_ACTOR = "claude"            # API 로 연결한 기록의 linked_by(사번 자리, 화면에는 안 보임)
 
 
 def load_token(path: Path = ENV_FILE, environ: dict | None = None) -> str:

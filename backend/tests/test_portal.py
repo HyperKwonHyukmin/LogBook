@@ -1590,6 +1590,25 @@ def test_board_api_drafts(member_server, mail_outbox, monkeypatch):
     assert store.draft(1) is not None                                     # 초안을 보지 않고 쓴 답변은 초안을 지우지 않는다
     assert _post(port, "/board/1/reply", {"content": "다시 쓴 초안", "cc": "", "draft_at": at}, "admin")[0] == 302
     assert store.draft(1) is None
+    # 업데이트 안내 연결(3단계): 지금 목록에 있는 안내만, 메일 없음
+    monkeypatch.setattr(portal.Handler, "_note_choices", lambda self: {"wb": [{"id": "u7", "date": "2026-12-09", "title": "보고서 저장"}], "lb": []},
+                        raising=False)
+    status, data = _api(port, "/api/board/notes", token)
+    assert status == 200 and data["wb"][0]["id"] == "u7" and data["lb"] == []
+    assert _api(port, "/api/board/notes")[0] == 401
+    mail_outbox.drain()
+    mail_outbox.box.clear()
+    status, data = _api(port, "/api/board/posts/1/notes", token, {"source": "wb", "note_id": "u7"})
+    assert status == 200 and data["state"] == "new" and data["title"] == "보고서 저장"
+    assert _api(port, "/api/board/posts/1/notes", token, {"source": "wb", "note_id": "u7"})[1]["state"] == "same"
+    assert [n["note_id"] for n in store.note_links(1)] == ["u7"]
+    assert _api(port, "/api/board/posts/1/notes", token, {"source": "wb", "note_id": "nope"}) == (404, {"error": "note_not_found"})
+    assert _api(port, "/api/board/posts/99/notes", token, {"source": "wb", "note_id": "u7"})[0] == 404
+    assert _api(port, "/api/board/posts/1/notes", token, {"source": "wb"})[0] == 400
+    assert _api(port, "/api/board/posts/1/notes", "x" * 32, {"source": "wb", "note_id": "u7"})[0] == 401
+    assert _api(port, "/api/board/posts/1", token)[1]["notes"][0]["title"] == "보고서 저장"
+    mail_outbox.drain()
+    assert mail_outbox.box == []
     # 빈 글은 초안 지우기
     _api(port, "/api/board/posts/1/draft", token, {"content": "a"})
     assert _api(port, "/api/board/posts/1/draft", token, {"content": " "})[1]["state"] == "cleared" and store.draft(1) is None
