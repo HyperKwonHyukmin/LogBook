@@ -967,9 +967,15 @@ class Handler(BaseHTTPRequestHandler):
         if not to_author and not cc:
             return
         try:
+            notes = self.board.note_links(post["id"])   # 연결된 업데이트 안내를 메일 단추로(2026-12-09)
+        except Exception as exc:      # noqa: BLE001 — 안내 칸 때문에 답변 메일이 빠지지 않게
+            notes = []
+            self.mailer.log("WARNING", f"답변 메일에 넣을 업데이트 안내를 읽지 못해 빼고 보냄({type(exc).__name__})")
+        try:
             images = self.board.read_images(post["id"], reply_id) if reply_id else []
             subject, body, att = mailer_mod.answer_mail(post, dev_name, content if reply_id else "", self._board_link(post["id"]), images,
-                                                        old_status=post["status"], new_status=new_status)
+                                                        old_status=post["status"], new_status=new_status,
+                                                        notes=notes)
             if to_author:
                 self.mailer.notify(subject, body, att, to_employee=str(post["author_id"]), cc_employees=cc)
             else:

@@ -390,9 +390,40 @@ def signature_html(logo_cid: str = "", contact: dict | None = None) -> str:
 Hi-TESS 게시판에서 자동으로 보내는 알림입니다. 이 메일에 회신하면 Hi-TESS 메일함({DEFAULT_SENDER})으로 갑니다. 다른 분도 볼 수 있게 답은 게시판에 남겨 주시면 좋습니다.</td></tr>"""
 
 
+def notes_html(notes) -> str:
+    """답변 메일의 '반영된 업데이트 안내' 칸(2026-12-09). 게시판 글에 연결된 안내마다 제목과 [○○ 업데이트 안내 보기] 단추.
+    단추가 게시판이 아니라 안내 글로 간다는 것이 보이게 칸 제목, 설명, 단추 글자에 '업데이트 안내'를 적고 단추 모양도 [답변 보기]와 다르게 한다."""
+    rows = ""
+    for n in notes or []:
+        path = str(n.get("path") or "")
+        if not path:
+            continue
+        url = SITE + path if path.startswith("/") else path
+        app = str(n.get("app") or "").strip()
+        badge = (f'<span style="display:inline-block;background:#E6EEF8;color:#002554;font-size:12px;font-weight:bold;'
+                 f'padding:1px 7px;border-radius:4px;margin-right:6px">{_esc(app)}</span>' if app else "")
+        date = f'<span style="color:#90959C;font-size:12.5px;margin-left:6px">{_esc(n.get("date") or "")}</span>' if n.get("date") else ""
+        label = f"{app} 업데이트 안내 보기" if app else "업데이트 안내 보기"
+        rows += (f'<tr><td style="padding:12px 0 0;font-family:{FONT};font-size:14px;line-height:1.6;color:#13171C">{badge}'
+                 f'<b>{_esc(n.get("title") or "")}</b>{date}</td></tr>'
+                 f'<tr><td style="padding:8px 0 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
+                 f'<td style="border:1px solid #002554;border-radius:6px;background:#ffffff;padding:8px 16px">'
+                 f'<a href="{_esc(url)}" style="font-family:{FONT};font-size:13.5px;font-weight:bold;color:#002554;text-decoration:none">'
+                 f'{_esc(label)} &rarr;</a></td></tr></table></td></tr>')
+    if not rows:
+        return ""
+    return (f'<tr><td style="padding:18px 22px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
+            f'style="border-collapse:collapse;border:1px solid #D3D9E0"><tr><td style="padding:14px 18px 16px;font-family:{FONT}">'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">'
+            f'<tr><td style="font-family:{FONT};font-size:14px;font-weight:bold;color:#002554">이 요청이 반영된 업데이트 안내</td></tr>'
+            f'<tr><td style="padding-top:3px;font-family:{FONT};font-size:13px;line-height:1.6;color:#4E5359">'
+            f'바뀐 화면과 사용 방법을 그림과 함께 정리했습니다. 단추를 누르면 업데이트 안내 글이 열립니다.</td></tr>'
+            f'{rows}</table></td></tr></table></td></tr>')
+
+
 def html_page(lead: str, when: str, title: str, content: str, link: str, images, left: int = 0, clipped: bool = False,
-              button: str = "게시판에서 보고 답하기", logo_cid: str = "") -> str:
-    """메일 본문 HTML. lead 는 이미 이스케이프한 HTML, 나머지는 여기서 이스케이프한다."""
+              button: str = "게시판에서 보고 답하기", logo_cid: str = "", extra: str = "") -> str:
+    """메일 본문 HTML. lead 는 이미 이스케이프한 HTML, 나머지는 여기서 이스케이프한다. extra = 본문과 단추 사이에 넣는 행(이미 HTML)."""
     body = _esc(content).replace("\r\n", "\n").replace("\n", "<br>")
     more = (f'<p style="margin:10px 0 0;color:#686D74;font-size:13px">내용이 길어 앞부분만 실었습니다. 전체는 게시판에서 보세요.</p>'
             if clipped else "")
@@ -415,7 +446,7 @@ def html_page(lead: str, when: str, title: str, content: str, link: str, images,
 <tr><td style="border-left:4px solid #002554;background:#F5F8FD;padding:16px 20px;font-family:{FONT};font-size:14px;line-height:1.75;color:#24282E">
 <div style="font-size:16px;font-weight:bold;color:#13171C;margin-bottom:8px">{_esc(title)}</div>
 {body or '<span style="color:#686D74">(그림만 붙였습니다)</span>'}{more}</td></tr></table>{pics}</td></tr>
-<tr><td style="padding:20px 22px 8px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+{extra}<tr><td style="padding:20px 22px 8px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
 <td style="background:#002554;border-radius:6px;padding:10px 20px"><a href="{_esc(link)}" style="font-family:{FONT};font-size:14px;font-weight:bold;color:#ffffff;text-decoration:none">{_esc(button)}</a></td>
 </tr></table></td></tr>
 {signature_html(logo_cid)}
@@ -451,8 +482,9 @@ def reply_mail(post: dict, author_name: str, content: str, link: str, images=(),
 
 
 def answer_mail(post: dict, dev_name: str, content: str, link: str, images=(), old_status: str = "", new_status: str = "",
-                when: str = "") -> tuple[str, str, list]:
-    """개발자 답변이나 상태 변경을 요청한 사람에게 알린다 → (제목, HTML, 첨부)."""
+                when: str = "", notes=()) -> tuple[str, str, list]:
+    """개발자 답변이나 상태 변경을 요청한 사람에게 알린다 → (제목, HTML, 첨부).
+    notes = 글에 연결된 업데이트 안내(board.note_links). 있으면 본문 아래 '반영된 업데이트 안내' 칸을 넣는다(2026-12-09)."""
     title = post.get("title", "")
     author = (post.get("author_name") or "").strip()
     dev = ANSWER_NAME                    # 누가 답했든 Hi-TESS 로(2026-12-03). dev_name 은 부르는 쪽 호환용으로만 받는다
@@ -471,7 +503,7 @@ def answer_mail(post: dict, dev_name: str, content: str, link: str, images=(), o
     picked, left = pick_images(images)
     logo = logo_attachment()
     page = html_page(lead, when_text(when or time.strftime("%Y-%m-%d %H:%M")), title, text or (f"처리 상태를 '{new_status}'(으)로 바꿨습니다." if changed else ""),
-                     link, picked, left, clipped, button="답변 보기", logo_cid=logo[3] if logo else "")
+                     link, picked, left, clipped, button="답변 보기", logo_cid=logo[3] if logo else "", extra=notes_html(notes))
     return subject, page, picked + ([logo] if logo else [])
 
 

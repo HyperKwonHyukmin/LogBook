@@ -1213,6 +1213,19 @@ def test_board_note_link_only_linker_and_button(member_server, mail_outbox, tmp_
     assert 'href="/wbupdates/wb-101"' in _lab(port, "/board/1", "lee")[2]
     assert [n["note_id"] for n in store.note_links(1)] == ["2026-12-04-search", "wb-101"]
     assert store.list()[0]["notes"] == 2 and store.counts()["waiting"] == 1     # 연결은 답변 기다림 판정을 바꾸지 않는다
+    # 답변 메일에는 연결된 안내가 '○○ 업데이트 안내 보기' 단추로 실린다(2026-12-09, 사용자가 게시판에 들어오지 않아도 안내로 가게)
+    assert _post(port, "/board/1/reply", {"content": "고쳤습니다", "status": "완료"}, "admin")[0] == 302
+    mail_outbox.drain()
+    (_, body, to, _), = mail_outbox.box
+    assert to == ["a2@hd.test"] and "이 요청이 반영된 업데이트 안내" in body
+    assert 'href="http://hitess.hd.com/lbupdates/2026-12-04-search"' in body and "LogBook 업데이트 안내 보기" in body
+    assert 'href="http://hitess.hd.com/wbupdates/wb-101"' in body and "WorkBench 업데이트 안내 보기" in body
+    mail_outbox.box.clear()                     # 안내 목록을 못 읽어도 답변 메일은 간다(안내 칸만 빠짐)
+    monkeypatch.setattr(store, "note_links", lambda request_id: 1 / 0)
+    assert _post(port, "/board/1/reply", {"content": "한 번 더"}, "admin")[0] == 302
+    mail_outbox.drain()
+    (_, body, _, _), = mail_outbox.box
+    assert "한 번 더" in body and "업데이트 안내 보기" not in body
 
 
 def test_board_side_status_change(member_server):

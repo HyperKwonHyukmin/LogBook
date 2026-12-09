@@ -188,6 +188,20 @@ def test_answer_mail_texts():
     assert "답변 보기" in b and ">완료</b>" in b
     s, b, _ = mailer.answer_mail(post, "권", "", "http://x/board/1", old_status="접수", new_status="검토 중")
     assert "처리 상태가 '검토 중'(으)로 바뀌었습니다" in s and "처리 상태를 &#x27;검토 중&#x27;(으)로 바꿨습니다." in b
+    assert "업데이트 안내" not in b                     # 연결된 안내가 없으면 칸도 없다
+
+
+def test_answer_mail_note_buttons():
+    """연결된 업데이트 안내는 본문 아래 칸에 '○○ 업데이트 안내 보기' 단추로(2026-12-09). 주소는 메인 페이지 절대 주소."""
+    post = {"id": 1, "title": "검색 느림", "author_name": "김", "status": "접수"}
+    notes = [{"app": "LogBook", "title": "검색이 빨라졌습니다", "date": "2026-12-09", "path": "/lbupdates/n-12"},
+             {"app": "WorkBench", "title": "경로 없는 안내", "date": "2026-12-09", "path": ""}]
+    _, b, _ = mailer.answer_mail(post, "권", "고쳤습니다", "http://x/board/1", notes=notes)
+    assert "이 요청이 반영된 업데이트 안내" in b and "LogBook 업데이트 안내 보기 &amp;rarr;" not in b
+    assert 'href="http://hitess.hd.com/lbupdates/n-12"' in b and "LogBook 업데이트 안내 보기 &rarr;" in b
+    assert "검색이 빨라졌습니다" in b and "경로 없는 안내" not in b
+    assert b.index("이 요청이 반영된 업데이트 안내") < b.index("답변 보기")    # 본문 아래, [답변 보기] 위
+    assert mailer.notes_html([{"title": "x", "path": ""}]) == ""
 
 
 
