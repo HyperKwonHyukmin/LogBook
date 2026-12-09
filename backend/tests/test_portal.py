@@ -1234,10 +1234,12 @@ def test_board_admin_own_post_answer_mails_author(member_server, mail_outbox):
     assert _post(port, "/board/new", {"target": "WorkBench", "title": "[시험] t", "content": "c"}, "admin")[0] == 302
     mail_outbox.drain()
     mail_outbox.box.clear()
-    assert _post(port, "/board/1/reply", {"content": "안내 시험"}, "admin")[0] == 302
+    assert _post(port, "/board/1/reply", {"content": "안내 시험 http://hitess.hd.com/lbupdates/x-1에서 <보기>"}, "admin")[0] == 302
     mail_outbox.drain()
     (subj, _, to, _), = mail_outbox.box
     assert to == ["a1@hd.test"] and "답변이 달렸습니다" in subj
+    page = _lab(port, "/board/1", "admin")[2]           # 글 속 주소는 게시판 화면에서도 링크(2026-12-09)
+    assert '<a href="http://hitess.hd.com/lbupdates/x-1" target="_blank" rel="noopener noreferrer">' in page and "x-1</a>에서 &lt;보기&gt;" in page
 
 
 def test_board_side_status_change(member_server):

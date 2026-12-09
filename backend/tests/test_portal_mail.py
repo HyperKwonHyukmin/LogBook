@@ -191,6 +191,21 @@ def test_answer_mail_texts():
     assert "업데이트 안내" not in b                     # 연결된 안내가 없으면 칸도 없다
 
 
+def test_link_html_and_mail_links():
+    """글 속 http(s) 주소는 링크로(2026-12-09). 뒤에 붙은 한글, 마침표, 짝 없는 괄호는 빼고, 나머지는 그대로 이스케이프."""
+    from app.portal.board import link_html
+    got = link_html("안내는 http://hitess.hd.com/lbupdates/a-1에서 보세요. (https://x.test/a?b=1&c=2) <b>")
+    assert '<a href="http://hitess.hd.com/lbupdates/a-1" target="_blank" rel="noopener noreferrer">http://hitess.hd.com/lbupdates/a-1</a>에서' in got
+    assert '(<a href="https://x.test/a?b=1&amp;c=2"' in got and "c=2</a>) &lt;b&gt;" in got
+    assert link_html("끝 http://a.test/x.") .endswith("http://a.test/x</a>.")
+    assert link_html("http://a.test/f(1)") .count("f(1)</a>") == 1
+    assert link_html('javascript:alert(1) "http://"') == "javascript:alert(1) &quot;http://&quot;"
+    post = {"id": 1, "title": "t", "author_name": "김", "status": "접수"}
+    _, b, _ = mailer.answer_mail(post, "x", "주소 http://hitess.hd.com\n둘째 줄", "http://x/board/1")
+    assert '<a href="http://hitess.hd.com" target="_blank" rel="noopener noreferrer" style="color:#0B5CAD;text-decoration:underline">' in b
+    assert "http://hitess.hd.com</a><br>둘째 줄" in b
+
+
 def test_answer_mail_note_buttons():
     """연결된 업데이트 안내는 본문 아래 칸에 '○○ 업데이트 안내 보기' 단추로(2026-12-09). 주소는 메인 페이지 절대 주소."""
     post = {"id": 1, "title": "검색 느림", "author_name": "김", "status": "접수"}

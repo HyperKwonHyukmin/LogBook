@@ -38,7 +38,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 
-from .board import ANSWER_NAME
+from .board import ANSWER_NAME, link_html
 
 HERE = Path(__file__).resolve().parent
 BACKEND_DIR = HERE.parents[1]
@@ -424,7 +424,7 @@ def notes_html(notes) -> str:
 def html_page(lead: str, when: str, title: str, content: str, link: str, images, left: int = 0, clipped: bool = False,
               button: str = "게시판에서 보고 답하기", logo_cid: str = "", extra: str = "") -> str:
     """메일 본문 HTML. lead 는 이미 이스케이프한 HTML, 나머지는 여기서 이스케이프한다. extra = 본문과 단추 사이에 넣는 행(이미 HTML)."""
-    body = _esc(content).replace("\r\n", "\n").replace("\n", "<br>")
+    body = link_html(content.replace("\r\n", "\n") if content else "", style="color:#0B5CAD;text-decoration:underline").replace("\n", "<br>")   # 주소는 링크로(2026-12-09)
     more = (f'<p style="margin:10px 0 0;color:#686D74;font-size:13px">내용이 길어 앞부분만 실었습니다. 전체는 게시판에서 보세요.</p>'
             if clipped else "")
     pics = ""

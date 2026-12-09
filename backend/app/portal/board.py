@@ -35,6 +35,31 @@ HERE = Path(__file__).resolve().parent
 BOARD_FILE = HERE.parents[2] / "backend" / "logs" / "portal" / "board.sqlite3"
 
 TARGETS = ("WorkBench", "LogBook", "Hi-TESS 전체", "기타")
+
+# 글 속 주소를 링크로(2026-12-09 사용자 요청). http(s) 로 시작하는 주소만, 주소에 쓰는 ASCII 글자까지(뒤에 붙은 한글 조사는 빠진다).
+URL_RE = re.compile(r"https?://[A-Za-z0-9\-._~:/?#@!$&*+,;=%()\[\]]+")
+_URL_TAIL = ".,;:!?"
+
+
+def link_html(text: str, style: str = "") -> str:
+    """글자를 HTML 로 이스케이프하면서 http(s) 주소만 새 탭 링크로 바꾼다. 줄바꿈은 그대로 둔다(부르는 쪽이 정한다).
+    문장 끝 마침표, 쉼표와 짝 없는 닫는 괄호는 주소에서 뺀다. style = 메일처럼 CSS 가 없는 곳의 인라인 스타일."""
+    import html as _html
+
+    esc = lambda s: _html.escape(s, quote=True)  # noqa: E731
+    out, pos = [], 0
+    for m in URL_RE.finditer(text or ""):
+        url = m.group(0)
+        while url and (url[-1] in _URL_TAIL or (url[-1] in ")]" and url.count(url[-1]) > url.count("(" if url[-1] == ")" else "["))):
+            url = url[:-1]
+        if len(url) <= len(url.split("://", 1)[0]) + 3:      # 'http://' 만 있으면 링크가 아니다
+            continue
+        out.append(esc(text[pos:m.start()]))
+        attr = f' style="{esc(style)}"' if style else ""
+        out.append(f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer"{attr}>{esc(url)}</a>')
+        pos = m.start() + len(url)
+    out.append(esc((text or "")[pos:]))
+    return "".join(out)
 STATUSES = ("접수", "검토 중", "진행 중", "완료", "보류")
 DONE_STATUS = "완료"   # 목록에서 끝난 글로 흐리게 보이는 상태(관리자만 바꾼다)
 # 개발자(관리자) 답변과 상태 변경은 화면과 알림 메일에서 이 이름 하나로 보인다(2026-12-03 사용자 결정: 문의 창구를 개인이 아니라 Hi-TESS 로).

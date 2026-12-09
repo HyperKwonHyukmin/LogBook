@@ -182,6 +182,7 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .role{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:4px;font-size:11.5px;font-weight:600;background:var(--n-100);color:var(--n-700)}
 .role.dev{background:var(--navy-900);color:#fff}
 .post .body{max-width:72ch;padding:16px 20px 18px;font-size:15px;line-height:1.8;white-space:pre-wrap;color:var(--n-800)}
+.post .body a{color:var(--brand);text-decoration:underline;text-underline-offset:2px;word-break:break-all}
 .post.dev{border-color:#C9D6EA}
 .post.dev > header{background:var(--brand-subtle);border-bottom-color:#C9D6EA}
 .event{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0;font-size:13px;color:var(--n-600)}
@@ -625,7 +626,7 @@ def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: 
         who += f'<span class="real" title="실제 답변자, 관리자에게만 보입니다">({esc(real)})</span>'
     tag = f'<span class="role{" dev" if dev else ""}">{esc(role)}</span>' if role else ""
     mark = f'<span class="edited" title="고친 때 {esc(edited)}">고침</span>' if edited else ""
-    text = f'<div class="body">{esc(content)}</div>' if content else ""
+    text = f'<div class="body">{board_mod.link_html(content)}</div>' if content else ""   # 주소는 링크로(2026-12-09)
     shots = ""
     if pics:
         shots = f'<div class="shots{" one" if len(pics) == 1 else ""}">' + "".join(
