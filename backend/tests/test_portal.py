@@ -425,7 +425,11 @@ def lab_server(tmp_path, monkeypatch):
                           "is_admin": True, "wb_admin": False},
         "wb-admin": {"employee_id": "A5", "name": "WB관리자", "department": "구조시스템연구실", "level": 2,
                      "is_admin": False, "wb_admin": True},
-        "outsider": {"employee_id": "A3", "name": "<외부>", "department": "설계부", "level": 3, "is_admin": True},
+        # 다른 부서의 LogBook LV3(WorkBench 관리자 아님)는 연구실 전용에 못 들어간다
+        "outsider": {"employee_id": "A3", "name": "<외부>", "department": "설계부", "level": 3, "is_admin": True, "wb_admin": False},
+        # 파견으로 소속이 바뀐 WorkBench 관리자는 들어간다(2026-12-10)
+        "away-admin": {"employee_id": "A6", "name": "파견관리자", "department": "내업공정부", "level": 3,
+                       "is_admin": True, "wb_admin": True},
     }
     asked = []
 
@@ -478,7 +482,7 @@ def test_lab_only_for_department(lab_server):
     status, headers, text = _lab(port, "/lab", "outsider")
     assert status == 403 and "구조시스템연구실만 접근 가능합니다." in text and "과제 관리 열기" not in text
     assert "&lt;외부&gt;" in text and "<외부>" not in text and headers["Cache-Control"] == "no-store"
-    status, _, text = _lab(port, "/lab/council", "outsider")           # 다른 부서는 관리자여도 협의체로 못 간다
+    status, _, text = _lab(port, "/lab/council", "outsider")           # 다른 부서의 LogBook LV3 는 협의체로 못 간다
     assert status == 403 and "구조시스템연구실만 접근 가능합니다." in text
     status, _, text = _lab(port, "/lab", "lab-member")
     assert status == 200 and "협의체 과제 관리" in text and "지금 계정은 WorkBench 관리자가 아닙니다" in text
@@ -501,6 +505,20 @@ def test_lab_council_only_for_admin(lab_server):
     assert status == 200 and "지금 계정은 WorkBench 관리자가 아닙니다" not in text and '<a class="l-row" href="/lab/council" target="_blank" rel="noopener">' in text
     assert _lab(port, "/council")[1]["Location"] == "/lab/council"    # 먼저 알린 짧은 주소는 확인을 거친다
     assert stats.recent(1)[0][1]["go"]["council"] == 2                # wb-admin, lab-admin 두 번 넘김
+
+
+def test_lab_open_to_wb_admin_of_other_department(lab_server):
+    """2026-12-10 — 파견으로 소속이 바뀐 WorkBench 관리자도 연구실 전용(입구, 협의체, 운영)에 들어간다."""
+    port, _, _ = lab_server
+    status, _, text = _lab(port, "/lab", "away-admin")
+    assert status == 200 and '<a class="l-row" href="/lab/council" target="_blank" rel="noopener">' in text
+    status, headers, _ = _lab(port, "/lab/council", "away-admin")
+    assert status == 302 and headers["Location"] == "https://wb.test:9091/council/"
+    status, headers, _ = _lab(port, "/lab/ops", "away-admin")
+    assert status == 302 and headers["Location"] == "http://hitess.hd.com:9095/lab-ops/"
+    assert not portal.lab_allowed({"department": "내업공정부", "is_admin": True}, ("구조시스템연구실",))   # 옛 whoami(wb_admin 없음)는 대신하지 않는다
+    assert not portal.lab_allowed({"department": "내업공정부", "is_admin": True, "wb_admin": False}, ("구조시스템연구실",))
+    assert not portal.lab_allowed({"department": "구조시스템연구실", "wb_admin": True}, ())                 # 설정이 없으면 아무도
 
 
 def test_lab_ops_for_all_lab_members(lab_server):
@@ -1376,7 +1394,9 @@ def cases_server(tmp_path, monkeypatch):
         {"id": "Bad ID", "date": "2026-12-08", "title": "버림"}, {"id": "c2", "date": "2026-13", "title": "버림"},
     ]}), encoding="utf-8")
     people = {
-        "admin": {"employee_id": "A1", "name": "관리자", "department": "설계부", "level": 3, "is_admin": True, "state": "member"},
+        # 연구실 밖의 LogBook LV3(WorkBench 관리자 아님). WorkBench 관리자면 소속과 상관없이 연구실 열쇠가 보인다(2026-12-10)
+        "admin": {"employee_id": "A1", "name": "관리자", "department": "설계부", "level": 3, "is_admin": True, "wb_admin": False,
+                  "state": "member"},
         "member": {"employee_id": "A2", "name": "회원", "department": "구조시스템연구실", "level": 2, "is_admin": False,
                    "wb_admin": True, "state": "member"},
     }

@@ -657,8 +657,7 @@ class Handler(BaseHTTPRequestHandler):
         """사이트 메뉴가 '연구실 전용' 열쇠를 보일지 알도록 소속을 표시한다(views.site_nav, 2026-12-08)."""
         if not user:
             return user
-        member = str(user.get("department") or "").strip() in self.config.get().lab["departments"]
-        return {**user, "lab_member": member}
+        return {**user, "lab_member": lab_allowed(user, self.config.get().lab["departments"])}
 
     def _nav_user(self) -> dict | None:
         """누구나 여는 화면(메인 페이지, 업데이트 안내)의 메뉴용. 쿠키가 있을 때만 묻고, LogBook 이 느려도 화면이
@@ -705,7 +704,7 @@ class Handler(BaseHTTPRequestHandler):
         user = self._identify(back, query, send_body)
         if user is None:
             return None
-        if str(user.get("department") or "").strip() not in lab["departments"]:
+        if not lab_allowed(user, lab["departments"]):
             return self._page(HTTPStatus.FORBIDDEN, views.message("연구실 전용", "구조시스템연구실만 접근 가능합니다.", user, self.page.font), send_body)
         # 협의체 화면(9091 /council/)은 WorkBench 관리자만 연다. 입구도 같은 기준(2026-12-07) — LogBook LV3 와 어긋나면
         # 입구는 통과하고 화면에서 거절되거나 그 반대였다. 옛 whoami(wb_admin 없음)면 예전처럼 is_admin
@@ -1824,6 +1823,18 @@ LAB_REASONS = {
     "windows_login_disabled": "지금은 Windows 계정 확인이 꺼져 있습니다.",
     "ok": "본인 확인은 됐지만 브라우저가 확인 쿠키를 받지 않았습니다. 브라우저의 쿠키 차단 설정을 확인해 주세요.",
 }
+
+
+def lab_allowed(user: dict, departments) -> bool:
+    """연구실 전용에 들어갈 수 있는가: 소속이 연구실이거나 WorkBench 관리자(2026-12-10 사용자 결정 — 파견으로 소속이 바뀐
+    관리자가 막히던 문제). 소속 밖은 wb_admin 이 명시적으로 참일 때만 연다 — 옛 whoami(wb_admin 없음)에서 is_admin(LogBook LV3)
+    으로 대신하면 다른 부서 LV3 가 들어오므로 대신하지 않는다(협의체 입구의 호환 규칙과 다름, Codex 검토 2026-12-10).
+    9095 연구실 운영(lab_ops/access.py require_lab_user)도 같은 기준이다."""
+    if not departments:
+        return False
+    if str(user.get("department") or "").strip() in departments:
+        return True
+    return user.get("wb_admin") is True
 
 
 def parse_lab(raw) -> dict:

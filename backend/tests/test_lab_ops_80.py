@@ -205,6 +205,10 @@ def test_api_needs_portal_cookie_and_lab_department(client, wb, lab_cfg, make_us
     wb("A2", name="설계", department="선장설계부")
     _login(client, "A2")
     assert client.get("/api/lab-ops/status").json()["detail"] == "lab_not_lab_member"
+    wb("A4", name="파견", department="내업공정부", admin=True)   # 파견으로 소속이 바뀐 WorkBench 관리자(2026-12-10)
+    _login(client, "A4")
+    me = client.get("/api/lab-ops/me").json()
+    assert me["wb_admin"] is True and me["department"] == "내업공정부"
     wb("A3", name="대기", department="구조시스템연구실", active=False)
     _login(client, "A3")
     assert client.get("/api/lab-ops/me").status_code == 403

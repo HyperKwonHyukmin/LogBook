@@ -4,7 +4,8 @@
 사번만 로그인(LogBook 세션)으로는 열지 않는다. 메인 페이지(80)가 넘겨 줄 때 소속을 확인하지만, 9095 주소로 바로 올 수도 있으니
 여기서도 다시 확인한다.
 
-- 보기: WorkBench 활성 회원 + 소속이 portal.json lab.departments 중 하나(연구실 전원, 2026-12-04 사용자 결정).
+- 보기: WorkBench 활성 회원 + 소속이 portal.json lab.departments 중 하나(연구실 전원, 2026-12-04 사용자 결정),
+  또는 WorkBench 관리자(파견으로 소속이 바뀐 관리자, 2026-12-10 사용자 결정 — 메인 페이지 portal/server.py lab_allowed 와 같은 기준).
 - 올리기와 편집: portal.json lab.ops_editors 에 적은 사번만(LV3 는 Hi-TESS 관리자 등급이라 연구실 팀장과 다르다).
 """
 from __future__ import annotations
@@ -75,7 +76,7 @@ def require_lab_user(request: Request, db: Session = Depends(get_db)) -> LabUser
         raise HTTPException(status_code=403, detail="lab_not_member")
     cfg = lab_config()
     department = (wb.department or "").strip()
-    if not cfg["departments"] or department not in cfg["departments"]:
+    if not cfg["departments"] or (department not in cfg["departments"] and not wb.is_admin):
         raise HTTPException(status_code=403, detail="lab_not_lab_member")
     # 관리자 판단은 메인 페이지 whoami 와 같다: LogBook 행이 있으면 실효 등급 3, 없으면 WorkBench 관리자 여부
     from ..access import level_of    # 순환 import 를 피해 여기서
