@@ -543,7 +543,8 @@ def _file_row(f: dict, event_id: int, admin: bool) -> str:
     acts = []
     if view:
         acts.append(f'<a class="btn sub" href="{href}" target="_blank" rel="noopener">보기</a>')
-    acts.append(f'<a class="btn sub" href="{href}?download=1" download>{ICON_DOWN}다운로드</a>')
+    if f["ext"] not in NO_DOWNLOAD_EXTS:
+        acts.append(f'<a class="btn sub" href="{href}?download=1" download>{ICON_DOWN}다운로드</a>')
     if admin:
         acts.append(f'<form method="post" action="/events/{event_id}/files/{f["id"]}/delete" '
                     f'onsubmit="return confirm(\'이 자료를 뺄까요?\')"><button class="btn ghost" type="submit">빼기</button></form>')
@@ -559,6 +560,7 @@ ICON = {   # 머리 면의 사실 줄(날짜, 시간, 장소, 대상). 선 그�
 }
 ICON_OPEN = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
              'aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>')
+NO_DOWNLOAD_EXTS = ("html", "htm")   # 화면에서 보기만(2026-12-10 사용자 결정): 다운로드 단추 없음, ?download=1 도 보기로 낸다
 DECK_EXTS = ("html", "htm", "pdf")    # 머리 면의 발표 자료 카드로 올리는 종류(화면에서 바로 열리는 문서)
 
 DETAIL_STYLE = """<style>
@@ -630,7 +632,8 @@ def _deck_card(f: dict) -> str:
             f'aria-label="{kind} 보기(새 탭)"><span class="lbl">{kind}</span>{lines}<span class="play">{PLAY}</span></a>'
             f'<div class="inf"><b>{esc(f["name"])}</b><small>{esc(label)}, {_size(f["size"])}</small>'
             f'<div class="go"><a class="btn inv" href="{href}" target="_blank" rel="noopener">{ICON_OPEN}보기</a>'
-            f'<a class="btn line" href="{href}?download=1" download>{ICON_DOWN}다운로드</a></div></div></aside>')
+            + (f'<a class="btn line" href="{href}?download=1" download>{ICON_DOWN}다운로드</a>' if f["ext"] not in NO_DOWNLOAD_EXTS else "")
+            + '</div></div></aside>')
 
 
 def detail_page(ev: dict, files: list[dict], user: dict | None, font: str = "", on: str = "", note: str = "",
@@ -676,7 +679,7 @@ def detail_page(ev: dict, files: list[dict], user: dict | None, font: str = "", 
                       f'<input type="file" name="files" multiple required accept="{ACCEPT}" aria-label="올릴 자료">'
                       f'<button class="btn sub" type="submit">자료 올리기</button>'
                       f'<p class="hint">한 파일 {FILE_MAX // (1024 * 1024)}MB, 한 번에 {FILES_PER_UPLOAD}개까지. PDF, HTML, 그림, 영상은 화면에서 바로 열리고 '
-                      f'나머지는 다운로드만 됩니다. 첫 HTML 이나 PDF 는 위쪽 발표 자료 카드로 보입니다. DRM 으로 잠긴 파일은 올라가지 않습니다.</p></form>')
+                      f'나머지는 다운로드만 됩니다. HTML 은 보기만 되고 다운로드 단추가 없습니다. 첫 HTML 이나 PDF 는 위쪽 발표 자료 카드로 보입니다. DRM 으로 잠긴 파일은 올라가지 않습니다.</p></form>')
         title = "자료" if admin or not deck else "그 밖의 자료"
         parts.append(f'<section class="ev-sec" aria-labelledby="ev-f"><h2 id="ev-f">{title}</h2>{listing}{upload}</section>')
     if admin:

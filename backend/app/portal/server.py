@@ -404,10 +404,12 @@ class Handler(BaseHTTPRequestHandler):
         if item is None:
             return self._not_found(send_body)
         mime, _, view = events_mod.FILE_KINDS[item["ext"]]
+        if item["ext"] in events_mod.NO_DOWNLOAD_EXTS:   # HTML 은 보기만: 받기 요청도 sandbox 보기로(사용자 결정 2026-12-10)
+            download = False
         attach = download or not view
         headers = {"Content-Disposition": events_mod.disposition(item["name"], attach)}
-        if item["ext"] in ("html", "htm") and not attach:
-            headers["Content-Security-Policy"] = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"
+        if item["ext"] in ("html", "htm") and not attach:   # allow-downloads 를 빼서 페이지 스스로 내려받게 하는 길도 막는다
+            headers["Content-Security-Policy"] = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
         return self._send_media(item["path"], mime if not attach else "application/octet-stream", send_body,
                                 headers=headers, cache="no-cache")
 

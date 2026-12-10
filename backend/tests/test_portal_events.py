@@ -193,6 +193,10 @@ def test_admin_create_upload_view_and_remove(ev_server):
     assert status == 200 and body == PPTX and headers["Content-Disposition"].startswith("attachment;")
     status, headers, body = _req(port, f"/events/files/{html_id}")
     assert body == HTML and "sandbox allow-scripts" in headers["Content-Security-Policy"] and headers["X-Content-Type-Options"] == "nosniff"
+    assert "allow-downloads" not in headers["Content-Security-Policy"]
+    status, headers, body = _req(port, f"/events/files/{html_id}?download=1")      # HTML 은 보기만: 받기 요청도 sandbox 보기로
+    assert body == HTML and headers["Content-Disposition"].startswith("inline;") and "sandbox" in headers["Content-Security-Policy"]
+    assert f"/events/files/{html_id}?download=1" not in text and f"/events/files/{pdf_id}?download=1" in text
     status, headers, body = _req(port, f"/events/files/{pdf_id}", headers={"Range": "bytes=0-3"})
     assert status == 206 and body == b"%PDF"
     # 고치기, 자료 빼기, 일정 지우기
@@ -212,8 +216,10 @@ def test_detail_page_hero_and_deck_card():
           "audience": "", "summary": "자료 https://hitess.hd.com/x", "content": "자료 https://hitess.hd.com/x"}
     files = [{"id": 3, "ext": "html", "name": "deck.html", "size": 2048}, {"id": 4, "ext": "pptx", "name": "원본.pptx", "size": 4096}]
     text = events_mod.detail_page(ev, files, None, on="2026-12-10").decode("utf-8")
-    assert 'class="evd-deck"' in text and 'href="/events/files/3" target="_blank"' in text and "다운로드" in text
-    assert "그 밖의 자료" in text and text.count("/events/files/3?download=1") == 1      # 카드에 올린 자료는 목록에서 뺀다
+    assert 'class="evd-deck"' in text and 'href="/events/files/3" target="_blank"' in text
+    assert "/events/files/3?download=1" not in text                                     # HTML 은 보기만(다운로드 단추 없음)
+    assert "그 밖의 자료" in text and text.count('href="/events/files/3"') == 2         # 카드의 화면과 [보기]뿐, 아래 목록에서는 뺀다
+    assert "/events/files/4?download=1" in text
     assert "아직 정리한 내용이 없습니다" not in text and "내용 정리" not in text        # 소개와 같은 정리: 두 번 보이지 않지만 '없음'도 아니다
     assert 'href="https://hitess.hd.com/x"' in text                                      # 소개 속 주소도 링크
     ev["content"] = ""
