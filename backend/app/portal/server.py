@@ -32,9 +32,11 @@ from pathlib import Path
 from . import board as board_mod
 from . import board_api
 from . import cases as cases_mod
+from . import events as events_mod
 from . import insights as insights_mod
 from . import lb_updates
 from . import mailer as mailer_mod
+from . import videos as videos_mod
 from . import views
 
 HERE = Path(__file__).resolve().parent
@@ -58,7 +60,7 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 FONT_FILE_RE = re.compile(r"^(PretendardVariable\.subset\.\d+|jetbrains-mono-[a-z-]+-\d00-normal)-[A-Za-z0-9_-]+\.woff2?$")
 FONT_FAMILIES = ("Pretendard Variable", "JetBrains Mono")
 RESERVED = {"assets", "healthz", "static", "stats", "lab", "council", "docs", "board", "join", "download", "wbdownload",
-            "lbupdates", "cases"}   # cases = 문제 해결 사례(계획 83, 관리자만). lbupdates = LogBook 업데이트 안내 공개 페이지(2026-12-07, 이 프로그램이 직접 그린다 — lb_updates.py)
+            "lbupdates", "cases", "events"}   # events = Hi-TESS 일정(계획 86, 누구나). cases = 문제 해결 사례(계획 83, 관리자만). lbupdates = LogBook 업데이트 안내 공개 페이지(2026-12-07, 이 프로그램이 직접 그린다 — lb_updates.py)
 # /static/ 아래에서 내주는 이름(폴더는 한 단까지). 점으로 시작하는 이름, 역슬래시, 상위 폴더(..)는 여기서 걸러진다
 STATIC_RE = re.compile(r"(?:[a-z0-9][a-z0-9._-]*/)?[a-z0-9][A-Za-z0-9._-]*\.(js|css|svg|png|webp|woff2|bin)")
 STATIC_TYPES = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "svg": "image/svg+xml",
@@ -248,6 +250,7 @@ class Handler(BaseHTTPRequestHandler):
     config: Config
     page: Page
     board: "board_mod.Board"
+    events: "events_mod.Events"                     # Hi-TESS 일정(계획 86)
     mailer: "mailer_mod.Mailer | None" = None      # 게시판 알림(없으면 보내지 않음)
     stats: Stats | None = None
     assets: Path = DIST_ASSETS
@@ -277,11 +280,12 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             if send_body:
                 self._count(page=True)
-            body = self.page.render(self.config.get(), self._nav_user())
+            body = self.page.render(self.config.get(), self._nav_user(), events=self._home_events())
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-cache")
         if path.startswith("/docs/"):
             return self._doc(path[len("/docs/"):], send_body)
-        if path in ("/lab", "/lab/", "/lab/council", "/lab/ops", "/lab/ops/", "/lab/strategy", "/lab/strategy/view", "/lab/logout", "/council"):
+        if path in ("/lab", "/lab/", "/lab/council", "/lab/ops", "/lab/ops/", "/lab/strategy", "/lab/strategy/view", "/lab/logout", "/council",
+                    "/lab/videos") or re.fullmatch(r"/lab/videos/file/[0-9a-f]{12}", path):   # 영상(계획 87)
             return self._lab(path.rstrip("/") or "/lab", query, send_body)
         if path in ("/api/board/posts", "/api/board/notes") or re.fullmatch(r"/api/board/posts/\d+", path):   # 답변 초안 API(계획 85, 토큰)
             return self._board_api_get(path, query, send_body)
@@ -299,6 +303,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect("/download/workbench")
         if path == "/lbupdates" or path.startswith("/lbupdates/"):
             return self._lb_updates(path[len("/lbupdates"):].strip("/"), send_body)
+        if path == "/events" or path.startswith("/events/"):     # Hi-TESS 일정(계획 86): 보기와 자료 받기는 누구나
+            return self._events_get(path.rstrip("/") or "/events", query, send_body)
         if path == "/cases" or path.startswith("/cases/"):
             return self._cases(path[len("/cases"):].strip("/"), query, send_body)
         if path == "/insights":                     # 계획 84 — Hi-TESS 사용 통계(WorkBench 관리자만)
@@ -334,6 +340,113 @@ class Handler(BaseHTTPRequestHandler):
             return self._not_found(send_body)
         self._count(go=name.lower())
         self._redirect(target_url(spec, request_host(self.headers.get("Host"), self.config.hosts), rest, query))
+
+    # ── Hi-TESS 일정(계획 86): 보기와 자료 받기는 누구나, 등록과 고치기는 관리자(is_admin)만 ──────────
+    def _home_events(self):
+        """메인 페이지 일정 구역의 목록. 못 읽으면 None(메인 페이지는 그래도 열린다)."""
+        try:
+            return self.events.split(events_mod.today())
+        except Exception as exc:  # noqa: BLE001 — 일정 때문에 메인 페이지가 깨지면 안 된다
+            print(f"WARNING: 일정을 읽지 못했습니다({type(exc).__name__}: {exc})", flush=True)
+            return None
+
+    def _event_admin(self, path: str, query: str, send_body: bool):
+        """관리자만 지나간다 → 사용자 또는 None(이미 응답을 보냄). 확인 전이면 Windows 계정 확인으로 보낸다."""
+        user = self._identify(path, query, send_body)
+        if user is None:
+            return None
+        if not user.get("is_admin"):
+            self._page(HTTPStatus.FORBIDDEN, views.message("일정", "일정은 관리자만 등록하고 고칠 수 있습니다.", user, self.page.font), send_body)
+            return None
+        return user
+
+    def _events_get(self, path: str, query: str, send_body: bool):
+        """/events(목록), /events/<번호>(일정 하나), /events/files/<번호>(자료), /events/new, /events/<번호>/edit(관리자)."""
+        from urllib.parse import parse_qs
+
+        params = parse_qs(query)
+        rest = path[len("/events"):].strip("/")
+        font = self.page.font
+        on = events_mod.today()
+        m = re.fullmatch(r"files/(\d+)", rest)
+        if m:
+            return self._event_file(int(m.group(1)), (params.get("download") or [""])[0] == "1", send_body)
+        if rest == "new" or re.fullmatch(r"\d+/edit", rest):
+            user = self._event_admin(path, query, send_body)
+            if user is None:
+                return None
+            if rest == "new":
+                return self._page(HTTPStatus.OK, events_mod.form_page(user, font), send_body)
+            ev = self.events.get(int(rest.split("/")[0]))
+            if ev is None:
+                return self._page(HTTPStatus.NOT_FOUND, views.message("일정", "없거나 지운 일정입니다.", user, font), send_body)
+            return self._page(HTTPStatus.OK, events_mod.form_page(user, font, ev, event_id=ev["id"]), send_body)
+        user = self._nav_user()
+        note = events_mod.DONE_NOTES.get((params.get("done") or [""])[0], "")
+        if not rest:
+            if send_body:
+                self._count(go="events")
+            kind = (params.get("kind") or [""])[0]
+            kind = kind if kind in events_mod.KINDS else ""
+            upcoming, past = self.events.split(on, kind)
+            return self._page(HTTPStatus.OK, events_mod.list_page(upcoming, past, user, font, kind, on, note), send_body)
+        if rest.isdigit() and len(rest) < 10:
+            ev = self.events.get(int(rest))
+            if ev is None:
+                return self._page(HTTPStatus.NOT_FOUND, views.message("일정", "없거나 지운 일정입니다.", user, font), send_body)
+            return self._page(HTTPStatus.OK, events_mod.detail_page(ev, self.events.files(ev["id"]), user, font, on, note), send_body)
+        return self._not_found(send_body)
+
+    def _event_file(self, file_id: int, download: bool, send_body: bool):
+        """일정 자료(누구나). PDF, 그림, 영상, 글은 바로 열고(inline) 나머지는 받기. HTML 은 /docs 와 같은 sandbox 로
+        이 사이트와 다른 출처처럼 돌린다(쿠키, 다른 화면에 손대지 못하게). 영상 건너뛰기는 _send_media 의 Range."""
+        item = self.events.file(file_id)
+        if item is None:
+            return self._not_found(send_body)
+        mime, _, view = events_mod.FILE_KINDS[item["ext"]]
+        attach = download or not view
+        headers = {"Content-Disposition": events_mod.disposition(item["name"], attach)}
+        if item["ext"] in ("html", "htm") and not attach:
+            headers["Content-Security-Policy"] = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads"
+        return self._send_media(item["path"], mime if not attach else "application/octet-stream", send_body,
+                                headers=headers, cache="no-cache")
+
+    def _events_post(self, path: str, form: dict):
+        user = self._event_admin(path, "", True)
+        if user is None:
+            return None
+        by = str(user.get("employee_id") or "")
+        font = self.page.font
+        if path == "/events/new":
+            values, error = events_mod.validate(form)
+            files, problem = events_mod.check_files(form.get("_images") or [])
+            if error or problem:
+                return self._page(HTTPStatus.BAD_REQUEST, events_mod.form_page(user, font, values, error or problem), True)
+            event_id = self.events.create(values, by, files)
+            return self._redirect(f"/events/{event_id}?done=new")
+        m = re.fullmatch(r"/events/(\d+)/(edit|delete|files|files/(\d+)/delete)", path)
+        ev = self.events.get(int(m.group(1))) if m else None
+        if m is None or ev is None:
+            return self._page(HTTPStatus.NOT_FOUND, views.message("일정", "없거나 지운 일정입니다.", user, font), True)
+        action, event_id = m.group(2), ev["id"]
+        if action == "edit":
+            values, error = events_mod.validate(form)
+            if error:
+                return self._page(HTTPStatus.BAD_REQUEST, events_mod.form_page(user, font, values, error, event_id=event_id), True)
+            self.events.update(event_id, values, by)
+            return self._redirect(f"/events/{event_id}?done=edited")
+        if action == "delete":
+            self.events.delete(event_id, by)
+            return self._redirect("/events?done=deleted")
+        if action == "files":
+            files, problem = events_mod.check_files(form.get("_images") or [])
+            if problem or not files:
+                return self._page(HTTPStatus.BAD_REQUEST, events_mod.detail_page(
+                    ev, self.events.files(event_id), user, font, error=problem or "올릴 파일을 골라 주세요."), True)
+            self.events.add_files(event_id, files, by)
+            return self._redirect(f"/events/{event_id}?done=uploaded")
+        self.events.remove_file(event_id, int(m.group(3)), by)
+        return self._redirect(f"/events/{event_id}?done=removed")
 
     def _lb_updates(self, rest: str, send_body: bool):
         """LogBook 업데이트 안내 공개 페이지(로그인 없음). rest = '' | '<안내 id>' | 'img/<그림>'."""
@@ -387,10 +500,13 @@ class Handler(BaseHTTPRequestHandler):
         body = insights_mod.render(data, days, self.page.font, user, portal)
         return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-store")
 
-    def _send_media(self, path: Path, kind: str, send_body: bool):
+    def _send_media(self, path: Path, kind: str, send_body: bool, headers: dict | None = None, cache: str = "no-store"):
         """그림과 영상. 영상은 구간 요청(Range)을 받아야 브라우저에서 중간으로 건너뛸 수 있다.
-        파일은 읽은 바이트 길이로 보낸다(DRM 이 크기를 바꿔 놓아도 어긋나지 않게, _send 와 같은 규칙). 사례 영상은 수십 MB 라 통째로 읽어도 된다."""
+        파일은 읽은 바이트 길이로 보낸다(DRM 이 크기를 바꿔 놓아도 어긋나지 않게, _send 와 같은 규칙).
+        STREAM_MIN 보다 큰 파일(일정 자료는 100MB 까지, 로그인 없이 받음)은 통째로 읽지 않고 _send_video 로 구간만 보낸다(Codex 검토 2026-12-10)."""
         try:
+            if path.stat().st_size > STREAM_MIN:
+                return self._send_video(path, send_body, kind, headers, cache)
             data = path.read_bytes()
         except OSError:
             return self._not_found(send_body)
@@ -416,13 +532,57 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         if status == HTTPStatus.PARTIAL_CONTENT:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        # 브라우저에 남기지 않는다: 남으면 로그아웃이나 권한이 바뀐 뒤에도 관문을 거치지 않고 보인다(Codex 검토)
-        self.send_header("Cache-Control", "no-store")
+        # 사례는 브라우저에 남기지 않는다: 남으면 로그아웃이나 권한이 바뀐 뒤에도 관문을 거치지 않고 보인다(Codex 검토)
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
+        for key, value in (headers or {}).items():      # 일정 자료: 받기 이름(Content-Disposition), HTML 의 sandbox
+            self.send_header(key, value)
         self.end_headers()
         if send_body:
             try:
                 self.wfile.write(memoryview(data)[start:end + 1])
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass                                     # 영상을 넘기면 브라우저가 앞 요청을 끊는다(정상)
+        return None
+
+    def _send_video(self, path: Path, send_body: bool, kind: str = "video/mp4", headers: dict | None = None, cache: str = "no-store"):
+        """연구실 영상(계획 87)과 큰 파일. 수십 MB 라 _send_media 처럼 통째로 읽지 않고, 요청한 구간만 읽어 조금씩 보낸다."""
+        try:
+            f = path.open("rb")
+        except OSError:
+            return self._not_found(send_body)
+        with f:
+            size = f.seek(0, 2)                            # 파일 끝 위치 = 크기(실제로 읽을 수 있는 길이)
+            rng = videos_mod.byte_range(self.headers.get("Range") if send_body else None, size)   # HEAD 는 Range 를 무시한다
+            if rng is None:
+                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            start, end, partial = rng
+            self.send_response(HTTPStatus.PARTIAL_CONTENT if partial else HTTPStatus.OK)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(max(0, end - start + 1)))
+            self.send_header("Accept-Ranges", "bytes")
+            if partial:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Cache-Control", cache)            # 영상은 no-store: 관문을 거치지 않고 브라우저에 남지 않게(사례 영상과 같은 규칙)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for key, value in (headers or {}).items():
+                self.send_header(key, value)
+            self.end_headers()
+            if not send_body:
+                return None
+            f.seek(start)
+            left = end - start + 1
+            try:
+                while left > 0:
+                    chunk = f.read(min(videos_mod.CHUNK, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass                                     # 영상을 넘기면 브라우저가 앞 요청을 끊는다(정상)
         return None
@@ -539,7 +699,8 @@ class Handler(BaseHTTPRequestHandler):
         if not lab["departments"]:
             return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("연구실 전용", "연구실 전용 공간이 아직 설정되지 않았습니다.", font=self.page.font), send_body)
         # 지도 본문(/view)은 틀 화면 안에서만 불린다 — 확인하러 보낼 때는 틀 화면으로 돌아오게
-        user = self._identify("/lab/strategy" if path == "/lab/strategy/view" else path, query, send_body)
+        back = {"/lab/strategy/view": "/lab/strategy"}.get(path) or ("/lab/videos" if path.startswith("/lab/videos/") else path)
+        user = self._identify(back, query, send_body)
         if user is None:
             return None
         if str(user.get("department") or "").strip() not in lab["departments"]:
@@ -566,6 +727,16 @@ class Handler(BaseHTTPRequestHandler):
             # 지도 저장소(hitess-strategy-map)의 .bar .logo 구조에 기댄다 — 바뀌면 로고가 다시 보일 뿐 깨지지는 않는다
             body = body.replace(b"</head>", FRAMED_STRATEGY_CSS + b"</head>", 1)
             return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-store")
+        if path == "/lab/videos" or path.startswith("/lab/videos/"):   # 87 — Hi-TESS 영상(연구실 전원). 원본은 WorkBench Videos/
+            folder = Path(lab["videos_dir"]) if lab["videos_dir"] else None
+            if path != "/lab/videos":
+                found = videos_mod.find(folder, path.rsplit("/", 1)[1])
+                return self._send_video(found, send_body) if found else self._not_found(send_body)
+            from urllib.parse import parse_qs
+            if send_body:
+                self._count(go="videos")
+            current = (parse_qs(query).get("v") or [""])[0]
+            return self._page(HTTPStatus.OK, videos_mod.render(videos_mod.load(folder), current, self.page.font, user), send_body)
         if path == "/lab/council":
             if not admin:
                 return self._page(HTTPStatus.FORBIDDEN, views.message(
@@ -581,7 +752,9 @@ class Handler(BaseHTTPRequestHandler):
             strategy_date = time.strftime("%Y-%m-%d", time.localtime(mtime))
         except OSError:
             strategy_date = ""
-        return self._page(HTTPStatus.OK, views.lab_page(user, self.page.font, council=admin, strategy_date=strategy_date), send_body)
+        videos = videos_mod.summary(videos_mod.load(Path(lab["videos_dir"])) if lab["videos_dir"] else None)
+        return self._page(HTTPStatus.OK, views.lab_page(user, self.page.font, council=admin, strategy_date=strategy_date,
+                                                        videos=videos), send_body)
 
     # ── 사용자 게시판 ──────────────────────────────────────────────
     def _board_get(self, path: str, query: str, send_body: bool):
@@ -1120,7 +1293,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.rfile.read(length)
             return self._send(HTTPStatus.FORBIDDEN, b"forbidden", "text/plain; charset=utf-8", True, "no-store")
         board_form = path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply)", path) is not None
-        if length < 0 or length > (BOARD_BODY_MAX if board_form else 64 * 1024):
+        event_form = path == "/events/new" or re.fullmatch(r"/events/\d+/(edit|files)", path) is not None   # 자료와 긴 내용 정리(계획 86)
+        if path.startswith("/events/"):
+            # 일정 양식은 본문(최대 201MB)을 읽기 전에 관리자인지 본다(Codex 검토: 누구나 큰 본문을 보내 메모리를 채울 수 있었다)
+            who = self._peek_user()
+            if not who or not who.get("is_admin"):
+                if 0 < length <= 64 * 1024:
+                    self.rfile.read(length)
+                return self._send(HTTPStatus.FORBIDDEN, "일정은 관리자만 등록하고 고칠 수 있습니다.".encode("utf-8"),
+                                  "text/plain; charset=utf-8", True, "no-store")
+        if event_form and (length < 0 or length > events_mod.BODY_MAX):
+            return self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"자료가 너무 큽니다. 한 파일 {events_mod.FILE_MAX // 1048576}MB, 한 번에 모두 {events_mod.BODY_MAX // 1048576}MB 까지 올릴 수 있습니다.".encode("utf-8"),
+                              "text/plain; charset=utf-8", True, "no-store")
+        if not event_form and (length < 0 or length > (BOARD_BODY_MAX if board_form else 64 * 1024)):
             return self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "그림이 너무 큽니다. 한 장 10MB, 6장까지 붙일 수 있습니다.".encode("utf-8"),
                               "text/plain; charset=utf-8", True, "no-store")
         from urllib.parse import parse_qs
@@ -1128,8 +1313,8 @@ class Handler(BaseHTTPRequestHandler):
         ctype = self.headers.get("Content-Type") or ""
         body = self.rfile.read(length) if length else b""
         images: list[tuple[str, bytes]] = []
-        if board_form and ctype.lower().startswith("multipart/form-data"):
-            form, images = parse_multipart(ctype, body)
+        if (board_form or event_form) and ctype.lower().startswith("multipart/form-data"):
+            form, images = parse_multipart(ctype, body, "files" if event_form else "images", keep_empty=event_form)
         else:
             raw = body.decode("utf-8", errors="replace")
             form = {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
@@ -1142,6 +1327,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._board_api_link(path, body)
         if path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply|delete|edit|vote|notes|notes/remove|draft/delete|reply/\d+/(delete|edit))", path):
             return self._board_post(path, form)
+        if path == "/events/new" or re.fullmatch(r"/events/\d+/(edit|delete|files|files/\d+/delete)", path):
+            return self._events_post(path, form)
         return self._not_found(True)
 
     def _same_origin(self) -> bool:
@@ -1549,7 +1736,7 @@ class Page:
         self.news = Fetched(parse_news, {})
         self.status = StatusCache()
 
-    def render(self, config: Config, user: dict | None = None) -> bytes:
+    def render(self, config: Config, user: dict | None = None, events: tuple[list[dict], list[dict]] | None = ([], [])) -> bytes:
         import html as _html
 
         version = self.versions.get(config.version_url)
@@ -1567,6 +1754,7 @@ class Page:
                for name in (*MATERIAL_PROGRAMS, "Hi-TESS")},
             "{{DOWNLOADS}}": render_downloads(config.downloads, version),
             "{{SITE_NAV}}": views.site_nav(user, "/"),        # 다른 화면과 같은 메뉴(2026-12-08)
+            "{{EVENTS}}": events_mod.render_home(events, events_mod.today()),   # 일정 구역(계획 86, None = 못 읽음)
         }
         text = self._template
         for key, value in values.items():
@@ -1606,9 +1794,10 @@ STATS_DOORS = (
                  ("wbupdates", "WorkBench 업데이트 안내", "넘긴 횟수"), ("lbupdates", "LogBook 업데이트 안내", "화면을 연 횟수"),
                  ("lbmanual", "LogBook 설명서", "넘긴 횟수"), ("wbnews", "WorkBench 소식지", "넘긴 횟수"),
                  ("history", "개발 연대기", "넘긴 횟수"))),
-    ("소통", (("board", "사용자 게시판", "목록을 연 횟수"),)),
+    ("소통", (("board", "사용자 게시판", "목록을 연 횟수"), ("events", "일정", "목록을 연 횟수"))),
     ("연구실", (("lab", "연구실 전용", "화면을 연 횟수"), ("labops", "연구실 운영", "넘긴 횟수"),
-                  ("strategy", "전략 지도", "화면을 연 횟수"), ("council", "협의체", "넘긴 횟수"))),
+                  ("strategy", "전략 지도", "화면을 연 횟수"), ("videos", "Hi-TESS 영상", "화면을 연 횟수"),
+                  ("council", "협의체", "넘긴 횟수"))),
     ("자료", (("docs", "관련 자료", "자료를 연 횟수"), ("cases", "문제 해결 사례", "화면을 연 횟수"))),
 )
 STATS_COLUMNS = tuple((key, label) for _, doors in STATS_DOORS for key, label, _ in doors)   # 날짜별 표의 열
@@ -1619,6 +1808,7 @@ LEGACY_CLEAR_DAYS = 14             # 예전 주소(logbook.hd.com)가 이만큼 
 # ── 연구실 전용(/lab) ─────────────────────────────────────────────
 # 전략 지도(E:\hitess-strategy-map 의 tools/build-portal.mjs 가 만든 한 파일 HTML). portal.json lab.strategy_file 로 바꿀 수 있다
 FRAMED_STRATEGY_CSS = b"<style>.bar .logo img,.bar .logo b{display:none}</style>"
+STREAM_MIN = 8 * 1024 * 1024       # 이보다 큰 그림, 영상, 자료는 통째로 읽지 않고 구간만 읽어 보낸다(_send_media)
 STRATEGY_FILE = REPO_ROOT / "backend" / "logs" / "portal" / "strategy-map.html"   # git 밖(.gitignore 의 backend/logs/)
 NAV_CACHE_SEC = 30.0               # 누구나 여는 화면의 메뉴용 신원 기억(초). LogBook 이 느려도 메인 페이지가 늦지 않게
 NAV_TIMEOUT = 1.0                  # 그때 LogBook 에 묻는 시간 한도(초). 넘으면 메뉴만 접힌 채로 보인다
@@ -1652,6 +1842,7 @@ def parse_lab(raw) -> dict:
         "ops": {"port": ops_port, "scheme": "http", "path": ops_path + "/"}
         if isinstance(ops_port, int) and 0 < ops_port < 65536 and ops_path and re.fullmatch(r"[A-Za-z0-9._~/-]*", ops_path) else None,
         "strategy_file": str(lab.get("strategy_file") or "").strip(),   # 비면 STRATEGY_FILE
+        "videos_dir": str(lab.get("videos_dir") or "").strip(),         # 87 — WorkBench 백엔드 Videos/(145 같은 PC). 비면 영상 화면이 안내만
     }
     for key in ("whoami_url", "council_url"):
         if not re.fullmatch(r"https?://[^\s\"'<>]+", out[key]):
@@ -1667,8 +1858,11 @@ BOARD_ERRORS = {"target": "대상을 골라 주세요.", "title_empty": "제목�
 BOARD_BODY_MAX = board_mod.IMAGES_PER_POST * board_mod.IMAGE_MAX + 1024 * 1024    # 그림을 붙인 게시판 양식(나머지는 64KB)
 
 
-def parse_multipart(content_type: str, raw: bytes) -> tuple[dict, list[tuple[str, bytes]]]:
-    """multipart/form-data → (글자 칸, [(파일 이름, 바이트)]). 파일은 이름이 images 인 칸만 받는다."""
+def parse_multipart(content_type: str, raw: bytes, file_field: str = "images",
+                    keep_empty: bool = False) -> tuple[dict, list[tuple[str, bytes]]]:
+    """multipart/form-data → (글자 칸, [(파일 이름, 바이트)]). 파일은 이름이 file_field 인 칸만 받는다(게시판 images, 일정 files).
+    keep_empty 면 이름이 있는 0바이트 파일도 넘긴다(일정: 조용히 빠지지 않고 '빈 파일' 오류로 알리게, Codex 검토).
+    파일을 고르지 않은 칸(이름도 내용도 없음)은 어느 쪽이든 버린다."""
     from email.parser import BytesParser
     from email.policy import HTTP
 
@@ -1686,7 +1880,7 @@ def parse_multipart(content_type: str, raw: bytes) -> tuple[dict, list[tuple[str
             data = b""
         filename = part.get_filename()
         if filename is not None:
-            if name == "images" and data:
+            if name == file_field and (data or (keep_empty and filename)):
                 files.append((filename, data))
         elif name not in form:
             form[name] = data.decode("utf-8", errors="replace")
@@ -1992,7 +2186,7 @@ class PortalServer(ThreadingHTTPServer):
 def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
                 page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS, static_dir: Path = STATIC_DIR,
                 stats: Stats | None = None, docs_dir: Path = DOCS_DIR, board_store=None,
-                mailer: "mailer_mod.Mailer | None" = None, cases_dir: Path | None = None) -> PortalServer:
+                mailer: "mailer_mod.Mailer | None" = None, cases_dir: Path | None = None, events_store=None) -> PortalServer:
     config = (config or Config()).get()
     page = Page(page_file, assets, static_dir, docs_dir)
     page.versions.warm(config.version_url, wait=1.5)   # 첫 화면에도 버전과 목록이 보이게 잠깐 기다려 읽는다
@@ -2004,6 +2198,7 @@ def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
         warm.join(4.0)
     handler = type("PortalHandler", (Handler,), {"config": config, "page": page, "assets": assets, "static_dir": static_dir,
                                                  "stats": stats, "board": board_store or board_mod.Board(),
+                                                 "events": events_store or events_mod.Events(),
                                                  "mailer": mailer, "cases_dir": cases_dir or cases_mod.CASES_DIR})
     server = PortalServer((host, port), handler)
     server.config = config

@@ -53,14 +53,18 @@ def test_render_summary_checks_and_escaping():
     assert "·" not in tail and "—" not in tail
 
 
-def test_site_menu_link_only_for_workbench_admins():
+def test_admin_room_only_for_workbench_admins():
+    """사용 통계는 사이트 메뉴가 아니라 연구실 첫 화면의 '관리자 전용' 칸에만 있다(2026-12-09 펼침 목록을 없앤 뒤, admin_items)."""
     from app.portal import views
 
-    assert 'href="/insights"' in views.site_nav({"name": "가", "wb_admin": True})
-    assert 'href="/insights"' not in views.site_nav({"name": "나", "is_admin": True, "wb_admin": False})
-    assert 'href="/insights"' not in views.site_nav(None)
-    page = insights.render({"workbench": (WB, ""), "logbook": (LB, "")}, 30, "", {"name": "가", "wb_admin": True}, today=TODAY)
-    assert 'href="/insights" aria-current="page"' in page.decode("utf-8")
+    assert "/insights" in [href for href, _, _ in views.admin_items({"name": "가", "wb_admin": True})]
+    assert "/insights" not in [href for href, _, _ in views.admin_items({"name": "나", "is_admin": True, "wb_admin": False})]
+    assert views.admin_items(None) == []
+    for user in ({"name": "가", "wb_admin": True, "lab_member": True}, None):
+        assert 'href="/insights"' not in views.site_nav(user)
+    page = insights.render({"workbench": (WB, ""), "logbook": (LB, "")}, 30, "",
+                           {"name": "가", "wb_admin": True, "lab_member": True}, today=TODAY).decode("utf-8")
+    assert '<a class="sn-a sn-key on" href="/lab">' in page                  # 사용 통계 화면에서는 '연구실 전용' 열쇠가 켜진다
 
 
 def test_render_when_a_server_is_down():

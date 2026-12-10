@@ -34,9 +34,11 @@ from . import auth as auth_router
 COOKIE = "hitess_portal"
 HOSTS = ("hitess.hd.com", "10.14.42.145", "localhost", "127.0.0.1")   # 돌려보낼 메인 페이지 이름(첫째가 기본)
 NEXTS = ("/lab", "/lab/council", "/lab/ops", "/lab/strategy", "/board", "/board/new", "/join",      # 돌려보낼 경로(열린 리다이렉트 방지)
-         "/download/workbench", "/download/beam", "/download/serverip")
+         "/download/workbench", "/download/beam", "/download/serverip", "/lab/videos")
 # 문제 해결 사례(계획 83)는 사례마다 주소가 있어 목록 대신 모양으로 받는다(/cases, /cases/<사례 id>)
 NEXT_CASES = re.compile(r"/cases(/[0-9a-z][0-9a-z-]{0,39})?")
+# Hi-TESS 일정(계획 86)의 관리자 화면(등록, 고치기). 보기는 누구나라 확인을 거치지 않는다
+NEXT_EVENTS = re.compile(r"/events/(new|\d{1,9}/edit)")
 _KEY = secrets.token_bytes(32)
 
 page_router = APIRouter(tags=["portal"])                 # /portal/login — SPA(mount_spa)보다 먼저 등록한다
@@ -103,7 +105,7 @@ def windows_identity(request: Request) -> tuple[str, str]:
 def portal_login(request: Request, next: str | None = Query(default=None, max_length=64),
                  db: Session = Depends(get_db), storage: StoragePaths = Depends(get_storage)):
     base = portal_base(request)
-    target = next if next and (next in NEXTS or NEXT_CASES.fullmatch(next)) else "/lab"
+    target = next if next and (next in NEXTS or NEXT_CASES.fullmatch(next) or NEXT_EVENTS.fullmatch(next)) else "/lab"
     try:
         employee_id, out_token = windows_identity(request)
         try:

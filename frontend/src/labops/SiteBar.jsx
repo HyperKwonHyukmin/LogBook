@@ -13,6 +13,7 @@ const PUBLIC_MENU = [
   { path: '/#programs', label: '프로그램 안내' },
   { path: '/#download', label: '다운로드' },
   { path: '/#updates', label: '업데이트 안내' },
+  { path: '/#events', label: '일정' },
   { path: '/board', label: '사용자 게시판' },
 ];
 

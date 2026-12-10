@@ -412,7 +412,8 @@ ICON_NEWTAB = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 # 연구실 첫 화면(/lab)으로 가는 링크다(2026-12-09 사용자 결정: 펼침 목록을 없앴다, 목적지는 /lab 목록에서 고른다).
 # 주소 안내는 메인 아래쪽에만 둔다.
 PUBLIC_MENU = (("/#programs", "프로그램 안내", "programs"), ("/#download", "다운로드", "download"),
-               ("/#updates", "업데이트 안내", "updates"), ("/board", "사용자 게시판", "board"))
+               ("/#updates", "업데이트 안내", "updates"), ("/#events", "일정", "events"),   # 일정(계획 86, 2026-12-10)
+               ("/board", "사용자 게시판", "board"))
 # 관리자 전용(연구실 첫 화면의 '관리자 전용' 구역): 문제 해결 사례는 LogBook 관리자(is_admin), 사용 통계는 WorkBench 관리자(wb_admin) — 각 화면의 관문과 같은 기준
 ADMIN_MENU = (("/cases", "문제 해결 사례", "현장 문제를 해석으로 푼 기록", "is_admin"),
               ("/insights", "사용 통계", "WorkBench 와 LogBook 사용 현황", "wb_admin"))
@@ -429,7 +430,7 @@ def admin_items(user: dict | None) -> list[tuple[str, str, str]]:
 def site_nav(user: dict | None, here: str = "") -> str:
     """Hi-TESS 모든 화면 맨 위 메뉴(2026-12-08 사용자 요청: 화면마다 메뉴가 달라 길이 끊겼다).
     연구실 운영 앱(frontend/src/labops/SiteBar.jsx)에도 같은 메뉴가 있다 — 항목을 바꾸면 같이 고친다."""
-    current = {"/board": "/board", "/lbupdates": "/#updates"}.get(here, "")
+    current = {"/board": "/board", "/lbupdates": "/#updates", "/events": "/#events"}.get(here, "")
     cur_attr = ' aria-current="page"'
     links = "".join(f'<a class="sn-a" href="{href}" data-sec="{sec}"{cur_attr if href == current else ""}>{label}</a>'
                     for href, label, sec in PUBLIC_MENU)
@@ -1096,6 +1097,7 @@ LAB_ICON = {
                '<rect x="15.9" y="4" width="4.6" height="6.5" rx="1.2"/>',
     "cases": '<rect x="3" y="5" width="18" height="14" rx="2"/><path class="mf" d="M10.2 9.2v5.6l4.8-2.8z"/>',
     "insights": '<path d="M5 20v-7M10 20V6M15 20v-10"/><path class="m" d="M20 20v-5"/>',
+    "videos": '<rect x="3" y="7.5" width="14" height="12" rx="2"/><path d="M7 4.5h11a3 3 0 0 1 3 3v8"/><path class="mf" d="M8.5 10.6v5.8l4.8-2.9z"/>',
 }
 
 LOCK = ('<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
@@ -1159,13 +1161,14 @@ def _row(key: str, href: str, title: str, desc: str, status: str = "", big: bool
     return f'<a class="{cls}" href="{href}">{inner}<span class="ar">{ARROW}</span></a>'
 
 
-def lab_page(user: dict, font: str = "", council: bool = False, strategy_date: str = "") -> bytes:
+def lab_page(user: dict, font: str = "", council: bool = False, strategy_date: str = "", videos: str = "") -> bytes:
     """연구실 전용 첫 화면(2026-12-08 재설계, 사용자 결정): 한 줄 머리 + 목록 행. 이름은 연구실 운영 앱 위쪽 바, ADMIN_MENU 와 같다.
     누구로 확인했는지는 위쪽 바의 이름과 소속이 보이므로 여기서 다시 말하지 않는다."""
     strat = f'갱신 <span class="date">{esc(strategy_date)}</span>' if strategy_date else "아직 서버에 없음"
     rows = (_row("ops", "/lab/ops", "연구실 운영", "Teams 주간업무보고로 연구원 현황, 회의와 보고, 현업과 기술 과제를 봅니다.",
                  "Teams 주간업무보고", big=True)
             + _row("strategy", "/lab/strategy", "Hi-TESS 전략 지도", "철학부터 2030년의 모습까지 다섯 장으로 봅니다.", strat)
+            + _row("videos", "/lab/videos", "Hi-TESS 영상", "WorkBench 의 Hi-TESS Story 영상을 브라우저에서 바로 봅니다.", esc(videos))   # 87
             + _row("council", "/lab/council", "협의체 과제 관리", "부서별 자동화 수요 과제와 진행 기록을 과제, 보드, 타임라인으로 봅니다.",
                    f"{LOCK}WorkBench 관리자", new_tab=True,
                    locked_note="" if council else "WorkBench 관리자만 들어갈 수 있습니다. 지금 계정은 WorkBench 관리자가 아닙니다."))
