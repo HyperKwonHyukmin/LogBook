@@ -543,7 +543,7 @@ def _file_row(f: dict, event_id: int, admin: bool) -> str:
     acts = []
     if view:
         acts.append(f'<a class="btn sub" href="{href}" target="_blank" rel="noopener">보기</a>')
-    acts.append(f'<a class="btn sub" href="{href}?download=1" download>{ICON_DOWN}받기</a>')
+    acts.append(f'<a class="btn sub" href="{href}?download=1" download>{ICON_DOWN}다운로드</a>')
     if admin:
         acts.append(f'<form method="post" action="/events/{event_id}/files/{f["id"]}/delete" '
                     f'onsubmit="return confirm(\'이 자료를 뺄까요?\')"><button class="btn ghost" type="submit">빼기</button></form>')
@@ -551,44 +551,145 @@ def _file_row(f: dict, event_id: int, admin: bool) -> str:
             f'<span class="acts">{"".join(acts)}</span></li>')
 
 
+ICON = {   # 머리 면의 사실 줄(날짜, 시간, 장소, 대상). 선 그림 하나 굵기
+    "day": '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/>',
+    "time": '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    "place": '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+    "audience": '<circle cx="9" cy="8.5" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 5.8a3 3 0 0 1 0 5.4M17.5 14.2a5.5 5.5 0 0 1 3 4.8"/>',
+}
+ICON_OPEN = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+             'aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>')
+DECK_EXTS = ("html", "htm", "pdf")    # 머리 면의 발표 자료 카드로 올리는 종류(화면에서 바로 열리는 문서)
+
+DETAIL_STYLE = """<style>
+/* 일정 하나(2026-12-10 재구성, 사용자 지적 '너무 멋이 없다'): 사례 화면처럼 위쪽 바와 이어지는 네이비 머리 면에
+   큰 날짜, 제목, 사실 줄, 오른쪽에 발표 자료 카드. 본문은 흰 면 */
+main.evd{max-width:none;padding:0}
+.evd .w{max-width:1120px;margin:0 auto;padding-left:32px;padding-right:32px}
+.evd-hero{padding:24px 0 44px;background:var(--navy-900);color:var(--on-navy)}
+.evd-hero ::selection{background:var(--mint);color:var(--navy-900)}
+.evd-hero :focus-visible{outline-color:var(--mint)}
+.evd-top{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:34px}
+.evd-top .back{margin-top:0;display:inline-flex;align-items:center;gap:6px;color:var(--on-navy-muted);font-size:13.5px;text-decoration:none}
+.evd-top .back:hover{color:var(--on-navy);text-decoration:underline}
+.evd-top .back svg{width:15px;height:15px}
+.btn.inv{height:34px;padding:0 14px;background:var(--n-0);color:var(--navy-900);font-size:13.5px}
+.btn.inv:hover{background:var(--brand-subtle)}
+.btn.line{height:34px;padding:0 14px;background:none;color:var(--on-navy);box-shadow:inset 0 0 0 1px #4A6A97;font-size:13.5px}
+.btn.line:hover{background:var(--navy-700)}
+.btn.line svg,.btn.inv svg{width:16px;height:16px}
+.evd-main{display:grid;grid-template-columns:116px minmax(0,1fr);gap:32px;align-items:start;margin-top:22px}
+.evd-main.deck{grid-template-columns:116px minmax(0,1fr) 340px}
+.evd-cal{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:128px;border-radius:12px;
+  background:var(--navy-800);box-shadow:inset 0 0 0 1px #2C4E7E;font-variant-numeric:tabular-nums}
+.evd-cal.now{box-shadow:inset 0 0 0 2px var(--mint)}
+.evd-cal small{font-family:var(--mono);font-size:12.5px;color:var(--on-navy-muted)}
+.evd-cal b{font-size:50px;line-height:1.05;font-weight:700;letter-spacing:-.03em}
+.evd-tags{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.evd-kind{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:4px;background:var(--navy-700);font-size:12.5px;font-weight:600}
+.evd-dd{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--mint);color:var(--mint);
+  font-family:var(--mono);font-size:12.5px;font-weight:600}
+.evd-dd.now{background:var(--mint);color:var(--navy-900);box-shadow:none}
+.evd-hero h1{margin-top:12px;font-size:clamp(26px,2.5vw,36px);line-height:1.3;letter-spacing:-.025em;text-wrap:balance}
+.evd-sum{margin-top:10px;max-width:42em;font-size:16px;line-height:1.7;color:var(--on-navy-muted)}
+.evd-sum a{color:var(--mint);text-decoration:underline;text-underline-offset:2px;word-break:break-all}
+.evd-facts{display:flex;flex-wrap:wrap;gap:10px 28px;margin:22px 0 0;padding:18px 0 0;list-style:none;border-top:1px solid #2C4E7E}
+.evd-facts li{display:flex;align-items:center;gap:8px;font-size:14.5px}
+.evd-facts svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--mint);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.evd-facts .k{font-size:12.5px;color:var(--on-navy-muted)}
+.evd-deck{border-radius:12px;background:var(--navy-800);box-shadow:inset 0 0 0 1px #2C4E7E;overflow:hidden}
+.evd-deck .scr{position:relative;display:block;aspect-ratio:16/9;background:var(--navy-950,#001A3D);border-bottom:1px solid #2C4E7E;color:inherit}
+.evd-deck .scr i{position:absolute;left:9%;height:6px;border-radius:3px;background:#2C4E7E}
+.evd-deck .scr .play{position:absolute;right:9%;bottom:13%;display:grid;place-items:center;width:46px;height:46px;border-radius:50%;
+  background:var(--mint);color:var(--navy-900);transition:transform .15s}
+.evd-deck .scr .play svg{width:18px;height:18px;margin-left:3px;fill:currentColor}
+.evd-deck .scr:hover .play{transform:scale(1.06)}
+.evd-deck .scr .lbl{position:absolute;left:9%;top:14%;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--mint)}
+.evd-deck .inf{padding:14px 16px 16px}
+.evd-deck .inf b{display:block;font-size:15px;font-weight:600;line-height:1.4;word-break:break-all}
+.evd-deck .inf small{display:block;margin-top:2px;font-size:12.5px;color:var(--on-navy-muted)}
+.evd-deck .go{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.evd-body{padding:32px 0 72px}
+.evd-body .done,.evd-body .err{margin-bottom:20px}
+@media (prefers-reduced-motion:reduce){.evd-deck .scr .play{transition:none}}
+@media (max-width:980px){.evd-main.deck{grid-template-columns:116px minmax(0,1fr)}.evd-deck{grid-column:1 / -1;max-width:420px}}
+@media (max-width:640px){.evd .w{padding-left:18px;padding-right:18px}.evd-main,.evd-main.deck{grid-template-columns:1fr}.evd-cal{width:116px}}
+</style>"""
+BACK = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+        'aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>')
+PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>'
+
+
+def _deck_card(f: dict) -> str:
+    """머리 면 오른쪽의 발표 자료 카드. 그림 대신 화면 틀(실제 미리보기는 수십 MB 를 열어야 해서 그리지 않는다)."""
+    href = f"/events/files/{f['id']}"
+    _, label, _ = FILE_KINDS[f["ext"]]
+    kind = "발표 자료" if f["ext"] in ("html", "htm") else "PDF 자료"
+    lines = "".join(f'<i style="top:{t}%;width:{w}%"></i>' for t, w in ((34, 52), (46, 38), (58, 44)))
+    return (f'<aside class="evd-deck" aria-label="{kind}"><a class="scr" href="{href}" target="_blank" rel="noopener" '
+            f'aria-label="{kind} 보기(새 탭)"><span class="lbl">{kind}</span>{lines}<span class="play">{PLAY}</span></a>'
+            f'<div class="inf"><b>{esc(f["name"])}</b><small>{esc(label)}, {_size(f["size"])}</small>'
+            f'<div class="go"><a class="btn inv" href="{href}" target="_blank" rel="noopener">{ICON_OPEN}보기</a>'
+            f'<a class="btn line" href="{href}?download=1" download>{ICON_DOWN}다운로드</a></div></div></aside>')
+
+
 def detail_page(ev: dict, files: list[dict], user: dict | None, font: str = "", on: str = "", note: str = "",
                 error: str = "") -> bytes:
+    """일정 하나. 머리 면(날짜, 종류, D-day, 제목, 한 줄 소개, 사실 줄, 발표 자료 카드) + 흰 본문(내용 정리, 그 밖의 자료, 관리)."""
     on = on or today()
     admin = _admin(user)
     mark = dday(ev, on)
-    # D-day 는 span 이 아닌 b 로: .post-sub 의 span 사이 구분선이 표시 안에 그려지지 않게
-    dd = f'<b class="dd{" now" if mark in ("오늘", "진행 중") else ""}">{esc(mark)}</b>' if mark else ""
-    sub = "".join(f"<span>{esc(x)}</span>" for x in (when_text(ev), ev["time"], ev["place"]) if x)
-    if ev.get("audience"):
-        sub += f'<span>대상 {esc(ev["audience"])}</span>'
-    acts = (f'<div class="ev-acts"><a class="btn sub" href="/events/{ev["id"]}/edit">고치기</a></div>' if admin else "")
-    parts = [STYLE, '<p class="crumb"><a href="/events">일정</a></p>',
-             f'<div class="page-head"><div class="post-head"><h1>{esc(ev["title"])}</h1>'
-             f'<p class="post-sub"><span class="kind">{esc(ev["kind"])}</span>{sub}{dd}</p></div>{acts}</div>']
+    now = mark in ("오늘", "진행 중")
+    d = _date(ev["day"])
+    cal = (f'<div class="evd-cal{" now" if now else ""}" aria-hidden="true"><small>{d.year}.{d.month:02d}</small>'
+           f'<b>{d.day:02d}</b><small>{_wd(ev["day"])}</small></div>')
+    dd = f'<b class="evd-dd{" now" if now else ""}">{esc(mark)}</b>' if mark else ""
+    facts = [("day", "날짜", when_text(ev))] + [(k, n, ev.get(k) or "") for k, n in (("time", "시간"), ("place", "장소"), ("audience", "대상"))]
+    fact_html = "".join(f'<li><svg viewBox="0 0 24 24" aria-hidden="true">{ICON[k]}</svg><span class="k">{n}</span>{esc(v)}</li>'
+                        for k, n, v in facts if v)
+    deck = next((f for f in files if f["ext"] in DECK_EXTS), None)
+    summary = (ev.get("summary") or "").strip()
+    edit = f'<a class="btn inv" href="/events/{ev["id"]}/edit">고치기</a>' if admin else ""
+    hero = (f'<header class="evd-hero"><div class="w"><div class="evd-top"><a class="back" href="/events">{BACK}일정 목록</a>{edit}</div>'
+            f'<div class="evd-main{" deck" if deck else ""}">{cal}<div><div class="evd-tags"><span class="evd-kind">{esc(ev["kind"])}</span>{dd}</div>'
+            f'<h1>{esc(ev["title"])}</h1>' + (f'<p class="evd-sum">{board_mod.link_html(summary)}</p>' if summary else "")
+            + f'<ul class="evd-facts">{fact_html}</ul></div>' + (_deck_card(deck) if deck else "") + "</div></div></header>")
+    parts = []
     if note:
-        parts.append(f'<p class="done" role="status" style="margin-top:20px">{esc(note)}</p>')
+        parts.append(f'<p class="done" role="status">{esc(note)}</p>')
     if error:
-        parts.append(f'<p class="err" role="alert" style="margin-top:20px">{esc(error)}</p>')
-    if ev.get("summary"):
-        parts.append(f'<p class="ev-lead">{esc(ev["summary"])}</p>')
-    body = (f'<div class="ev-body">{board_mod.link_html(ev["content"])}</div>' if ev.get("content")
-            else '<p class="ev-empty">아직 정리한 내용이 없습니다.</p>')
-    parts.append(f'<section class="ev-sec" aria-labelledby="ev-c"><h2 id="ev-c">내용 정리</h2>{body}</section>')
-    rows = "".join(_file_row(f, ev["id"], admin) for f in files)
-    listing = f'<ul class="ev-files">{rows}</ul>' if rows else '<p class="ev-empty">올린 자료가 없습니다.</p>'
-    upload = ""
-    if admin:
-        upload = (f'<form class="ev-up" method="post" action="/events/{ev["id"]}/files" enctype="multipart/form-data">'
-                  f'<input type="file" name="files" multiple required accept="{ACCEPT}" aria-label="올릴 자료">'
-                  f'<button class="btn sub" type="submit">자료 올리기</button>'
-                  f'<p class="hint">한 파일 {FILE_MAX // (1024 * 1024)}MB, 한 번에 {FILES_PER_UPLOAD}개까지. PDF, HTML, 그림, 영상은 화면에서 바로 열리고 '
-                  f'나머지는 받기만 됩니다. DRM 으로 잠긴 파일은 올라가지 않습니다.</p></form>')
-    parts.append(f'<section class="ev-sec" aria-labelledby="ev-f"><h2 id="ev-f">자료</h2>{listing}{upload}</section>')
+        parts.append(f'<p class="err" role="alert">{esc(error)}</p>')
+    content = (ev.get("content") or "").strip()
+    if content and content != summary:            # 한 줄 소개를 그대로 옮겨 적은 내용은 두 번 보이지 않는다
+        parts.append(f'<section class="ev-sec" aria-labelledby="ev-c"><h2 id="ev-c">내용 정리</h2>'
+                     f'<div class="ev-body">{board_mod.link_html(ev["content"])}</div></section>')
+    elif not content and last_day_passed(ev, on):   # 소개와 같은 정리는 적은 것이다(비었다고 하지 않는다, Codex 검토)
+        parts.append('<section class="ev-sec" aria-labelledby="ev-c"><h2 id="ev-c">내용 정리</h2>'
+                     '<p class="ev-empty">아직 정리한 내용이 없습니다.</p></section>')
+    shown = files if admin else [f for f in files if f is not deck]   # 관리자는 빼기를 위해 모든 자료를 본다
+    if shown or admin:
+        rows = "".join(_file_row(f, ev["id"], admin) for f in shown)
+        listing = f'<ul class="ev-files">{rows}</ul>' if rows else '<p class="ev-empty">올린 자료가 없습니다.</p>'
+        upload = ""
+        if admin:
+            upload = (f'<form class="ev-up" method="post" action="/events/{ev["id"]}/files" enctype="multipart/form-data">'
+                      f'<input type="file" name="files" multiple required accept="{ACCEPT}" aria-label="올릴 자료">'
+                      f'<button class="btn sub" type="submit">자료 올리기</button>'
+                      f'<p class="hint">한 파일 {FILE_MAX // (1024 * 1024)}MB, 한 번에 {FILES_PER_UPLOAD}개까지. PDF, HTML, 그림, 영상은 화면에서 바로 열리고 '
+                      f'나머지는 다운로드만 됩니다. 첫 HTML 이나 PDF 는 위쪽 발표 자료 카드로 보입니다. DRM 으로 잠긴 파일은 올라가지 않습니다.</p></form>')
+        title = "자료" if admin or not deck else "그 밖의 자료"
+        parts.append(f'<section class="ev-sec" aria-labelledby="ev-f"><h2 id="ev-f">{title}</h2>{listing}{upload}</section>')
     if admin:
         parts.append(f'<form class="ev-danger" method="post" action="/events/{ev["id"]}/delete" '
                      f'onsubmit="return confirm(\'이 일정을 지울까요? 방문자 화면에서 사라집니다.\')">'
                      f'<button class="btn ghost" type="submit">일정 지우기</button></form>')
-    return views.shell(ev["title"], "".join(parts), font, here="/events", user=user)
+    body = STYLE + DETAIL_STYLE + hero + (f'<div class="w evd-body">{"".join(parts)}</div>' if parts else "")
+    page = views.shell(ev["title"], body, font, here="/events", user=user)
+    return page.replace(b'<main id="main" tabindex="-1">', b'<main id="main" tabindex="-1" class="evd">', 1)
+
+
+def last_day_passed(ev: dict, on: str) -> bool:
+    return (ev.get("end_day") or ev["day"]) < on
 
 
 def _field(label: str, name: str, value: str, *, kind: str = "text", hint: str = "", wide: bool = False,

@@ -206,6 +206,23 @@ def test_admin_create_upload_view_and_remove(ev_server):
     assert _req(port, f"/events/{eid}")[0] == 404 and _req(port, f"/events/files/{pdf_id}")[0] == 404   # 지운 일정의 자료도 닫힌다
 
 
+def test_detail_page_hero_and_deck_card():
+    """일정 하나: 머리 면의 발표 자료 카드, 소개와 같은 정리는 한 번만, 지난 일정의 빈 정리 안내(2026-12-10 재구성)."""
+    ev = {"id": 7, "day": "2026-12-01", "end_day": "", "time": "14:00~17:00", "kind": "회의", "title": "교류회", "place": "대회의실",
+          "audience": "", "summary": "자료 https://hitess.hd.com/x", "content": "자료 https://hitess.hd.com/x"}
+    files = [{"id": 3, "ext": "html", "name": "deck.html", "size": 2048}, {"id": 4, "ext": "pptx", "name": "원본.pptx", "size": 4096}]
+    text = events_mod.detail_page(ev, files, None, on="2026-12-10").decode("utf-8")
+    assert 'class="evd-deck"' in text and 'href="/events/files/3" target="_blank"' in text and "다운로드" in text
+    assert "그 밖의 자료" in text and text.count("/events/files/3?download=1") == 1      # 카드에 올린 자료는 목록에서 뺀다
+    assert "아직 정리한 내용이 없습니다" not in text and "내용 정리" not in text        # 소개와 같은 정리: 두 번 보이지 않지만 '없음'도 아니다
+    assert 'href="https://hitess.hd.com/x"' in text                                      # 소개 속 주소도 링크
+    ev["content"] = ""
+    assert "아직 정리한 내용이 없습니다" in events_mod.detail_page(ev, files, None, on="2026-12-10").decode("utf-8")
+    assert "아직 정리한 내용이 없습니다" not in events_mod.detail_page(ev, files, None, on="2026-11-30").decode("utf-8")   # 다가오는 일정
+    admin = events_mod.detail_page(ev, files, {"name": "가", "is_admin": True}, on="2026-12-10").decode("utf-8")
+    assert "/events/7/files/3/delete" in admin and "자료 올리기" in admin                     # 관리자는 카드 자료도 목록에서 뺄 수 있다
+
+
 def test_big_files_are_sent_in_ranges(ev_server, monkeypatch):
     """누구나 받는 자료(100MB 까지)는 통째로 읽지 않는다: STREAM_MIN 보다 크면 구간만 읽어 보낸다(Codex 검토 2026-12-10)."""
     port, store = ev_server
