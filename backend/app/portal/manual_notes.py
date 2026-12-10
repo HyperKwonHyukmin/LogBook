@@ -58,6 +58,17 @@ def can_write(user: dict | None) -> bool:
     return bool(user and user.get("wb_admin", user.get("is_admin")))
 
 
+def write_link(user: dict | None, cls: str = "") -> str:
+    """누구나 보는 화면(메인 페이지 업데이트 안내 구역, LogBook 안내 페이지)의 작성 입구(2026-12-10 사용자 신고 '새로 작성이 없다').
+    WorkBench 관리자면 눈에 띄는 링크, 누군지 모르면(쿠키 없음) 작은 '관리자 안내 쓰기'(일정 화면과 같은 방식), 관리자가 아니면 없음."""
+    klass = f' class="{cls}"' if cls else ""
+    if can_write(user):
+        return f'<a{klass} href="/notes">업데이트 안내 쓰기</a>'
+    if user is None:
+        return f'<a{klass} href="/notes">관리자 안내 쓰기</a>'
+    return ""
+
+
 # ── 읽기 ────────────────────────────────────────────────────────────
 def _valid(it) -> bool:
     return (isinstance(it, dict) and isinstance(it.get("id"), str) and NOTE_ID.fullmatch(it["id"]) is not None

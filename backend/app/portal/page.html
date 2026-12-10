@@ -173,6 +173,9 @@ section{position:relative}
 .updates .how code,.events .how code{color:var(--n-700)}
 .updates .go.alt{background:transparent;color:var(--brand);box-shadow:inset 0 0 0 1px var(--n-300)}
 .updates .go.alt:hover{background:var(--n-50);color:var(--brand-hover)}
+.updates .notes-w{margin-top:22px;font-size:13.5px}
+.updates .notes-w a{color:var(--n-600);text-decoration:underline;text-underline-offset:3px}
+.updates .notes-w a:hover{color:var(--brand)}
 .news-h{margin:0 0 12px;font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--n-500)}
 .news-h ~ .news-h{margin-top:40px}
 .sec-head .chron{margin-top:14px;font-size:14.5px;line-height:1.7;color:var(--n-600)}
@@ -529,6 +532,7 @@ footer a:hover{color:var(--on-navy)}
       <p class="how">짧은 주소 <code>hitess.hd.com/wbupdates</code></p>
       <a class="go alt" href="/lbupdates">LogBook 안내 모두 보기<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       <p class="how">짧은 주소 <code>hitess.hd.com/lbupdates</code></p>
+      {{NOTES_WRITE}}
       {{WB_NEWS}}
     </div>
     <div>

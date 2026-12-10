@@ -41,7 +41,7 @@ def notes_server(tmp_path, monkeypatch):
                                "lab": {"departments": ["구조시스템연구실"], "whoami_url": "http://lb.test/whoami",
                                        "login": {"port": 9095, "path": "portal/login"}}}), encoding="utf-8")
     page = tmp_path / "page.html"
-    page.write_text("<nav>{{SITE_NAV}}</nav><div>{{LB_UPDATES}}</div>", encoding="utf-8")
+    page.write_text("<nav>{{SITE_NAV}}</nav>{{NOTES_WRITE}}<div>{{LB_UPDATES}}</div>", encoding="utf-8")
     lb_dir = tmp_path / "notes"
     monkeypatch.setattr(portal, "fetch_identity", lambda url, token, timeout=3.0:
                         ("ok", PEOPLE[token]) if token in PEOPLE else ("invalid", None))
@@ -210,6 +210,21 @@ def test_app_list_api_includes_manual(tmp_path, monkeypatch):
                                                     ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(mn, "NOTES_DIR", lb_dir)
     assert update_notes.load_notes()[0]["id"] == "2099-01-01-n1"
+
+
+def test_write_entry_on_public_pages(notes_server):
+    """메인 페이지 업데이트 안내 구역과 LogBook 안내 페이지에 작성 입구(2026-12-10 사용자 신고 '새로 작성이 없다')."""
+    port, _, _ = notes_server
+    assert mn.write_link({"wb_admin": True}) and "관리자 안내 쓰기" in mn.write_link(None)
+    assert mn.write_link({"wb_admin": False, "is_admin": True}) == ""      # 관리자가 아닌 것이 확인되면 숨긴다
+    assert 'href="/notes">관리자 안내 쓰기' in _req(port, "/lbupdates")[2].decode("utf-8")
+    assert 'href="/notes">업데이트 안내 쓰기' in _req(port, "/lbupdates", cookie="wbadmin")[2].decode("utf-8")
+    assert "/notes" not in _req(port, "/lbupdates", cookie="lv3")[2].decode("utf-8").split("<main")[1]
+    assert "{{NOTES_WRITE}}" in portal.PAGE_FILE.read_text(encoding="utf-8")
+    home = _req(port, "/")[2].decode("utf-8")
+    assert 'class="notes-w"><a href="/notes">관리자 안내 쓰기' in home and "{{NOTES_WRITE}}" not in home
+    assert 'href="/notes">업데이트 안내 쓰기' in _req(port, "/", cookie="wbadmin")[2].decode("utf-8")
+    assert "notes-w" not in _req(port, "/", cookie="lv3")[2].decode("utf-8")
 
 
 def test_admin_menu_and_reserved():

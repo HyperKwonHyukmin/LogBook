@@ -238,7 +238,7 @@ def render(items: list[dict], note_id: str, font: str = "", img_dir: Path = IMG_
     from . import views
 
     admin = manual_notes.can_write(user)   # 안내 쓰기는 WorkBench 관리자(계획 88, /notes 관문과 같은 기준)
-    write = '<a href="/notes">안내 쓰기</a>' if admin else ""
+    write = manual_notes.write_link(user)   # 관리자면 '업데이트 안내 쓰기', 누군지 모르면 '관리자 안내 쓰기'
     head = ('<div class="lbu-head"><div><h1>LogBook 업데이트 안내</h1>'
             '<p class="lbu-lead">새로 생긴 기능과 바뀐 사용법을 화면과 함께 안내합니다. 로그인 없이 읽고, 주소를 그대로 보낼 수 있습니다.</p></div>'
             f'<p class="lbu-links">{write}<a href="/wbupdates">WorkBench 업데이트 안내</a></p></div>')

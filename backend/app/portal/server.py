@@ -1883,6 +1883,7 @@ class Page:
             "{{DOWNLOADS}}": render_downloads(config.downloads, version),
             "{{SITE_NAV}}": views.site_nav(user, "/"),        # 다른 화면과 같은 메뉴(2026-12-08)
             "{{EVENTS}}": events_mod.render_home(events, events_mod.today()),   # 일정 구역(계획 86, None = 못 읽음)
+            "{{NOTES_WRITE}}": (f'<p class="notes-w">{link}</p>' if (link := manual_notes.write_link(user)) else ""),   # 계획 88 입구
         }
         text = self._template
         for key, value in values.items():
