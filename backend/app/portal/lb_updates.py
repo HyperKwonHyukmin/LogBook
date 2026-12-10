@@ -13,9 +13,13 @@ import re
 import struct
 from pathlib import Path
 
+from . import manual_notes
+
 ROOT = Path(__file__).resolve().parent.parent / "update_notes"
 DATA = ROOT / "notes.json"
 IMG_DIR = ROOT / "img"
+MANUAL_DIR = manual_notes.NOTES_DIR   # 관리자가 hitess.hd.com/notes 에서 직접 쓴 안내(계획 88, git 밖)
+_DEFAULT = object()
 
 # routers/update_notes.py 와 같은 규칙(그 파일을 가져오면 FastAPI 와 SQLAlchemy 까지 따라와 안내 프로그램 시작이 느려진다)
 NOTE_ID = re.compile(r"[0-9a-z][0-9a-z-]{0,63}")
@@ -27,12 +31,20 @@ APP_PATH = re.compile(r"/[A-Za-z0-9/_?=&.-]{0,200}")   # 안내의 '화면 열�
 esc = html.escape
 
 
-def load_notes(path: Path = DATA) -> list[dict]:
-    """형식이 맞는 안내만, 날짜 최근 순(같은 날은 파일 순서). id 가 겹치면 앞의 것."""
+def load_notes(path: Path = DATA, manual: Path | None | object = _DEFAULT) -> list[dict]:
+    """형식이 맞는 안내만, 날짜 최근 순(같은 날은 파일 순서). id 가 겹치면 앞의 것.
+    manual = 직접 쓴 안내 폴더(계획 88). 기본은 path 가 notes.json 일 때만 MANUAL_DIR, None 이면 git 글만.
+    직접 쓴 안내는 manual_notes.merge 로 합친다(id 가 겹치면 git 글, 같은 날이면 손글이 앞). "_manual": True 를 단다(그림 찾기와 고치기 링크)."""
+    if manual is _DEFAULT:
+        manual = MANUAL_DIR if path == DATA else None
     try:
         items = json.loads(path.read_text(encoding="utf-8")).get("items") or []
     except (OSError, ValueError, AttributeError):
-        return []
+        items = []
+    if not isinstance(items, list):
+        items = []
+    folder = manual if isinstance(manual, Path) else None
+    items = manual_notes.merge(items, [{**it, "_manual": True} for it in manual_notes.load(folder)])
     out, seen = [], set()
     for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict):
@@ -46,14 +58,15 @@ def load_notes(path: Path = DATA) -> list[dict]:
     return sorted(out, key=lambda x: x["date"], reverse=True)
 
 
-def image_file(name: str, img_dir: Path = IMG_DIR) -> tuple[Path, str] | None:
-    """그림 이름 → (파일, 종류). 이름 규칙에 맞고 img 폴더 안에 있는 파일만."""
+def image_file(name: str, img_dir: Path = IMG_DIR, manual: Path | None | object = _DEFAULT) -> tuple[Path, str] | None:
+    """그림 이름 → (파일, 종류). 이름 규칙에 맞고 img 폴더 안에 있는 파일만. 없으면 직접 쓴 안내의 그림 폴더에서(n- 로 시작)."""
     m = IMG_NAME.fullmatch(name or "")
     if m is None:
         return None
     path = (img_dir / name).resolve()
     if not path.is_file() or not path.is_relative_to(img_dir.resolve()):
-        return None
+        folder = MANUAL_DIR if manual is _DEFAULT else manual
+        return manual_notes.image_path(folder if isinstance(folder, Path) else None, name)
     return path, IMG_TYPES[m.group(1)]
 
 
@@ -69,14 +82,15 @@ def _png_half_width(path: Path) -> int | None:
     return max(1, struct.unpack(">I", head[16:20])[0] // 2)
 
 
-def _figure(img, img_dir: Path) -> str:
+def _figure(img, img_dir: Path, manual: bool = False) -> str:
     if not isinstance(img, dict) or not isinstance(img.get("src"), str):
         return ""
     found = image_file(img["src"], img_dir)
     if found is None:
         return ""
     src = f"/lbupdates/img/{esc(img['src'])}"
-    width = _png_half_width(found[0]) if found[1] == "image/png" else None
+    # 직접 쓴 안내의 그림은 보통 1배 캡처라 절반으로 줄이지 않는다(칸 폭에 맞춰 줄어들기만 한다)
+    width = _png_half_width(found[0]) if found[1] == "image/png" and not manual else None
     size = f' width="{width}"' if width else ""
     cap = f"<figcaption>{esc(str(img['caption']))}</figcaption>" if img.get("caption") else ""
     return (f'<figure><a href="{src}" target="_blank" rel="noopener" title="원래 크기로 보기">'
@@ -87,7 +101,7 @@ def _texts(value) -> list[str]:
     return [str(v) for v in value if isinstance(v, (str, int, float))] if isinstance(value, list) else []
 
 
-def _section(s: dict, img_dir: Path) -> str:
+def _section(s: dict, img_dir: Path, manual: bool = False) -> str:
     parts = []
     if s.get("heading"):
         parts.append(f"<h2>{esc(str(s['heading']))}</h2>")
@@ -97,12 +111,12 @@ def _section(s: dict, img_dir: Path) -> str:
         rows = []
         for st in steps:
             text = st if isinstance(st, str) else (st.get("text") if isinstance(st, dict) else "")
-            pic = _figure(st.get("image"), img_dir) if isinstance(st, dict) else ""
+            pic = _figure(st.get("image"), img_dir, manual) if isinstance(st, dict) else ""
             rows.append(f"<li><p>{esc(str(text or ''))}</p>{pic}</li>")
         parts.append(f'<ol class="steps">{"".join(rows)}</ol>')
     extra = s.get("images")
     images = ([s["image"]] if s.get("image") else []) + (extra if isinstance(extra, list) else [])
-    parts += [_figure(img, img_dir) for img in images]
+    parts += [_figure(img, img_dir, manual) for img in images]
     facts = [f for f in (s.get("facts") or []) if isinstance(f, dict)] if isinstance(s.get("facts"), list) else []
     if facts:
         rows = "".join(f"<dt>{esc(str(f.get('label') or ''))}</dt><dd>{esc(str(f.get('text') or ''))}</dd>" for f in facts)
@@ -136,7 +150,7 @@ def _nav(items: list[dict], current: str) -> str:
     return "".join(out)
 
 
-def _article(note: dict, img_dir: Path) -> str:
+def _article(note: dict, img_dir: Path, admin: bool = False) -> str:
     kind = f'<span class="kind{" new" if note.get("kind") == "새 기능" else ""}">{esc(str(note["kind"]))}</span>' if note.get("kind") else ""
     lead = f'<p class="lbu-lead">{esc(str(note["summary"]))}</p>' if note.get("summary") else ""
     links = []
@@ -146,7 +160,10 @@ def _article(note: dict, img_dir: Path) -> str:
             # 앱 안 경로는 짧은 주소 /logbook 을 거쳐 LogBook(9095)의 그 화면으로 간다(로그인은 LogBook 이 묻는다)
             links.append(f'<a class="lbu-btn" href="/logbook{esc(path)}">{esc(str(link.get("label") or "LogBook"))} 열기</a>')
     share = '<button type="button" class="share" data-copy>링크 복사</button>'
-    sections = "".join(_section(s, img_dir) for s in note.get("sections") or [] if isinstance(s, dict))
+    if admin and note.get("_manual"):   # 직접 쓴 안내만 화면에서 고친다(계획 88)
+        share += f'<a class="share" href="/notes/lb/{esc(note["id"])}/edit">고치기</a>'
+    manual = bool(note.get("_manual"))
+    sections = "".join(_section(s, img_dir, manual) for s in note.get("sections") or [] if isinstance(s, dict))
     return (f'<article aria-labelledby="note-title"><div class="lbu-meta"><span class="date">{esc(note["date"])}</span>{kind}</div>'
             f'<h1 id="note-title">{esc(str(note["title"]).strip())}</h1>{lead}'
             f'<div class="acts">{"".join(links)}{share}</div>{sections}</article>')
@@ -156,6 +173,7 @@ STYLE = """<style>
 main.lbu{max-width:1120px}
 .lbu .lbu-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 24px;padding-bottom:20px;border-bottom:1px solid var(--n-200)}
 .lbu .lbu-head p{font-size:14px;color:var(--n-600)}
+.lbu .lbu-links{display:flex;gap:16px}
 .lbu .grid{display:grid;grid-template-columns:240px minmax(0,1fr);gap:40px;margin-top:24px}
 .lbu nav.notes{align-self:start;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
 .lbu .month{font-size:12.5px;font-weight:600;color:var(--n-500);margin:14px 0 4px;padding:0 10px}
@@ -219,9 +237,11 @@ def render(items: list[dict], note_id: str, font: str = "", img_dir: Path = IMG_
     """(페이지, 실제로 보인 안내 id). 없는 id 면 최신 안내를 보이며 알린다(죽은 링크 없음)."""
     from . import views
 
+    admin = manual_notes.can_write(user)   # 안내 쓰기는 WorkBench 관리자(계획 88, /notes 관문과 같은 기준)
+    write = '<a href="/notes">안내 쓰기</a>' if admin else ""
     head = ('<div class="lbu-head"><div><h1>LogBook 업데이트 안내</h1>'
             '<p class="lbu-lead">새로 생긴 기능과 바뀐 사용법을 화면과 함께 안내합니다. 로그인 없이 읽고, 주소를 그대로 보낼 수 있습니다.</p></div>'
-            '<p><a href="/wbupdates">WorkBench 업데이트 안내</a></p></div>')
+            f'<p class="lbu-links">{write}<a href="/wbupdates">WorkBench 업데이트 안내</a></p></div>')
     if not items:
         body = head + '<p class="none">아직 올라온 안내가 없습니다.</p>'
         return views.shell("LogBook 업데이트 안내", STYLE + body, font, user=user).replace(b'<main id="main" tabindex="-1">', b'<main id="main" tabindex="-1" class="lbu">', 1), ""
@@ -232,7 +252,7 @@ def render(items: list[dict], note_id: str, font: str = "", img_dir: Path = IMG_
             moved = '<p class="moved" role="status">찾는 안내가 없어 최신 안내를 보여 줍니다. 주소가 바뀌었거나 지워진 안내일 수 있습니다.</p>'
         note = items[0]
     body = (head + f'<div class="grid"><nav class="notes" aria-label="안내 목록">{_nav(items, note["id"])}</nav>'
-            f'<div class="doc">{moved}{_article(note, img_dir)}</div></div>')
+            f'<div class="doc">{moved}{_article(note, img_dir, admin)}</div></div>')
     title = f'{str(note["title"]).strip()} - LogBook 업데이트 안내'
     page = views.shell(title, STYLE + body, font, user=user, script=SCRIPT)
     return page.replace(b'<main id="main" tabindex="-1">', b'<main id="main" tabindex="-1" class="lbu">', 1), note["id"]

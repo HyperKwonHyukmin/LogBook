@@ -35,6 +35,7 @@ from . import cases as cases_mod
 from . import events as events_mod
 from . import insights as insights_mod
 from . import lb_updates
+from . import manual_notes
 from . import mailer as mailer_mod
 from . import videos as videos_mod
 from . import views
@@ -60,7 +61,7 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 FONT_FILE_RE = re.compile(r"^(PretendardVariable\.subset\.\d+|jetbrains-mono-[a-z-]+-\d00-normal)-[A-Za-z0-9_-]+\.woff2?$")
 FONT_FAMILIES = ("Pretendard Variable", "JetBrains Mono")
 RESERVED = {"assets", "healthz", "static", "stats", "lab", "council", "docs", "board", "join", "download", "wbdownload",
-            "lbupdates", "cases", "events"}   # events = Hi-TESS 일정(계획 86, 누구나). cases = 문제 해결 사례(계획 83, 관리자만). lbupdates = LogBook 업데이트 안내 공개 페이지(2026-12-07, 이 프로그램이 직접 그린다 — lb_updates.py)
+            "lbupdates", "cases", "events", "notes"}   # notes = 업데이트 안내 직접 쓰기(계획 88, WorkBench 관리자). events = Hi-TESS 일정(계획 86, 누구나). cases = 문제 해결 사례(계획 83, 관리자만). lbupdates = LogBook 업데이트 안내 공개 페이지(2026-12-07, 이 프로그램이 직접 그린다 — lb_updates.py)
 # /static/ 아래에서 내주는 이름(폴더는 한 단까지). 점으로 시작하는 이름, 역슬래시, 상위 폴더(..)는 여기서 걸러진다
 STATIC_RE = re.compile(r"(?:[a-z0-9][a-z0-9._-]*/)?[a-z0-9][A-Za-z0-9._-]*\.(js|css|svg|png|webp|woff2|bin)")
 STATIC_TYPES = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "svg": "image/svg+xml",
@@ -122,6 +123,7 @@ class Config:
         self.downloads: list[dict] = []          # Download(회원만): workbench, beam, serverip
         self.members: dict = {}                  # 회원 가입 신청을 보낼 WorkBench 주소(register_url)
         self.board_cfg: dict = parse_board(None)  # 게시판: 업데이트 안내를 연결할 수 있는 사번(계획 78)
+        self.wb_notes_dir: Path | None = None    # WorkBench 업데이트 안내 직접 쓰기 폴더(계획 88, 145 WorkBench UpdateWeb/manual)
 
     def get(self) -> "Config":
         try:
@@ -160,6 +162,8 @@ class Config:
                     url = str(members.get("register_url") or "").strip()
                     self.members = {"register_url": url if re.fullmatch(r"https?://[^\s\"'<>]+", url) else ""}
                     self.board_cfg = parse_board(data.get("board"))
+                    wb_notes = str(data.get("workbench_notes_dir") or "").strip()
+                    self.wb_notes_dir = Path(wb_notes) if wb_notes else None
                 except (OSError, ValueError, TypeError, AttributeError) as exc:
                     print(f"WARNING: {self.path.name} 을 읽지 못했습니다({type(exc).__name__}: {exc}). 직전 설정을 씁니다", flush=True)
                 self._mtime = mtime
@@ -256,6 +260,7 @@ class Handler(BaseHTTPRequestHandler):
     assets: Path = DIST_ASSETS
     static_dir: Path = STATIC_DIR
     cases_dir: Path = cases_mod.CASES_DIR           # 문제 해결 사례 내용(git 밖, 계획 83)
+    notes_dir: Path = manual_notes.NOTES_DIR        # 직접 쓴 LogBook 업데이트 안내와 기록(git 밖, 계획 88)
 
     def do_GET(self):
         self._handle(send_body=True)
@@ -303,6 +308,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect("/download/workbench")
         if path == "/lbupdates" or path.startswith("/lbupdates/"):
             return self._lb_updates(path[len("/lbupdates"):].strip("/"), send_body)
+        if path == "/notes" or path.startswith("/notes/"):       # 업데이트 안내 직접 쓰기(계획 88, WorkBench 관리자)
+            return self._notes_get(path.rstrip("/") or "/notes", query, send_body)
         if path == "/events" or path.startswith("/events/"):     # Hi-TESS 일정(계획 86): 보기와 자료 받기는 누구나
             return self._events_get(path.rstrip("/") or "/events", query, send_body)
         if path == "/cases" or path.startswith("/cases/"):
@@ -463,6 +470,102 @@ class Handler(BaseHTTPRequestHandler):
             self._count(go="lbupdates")
         body, _ = lb_updates.render(lb_updates.load_notes(), rest, self.page.font, user=self._nav_user())
         return self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", send_body, "no-cache")
+
+    # ── 업데이트 안내 직접 쓰기(계획 88): WorkBench 관리자만. 글은 git 밖 폴더, 안내 페이지가 git 글과 합쳐 보인다 ──
+    def _notes_folder(self, app: str) -> Path | None:
+        return self.notes_dir if app == "lb" else self.config.get().wb_notes_dir
+
+    def _notes_admin(self, path: str, query: str, send_body: bool):
+        user = self._identify(path, query, send_body)
+        if user is None:
+            return None
+        if not manual_notes.can_write(user):
+            self._page(HTTPStatus.FORBIDDEN, views.message("업데이트 안내 쓰기", "업데이트 안내는 WorkBench 관리자만 쓰고 고칠 수 있습니다.",
+                                                           user, self.page.font), send_body)
+            return None
+        return user
+
+    def _notes_list(self, user: dict, note: str = "", status=HTTPStatus.OK, send_body: bool = True):
+        mine = {app: manual_notes.load(self._notes_folder(app)) for app in manual_notes.APPS}
+        problems = {app: manual_notes.writable(app, self._notes_folder(app)) for app in manual_notes.APPS}
+        return self._page(status, manual_notes.list_page(user, self.page.font, mine, problems,
+                                                         manual_notes.last_edits(self.notes_dir), note), send_body)
+
+    def _notes_get(self, path: str, query: str, send_body: bool):
+        """/notes(목록), /notes/new/<wb|lb>, /notes/<wb|lb>/<id>/edit, /notes/img/<wb|lb>/<그림>(누구나, 고치기 화면의 미리 보기)."""
+        from urllib.parse import parse_qs
+
+        m = re.fullmatch(r"/notes/img/(wb|lb)/([^/]+)", path)
+        if m:
+            found = manual_notes.image_path(self._notes_folder(m.group(1)), m.group(2))
+            if found is None:
+                return self._not_found(send_body)
+            return self._send_file(found[0], found[1], send_body=send_body, cache="no-cache")
+        user = self._notes_admin(path, query, send_body)
+        if user is None:
+            return None
+        font = self.page.font
+        if path == "/notes":
+            done = (parse_qs(query).get("done") or [""])[0]
+            return self._notes_list(user, manual_notes.DONE_NOTES.get(done, ""), send_body=send_body)
+        m = re.fullmatch(r"/notes/new/(wb|lb)", path) or re.fullmatch(r"/notes/(wb|lb)/([0-9a-z][0-9a-z-]{0,63})/edit", path)
+        if m is None:
+            return self._not_found(send_body)
+        app = m.group(1)
+        folder = self._notes_folder(app)
+        problem = manual_notes.writable(app, folder)
+        if problem:
+            return self._notes_list(user, status=HTTPStatus.SERVICE_UNAVAILABLE, send_body=send_body)
+        wb = manual_notes.wb_git(folder) if app == "wb" else None
+        if m.re.pattern.startswith("/notes/new"):
+            return self._page(HTTPStatus.OK, manual_notes.form_page(app, user, font, wb=wb), send_body)
+        item = manual_notes.get(folder, m.group(2))
+        if item is None:
+            return self._page(HTTPStatus.NOT_FOUND, views.message("업데이트 안내 쓰기", "직접 쓴 안내 중에 없는 안내입니다. "
+                                                                 "git 으로 올린 안내는 여기서 고칠 수 없습니다.", user, font), send_body)
+        values = manual_notes.to_form(item, (wb or {}).get("tags"))
+        return self._page(HTTPStatus.OK, manual_notes.form_page(app, user, font, values, note_id=item["id"], wb=wb), send_body)
+
+    def _notes_post(self, path: str, form: dict, files: dict):
+        user = self._notes_admin(path, "", True)
+        if user is None:
+            return None
+        font = self.page.font
+        m = (re.fullmatch(r"/notes/new/(wb|lb)", path)
+             or re.fullmatch(r"/notes/(wb|lb)/([0-9a-z][0-9a-z-]{0,63})/(edit|delete)", path))
+        if m is None:
+            return self._not_found(True)
+        app = m.group(1)
+        folder = self._notes_folder(app)
+        if manual_notes.writable(app, folder) or folder is None:
+            return self._notes_list(user, status=HTTPStatus.SERVICE_UNAVAILABLE)
+        action = "new" if m.lastindex == 1 else m.group(3)
+        old = None
+        if action != "new":
+            old = manual_notes.get(folder, m.group(2))
+            if old is None:
+                return self._page(HTTPStatus.NOT_FOUND, views.message("업데이트 안내 쓰기", "없거나 지운 안내입니다.", user, font), True)
+        if action == "delete":
+            try:
+                gone = manual_notes.delete(folder, m.group(2), str(form.get("rev") or ""))
+            except (manual_notes.NoteError, OSError) as exc:
+                msg = str(exc) if isinstance(exc, manual_notes.NoteError) else f"지우지 못했습니다({type(exc).__name__})."
+                return self._page(HTTPStatus.CONFLICT, views.message("업데이트 안내 쓰기", msg, user, font), True)
+            if gone:
+                manual_notes.log("delete", app, gone, user, self.notes_dir)
+            return self._redirect("/notes?done=delete")
+        wb = manual_notes.wb_git(folder) if app == "wb" else None
+        try:
+            item = manual_notes.build(app, form, files, old, (wb or {}).get("tags"))
+            saved = manual_notes.save(app, folder, item, manual_notes.git_ids(app, folder), str(form.get("rev") or ""))
+        except (manual_notes.NoteError, OSError) as exc:
+            msg = str(exc) if isinstance(exc, manual_notes.NoteError) else f"저장하지 못했습니다({type(exc).__name__}). 잠시 뒤 다시 해 주세요."
+            if any(data for _, data in files.values()):
+                msg += " 고른 그림은 다시 골라 주세요."
+            body = manual_notes.form_page(app, user, font, form, msg, note_id=old["id"] if old else "", wb=wb)
+            return self._page(HTTPStatus.BAD_REQUEST, body, True)
+        manual_notes.log(action, app, saved, user, self.notes_dir)
+        return self._redirect(f"/notes?done={action}")
 
     def _cases(self, rest: str, query: str, send_body: bool):
         """문제 해결 사례(계획 83). rest = '' | '<사례 id>' | 'files/<사례 id>/<파일>'. 지금은 관리자만(2026-12-08 사용자 결정 —
@@ -1303,6 +1406,19 @@ class Handler(BaseHTTPRequestHandler):
                     self.rfile.read(length)
                 return self._send(HTTPStatus.FORBIDDEN, "일정은 관리자만 등록하고 고칠 수 있습니다.".encode("utf-8"),
                                   "text/plain; charset=utf-8", True, "no-store")
+        if path.startswith("/notes/"):
+            # 안내 양식(그림 포함 최대 81MB)도 본문을 읽기 전에 쓸 수 있는 사람인지 본다(일정과 같은 까닭)
+            who = self._peek_user()
+            if not manual_notes.can_write(who):
+                if 0 < length <= 64 * 1024:
+                    self.rfile.read(length)
+                return self._send(HTTPStatus.FORBIDDEN, "업데이트 안내는 WorkBench 관리자만 쓰고 고칠 수 있습니다.".encode("utf-8"),
+                                  "text/plain; charset=utf-8", True, "no-store")
+            if length < 0 or length > manual_notes.FORM_MAX:
+                return self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"그림이 너무 큽니다. 한 장 {manual_notes.IMAGE_MAX // 1048576}MB 까지 올릴 수 있습니다.".encode("utf-8"),
+                                  "text/plain; charset=utf-8", True, "no-store")
+            form, files = manual_notes.parse_form(self.headers.get("Content-Type") or "", self.rfile.read(length) if length else b"")
+            return self._notes_post(path, form, files)
         if event_form and (length < 0 or length > events_mod.BODY_MAX):
             return self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"자료가 너무 큽니다. 한 파일 {events_mod.FILE_MAX // 1048576}MB, 한 번에 모두 {events_mod.BODY_MAX // 1048576}MB 까지 올릴 수 있습니다.".encode("utf-8"),
                               "text/plain; charset=utf-8", True, "no-store")
@@ -1640,20 +1756,31 @@ LB_NOTE_ID_RE = re.compile(r"[0-9a-z][0-9a-z-]{0,63}")
 _lb_cache: dict = {"key": None, "items": []}
 
 
-def load_lb_notes(path: Path | None = None) -> list[dict]:
-    """LogBook 안내 → [{id, date, title}] 최근 순. 파일이 바뀌었을 때만 다시 읽는다."""
-    path = path or LB_NOTES_FILE
-    try:
-        stat = path.stat()
-    except OSError:
+def load_lb_notes(path: Path | None = None, manual: Path | None = None) -> list[dict]:
+    """LogBook 안내 → [{id, date, title}] 최근 순. 파일이 바뀌었을 때만 다시 읽는다.
+    path 를 주지 않으면 관리자가 직접 쓴 안내(계획 88, manual_notes.NOTES_DIR)도 git 글 뒤에 붙인다(id 가 겹치면 git 글)."""
+    from . import manual_notes
+
+    if path is None:
+        path, manual = LB_NOTES_FILE, manual or manual_notes.NOTES_DIR
+
+    def _stamp(p: Path):
+        try:
+            st = p.stat()
+            return st.st_mtime_ns, st.st_size
+        except OSError:
+            return None
+
+    key = (str(path), _stamp(path), str(manual), _stamp(manual / manual_notes.DATA_NAME) if manual else None)
+    if key[1] is None and key[3] is None:
         return []
-    key = (str(path), stat.st_mtime_ns, stat.st_size)
     if _lb_cache["key"] == key:
         return _lb_cache["items"]
     try:
         raw = json.loads(path.read_text(encoding="utf-8")).get("items") or []
     except (OSError, ValueError, AttributeError):
-        return []
+        raw = []
+    raw = manual_notes.merge(raw if isinstance(raw, list) else [], manual_notes.load(manual))
     out, seen = [], set()
     for it in raw if isinstance(raw, list) else []:
         if not isinstance(it, dict):
@@ -2199,7 +2326,8 @@ class PortalServer(ThreadingHTTPServer):
 def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
                 page_file: Path = PAGE_FILE, assets: Path = DIST_ASSETS, static_dir: Path = STATIC_DIR,
                 stats: Stats | None = None, docs_dir: Path = DOCS_DIR, board_store=None,
-                mailer: "mailer_mod.Mailer | None" = None, cases_dir: Path | None = None, events_store=None) -> PortalServer:
+                mailer: "mailer_mod.Mailer | None" = None, cases_dir: Path | None = None, events_store=None,
+                notes_dir: Path | None = None) -> PortalServer:
     config = (config or Config()).get()
     page = Page(page_file, assets, static_dir, docs_dir)
     page.versions.warm(config.version_url, wait=1.5)   # 첫 화면에도 버전과 목록이 보이게 잠깐 기다려 읽는다
@@ -2212,7 +2340,8 @@ def make_server(port: int, host: str = "0.0.0.0", config: Config | None = None,
     handler = type("PortalHandler", (Handler,), {"config": config, "page": page, "assets": assets, "static_dir": static_dir,
                                                  "stats": stats, "board": board_store or board_mod.Board(),
                                                  "events": events_store or events_mod.Events(),
-                                                 "mailer": mailer, "cases_dir": cases_dir or cases_mod.CASES_DIR})
+                                                 "mailer": mailer, "cases_dir": cases_dir or cases_mod.CASES_DIR,
+                                                 "notes_dir": notes_dir or manual_notes.NOTES_DIR})
     server = PortalServer((host, port), handler)
     server.config = config
     threading.Thread(target=keep_fresh, args=(page, config, server.stop), daemon=True).start()

@@ -38,15 +38,30 @@ export function readSeen() {
   try { return localStorage.getItem(SEEN_KEY) || ''; } catch { return ''; }
 }
 
-export function writeSeen(id) {
-  if (!id) return;
-  try { localStorage.setItem(SEEN_KEY, id); } catch { /* 저장 못 해도 화면은 그대로 */ }
+/**
+ * 본 기록 쓰기. 목록(id 배열)을 주면 그 id 묶음을 JSON 으로(2026-12-10, 계획 88: 관리자가 직접 쓴 안내와 git 안내가 같은 날
+ * 섞이면 '읽은 id 앞의 수'로는 늦게 올라온 쪽을 놓친다 — Codex 검토). 글자 하나면 예전처럼 그 id 만.
+ */
+export function writeSeen(ids) {
+  const value = Array.isArray(ids) ? JSON.stringify(ids.filter(Boolean)) : ids;   // 자르지 않는다(목록 API 가 전부를 주므로 셈과 범위를 맞춘다)
+  if (!value || value === '[]') return;
+  try { localStorage.setItem(SEEN_KEY, value); } catch { /* 저장 못 해도 화면은 그대로 */ }
   window.dispatchEvent(new Event(SEEN_EVENT));
 }
 
-/** 이 브라우저에서 지난번에 본 최신 안내 뒤로 새로 나온 안내 수(처음이면 최근 14일 안의 것만). */
+/** 이 브라우저에서 아직 안 본 안내 수. 본 묶음이 있으면 그 밖의 것, 예전 형식(id 하나)이면 그 안내 앞의 것, 처음이면 최근 14일 안의 것. */
+function seenSet(seen) {
+  if (!seen.startsWith('[')) return null;
+  try {
+    const list = JSON.parse(seen);
+    return Array.isArray(list) ? new Set(list.map(String)) : null;
+  } catch { return null; }
+}
+
 export function unseenCount(items, seen, today = new Date()) {
   if (!items?.length) return 0;
+  const set = seen ? seenSet(seen) : null;
+  if (set) return items.filter((it) => !set.has(it.id)).length;   // 본 묶음에 없는 안내(순서와 상관없이)
   if (seen) {
     const i = items.findIndex((it) => it.id === seen);
     return i < 0 ? items.length : i;

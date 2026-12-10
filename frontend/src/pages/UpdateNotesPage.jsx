@@ -21,7 +21,7 @@ export default function UpdateNotesPage({ go = (url) => window.location.replace(
     if (!tokenStore.get()) { leave(); return undefined; }
     const timer = setTimeout(leave, SEEN_WAIT_MS);
     api('/update-notes')
-      .then((r) => writeSeen(r?.items?.[0]?.id))
+      .then((r) => writeSeen((r?.items || []).map((it) => it.id)))   // 지금 목록 전부를 본 것으로(계획 88)
       .catch(() => {})
       .finally(() => { clearTimeout(timer); leave(); });
     return () => clearTimeout(timer);

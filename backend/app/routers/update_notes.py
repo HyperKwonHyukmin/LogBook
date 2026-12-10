@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse
 
 from .. import models
 from ..dependencies import require_auth
+from ..portal import manual_notes   # 표준 라이브러리만 쓰는 파일(포털 서버를 띄우지 않는다)
 
 router = APIRouter(tags=["update-notes"])
 
@@ -30,11 +31,16 @@ LIST_FIELDS = ("id", "date", "kind", "title", "summary")
 
 
 def load_notes(path: Path = DATA) -> list[dict]:
-    """형식이 맞는 안내만, 날짜 최근 순(같은 날은 파일 순서). id 가 겹치면 앞의 것."""
+    """형식이 맞는 안내만, 날짜 최근 순(같은 날은 파일 순서). id 가 겹치면 앞의 것.
+    notes.json 을 읽을 때는 관리자가 직접 쓴 안내(계획 88, hitess.hd.com/notes)도 뒤에 붙인다 — 안 본 안내 숫자에 들어가게."""
     try:
         items = json.loads(path.read_text(encoding="utf-8")).get("items") or []
     except (OSError, ValueError):
-        return []
+        items = []
+    if not isinstance(items, list):
+        items = []
+    if path == DATA:
+        items = manual_notes.merge(items, manual_notes.load(manual_notes.NOTES_DIR))
     out, seen = [], set()
     for it in items:
         if not isinstance(it, dict):

@@ -416,7 +416,8 @@ PUBLIC_MENU = (("/#programs", "프로그램 안내", "programs"), ("/#download",
                ("/board", "사용자 게시판", "board"))
 # 관리자 전용(연구실 첫 화면의 '관리자 전용' 구역): 문제 해결 사례는 LogBook 관리자(is_admin), 사용 통계는 WorkBench 관리자(wb_admin) — 각 화면의 관문과 같은 기준
 ADMIN_MENU = (("/cases", "문제 해결 사례", "현장 문제를 해석으로 푼 기록", "is_admin"),
-              ("/insights", "사용 통계", "WorkBench 와 LogBook 사용 현황", "wb_admin"))
+              ("/insights", "사용 통계", "WorkBench 와 LogBook 사용 현황", "wb_admin"),
+              ("/notes", "업데이트 안내 쓰기", "WorkBench 와 LogBook 안내를 직접 씀", "wb_admin"))   # 계획 88
 ICON_KEY = ('<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
             'stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>')
 
@@ -430,7 +431,7 @@ def admin_items(user: dict | None) -> list[tuple[str, str, str]]:
 def site_nav(user: dict | None, here: str = "") -> str:
     """Hi-TESS 모든 화면 맨 위 메뉴(2026-12-08 사용자 요청: 화면마다 메뉴가 달라 길이 끊겼다).
     연구실 운영 앱(frontend/src/labops/SiteBar.jsx)에도 같은 메뉴가 있다 — 항목을 바꾸면 같이 고친다."""
-    current = {"/board": "/board", "/lbupdates": "/#updates", "/events": "/#events"}.get(here, "")
+    current = {"/board": "/board", "/lbupdates": "/#updates", "/notes": "/#updates", "/events": "/#events"}.get(here, "")
     cur_attr = ' aria-current="page"'
     links = "".join(f'<a class="sn-a" href="{href}" data-sec="{sec}"{cur_attr if href == current else ""}>{label}</a>'
                     for href, label, sec in PUBLIC_MENU)
@@ -1098,6 +1099,7 @@ LAB_ICON = {
     "cases": '<rect x="3" y="5" width="18" height="14" rx="2"/><path class="mf" d="M10.2 9.2v5.6l4.8-2.8z"/>',
     "insights": '<path d="M5 20v-7M10 20V6M15 20v-10"/><path class="m" d="M20 20v-5"/>',
     "videos": '<rect x="3" y="7.5" width="14" height="12" rx="2"/><path d="M7 4.5h11a3 3 0 0 1 3 3v8"/><path class="mf" d="M8.5 10.6v5.8l4.8-2.9z"/>',
+    "notes": '<path d="M6 3.5h9l4 4v13H6z"/><path d="M9 11h7M9 14.5h7"/><path class="m" d="M9 18h4"/>',   # 계획 88
 }
 
 LOCK = ('<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
@@ -1176,6 +1178,7 @@ def lab_page(user: dict, font: str = "", council: bool = False, strategy_date: s
     admin_rows = {
         "/cases": _row("cases", "/cases", "문제 해결 사례", "현장 구조 문제를 해석으로 푼 과정을 원인, 영상, 전후 수치로 봅니다."),
         "/insights": _row("insights", "/insights", "사용 통계", "WorkBench 와 LogBook 사용 현황을 기간별, 부서별로 봅니다."),
+        "/notes": _row("notes", "/notes", "업데이트 안내 쓰기", "WorkBench 와 LogBook 업데이트 안내를 배포 없이 직접 쓰고 고칩니다."),
     }
     admin = "".join(admin_rows[href] for href, _, _ in admin_items(user))
     admin_html = (f'<h2 class="l-sec">{LOCK}관리자 전용</h2><div class="l-list">{admin}</div>' if admin else "")

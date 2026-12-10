@@ -36,7 +36,8 @@ test('로그인한 사람은 최신 안내를 본 것으로 적고 넘어간다'
   const go = vi.fn();
   renderAt('/update-notes', go);
   await waitFor(() => expect(go).toHaveBeenCalledWith(base()));
-  expect(localStorage.getItem('logbook_update_notes_seen')).toBe('2026-11-24-solid');
+  // 지금 목록 전부를 본 묶음으로(계획 88: 같은 날 늦게 올라온 안내도 새 글로 세게)
+  expect(JSON.parse(localStorage.getItem('logbook_update_notes_seen'))).toEqual(['2026-11-24-solid', '2026-10-30-old']);
   expect(go).toHaveBeenCalledTimes(1);
 });
 

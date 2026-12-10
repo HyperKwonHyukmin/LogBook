@@ -24,4 +24,8 @@ test('안 본 안내 수 — 본 기록 뒤의 것, 처음이면 최근 14일', 
   expect(unseenCount(ITEMS, 'gone')).toBe(3);
   expect(unseenCount(ITEMS, '', new Date('2026-11-25T00:00:00Z'))).toBe(1);
   expect(unseenCount([], 'x')).toBe(0);
+  // 본 묶음(JSON): 순서와 상관없이 묶음 밖의 안내만 센다(같은 날 늦게 올라온 git 안내도)
+  expect(unseenCount(ITEMS, JSON.stringify(['a', 'c']))).toBe(1);
+  expect(unseenCount(ITEMS, JSON.stringify(ITEMS.map((it) => it.id)))).toBe(0);
+  expect(unseenCount(ITEMS, '[깨짐')).toBe(3);   // 못 읽으면 예전 방식(없는 id)으로
 });

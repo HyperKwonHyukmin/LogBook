@@ -58,6 +58,7 @@ Hi-TESS LogBook(구조해석 자료 창고). 무엇·어떻게 쓰는지는 `REA
   - 날짜는 실제 커밋일, 요청자가 있으면 `requester`, `status` 는 배포 뒤에도 실제로 남은 일(예: 145 `.env` 키)이 있을 때만. 화면 문구에 em dash 금지(테스트가 잡는다).
   - 끝나면 커밋·푸시 → 145 Update 로 반영(프런트 빌드 불필요). 요청 없이는 이 파일을 고치지 않는다.
 - **업데이트 안내(70)** = `backend/app/update_notes/notes.json`(새 안내가 맨 앞, 그림은 같은 폴더 `img/`), 관리 › 업데이트 안내에서 주소 복사. **글은 메인 페이지 공개 페이지 `hitess.hd.com/lbupdates/<id>`(로그인 없음, `app/portal/lb_updates.py`)가 그린다**(2026-12-07 사용자 결정, WorkBench 안내와 짝). 앱의 `/update-notes` 는 본 기록만 남기고 그리로 넘긴다(로그인 문 밖, 옛 공유 주소도 열림). 안내 글을 앱 안에서 다시 그리지 말 것(그리는 곳 두 벌).
+  **관리자가 직접 쓴 안내(88, 2026-12-10)**: WorkBench 관리자가 `hitess.hd.com/notes` 에서 WorkBench 와 LogBook 안내를 쓰고 고친다. 글은 git 밖(LogBook `backend/logs/portal/notes/`, WorkBench 는 `portal.json` `workbench_notes_dir` = 145 `UpdateWeb/manual/`)이고 안내 페이지가 git 글과 합쳐 보인다(같은 id 면 git 글). 손글은 화면에서만 고치고 git 글은 화면에서 고치지 않는다(사용자 결정). 안내 목록을 읽는 새 곳을 만들면 `manual_notes.merge(git, manual_notes.load(...))` 로 같이 읽을 것(같은 날이면 손글이 앞).
   사용자가 **"업데이트 안내 써"** 라고 하면 사용 방법이 바뀐 기능만 한 건씩 맨 앞에 더한다(작은 수정은 업데이트 이력에만). 형식과 쓰는 법은 계획 70 '새 안내 쓰는 법', 가운뎃점과 em dash 금지(시험이 잡는다). 요청 없이는 이 파일을 고치지 않는다.
 - 개발 PC 는 사내 PLM 에 닿지 않는다 — PLM 실제 조회는 145 에서 확인한다(README '사내 PLM 선박 정보 (30)').
 - **로그인은 사번만(비밀번호 없음)으로 둔다** — WorkBench 도 사번만이라 LogBook 만 막아도 `/sso` 로 우회되고, 직접 주소 접속도 열어 둔다(2026-10-20 결정). 본인 확인을 붙이려면 Hi-TESS 전체(`hitess-core`)에서 다룬다.
