@@ -283,7 +283,7 @@ def ews_call(settings: Settings, data: bytes) -> bytes:
 # ── 알림 내용 ───────────────────────────────────────────────────────────
 # Outlook(데스크톱)은 Word 로 HTML 을 그려서 표와 인라인 스타일만 믿을 만하다. 그림은 width 속성으로 줄인다(max-width 무시).
 MAIL_IMAGES_MAX = 8 * 1024 * 1024      # 한 통에 넣는 그림 합계. 넘는 그림은 '게시판에서 보세요'로 남긴다(사내 메일 크기 제한 대비)
-IMG_WIDTH = 640
+IMG_WIDTH = 590                         # 본문 상자 안(680 - 여백)에 들어가는 폭(2026-12-11 그림을 상자 안으로)
 WEEKDAYS = "월화수목금토일"
 FONT = "'Malgun Gothic','맑은 고딕',sans-serif"
 
@@ -411,8 +411,8 @@ Hi-TESS 게시판에서 자동으로 보내는 알림입니다. 이 메일에 �
 
 
 def notes_html(notes) -> str:
-    """답변 메일의 '반영된 업데이트 안내' 칸(2026-12-09). 게시판 글에 연결된 안내마다 제목과 [○○ 업데이트 안내 보기] 단추.
-    단추가 게시판이 아니라 안내 글로 간다는 것이 보이게 칸 제목, 설명, 단추 글자에 '업데이트 안내'를 적고 단추 모양도 [답변 보기]와 다르게 한다."""
+    """답변 칸 안 맨 아래의 '답변에서 안내한 업데이트'(2026-12-09, 2026-12-11 답변 칸 안으로 옮김: 따로 떨어진 칸이면 답변에 달린 단추로만
+    보인다는 사용자 지적). 게시판 글에 연결된 안내마다 제목과 [○○ 업데이트 안내 보기 →] 링크. html_page 의 inside 로 답변 상자 안에 들어간다."""
     rows = ""
     for n in notes or []:
         path = str(n.get("path") or "")
@@ -420,32 +420,31 @@ def notes_html(notes) -> str:
             continue
         url = SITE + path if path.startswith("/") else path
         app = str(n.get("app") or "").strip()
-        badge = (f'<span style="display:inline-block;background:#E6EEF8;color:#002554;font-size:12px;font-weight:bold;'
-                 f'padding:1px 7px;border-radius:4px;margin-right:6px">{_esc(app)}</span>' if app else "")
+        badge = (f'<span style="display:inline-block;background:#ffffff;border:1px solid #C9D6E8;color:#002554;font-size:12px;font-weight:bold;'
+                 f'padding:0 6px;border-radius:4px;margin-right:6px">{_esc(app)}</span>' if app else "")
         date = f'<span style="color:#90959C;font-size:12.5px;margin-left:6px">{_esc(n.get("date") or "")}</span>' if n.get("date") else ""
         label = f"{app} 업데이트 안내 보기" if app else "업데이트 안내 보기"
-        rows += (f'<tr><td style="padding:12px 0 0;font-family:{FONT};font-size:14px;line-height:1.6;color:#13171C">{badge}'
+        rows += (f'<tr><td style="padding:10px 0 0;font-family:{FONT};font-size:14px;line-height:1.6;color:#13171C">{badge}'
                  f'<b>{_esc(n.get("title") or "")}</b>{date}</td></tr>'
-                 f'<tr><td style="padding:8px 0 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
-                 f'<td style="border:1px solid #002554;border-radius:6px;background:#ffffff;padding:8px 16px">'
-                 f'<a href="{_esc(url)}" style="font-family:{FONT};font-size:13.5px;font-weight:bold;color:#002554;text-decoration:none">'
+                 f'<tr><td style="padding:6px 0 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
+                 f'<td style="border:1px solid #002554;border-radius:6px;background:#ffffff;padding:7px 14px">'
+                 f'<a href="{_esc(url)}" style="font-family:{FONT};font-size:13px;font-weight:bold;color:#002554;text-decoration:none">'
                  f'{_esc(label)} &rarr;</a></td></tr></table></td></tr>')
     if not rows:
         return ""
-    return (f'<tr><td style="padding:18px 22px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
-            f'style="border-collapse:collapse;border:1px solid #D3D9E0"><tr><td style="padding:14px 18px 16px;font-family:{FONT}">'
-            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">'
-            f'<tr><td style="font-family:{FONT};font-size:14px;font-weight:bold;color:#002554">이 요청이 반영된 업데이트 안내</td></tr>'
-            f'<tr><td style="padding-top:3px;font-family:{FONT};font-size:13px;line-height:1.6;color:#4E5359">'
-            f'바뀐 화면과 사용 방법을 그림과 함께 정리했습니다. 단추를 누르면 업데이트 안내 글이 열립니다.</td></tr>'
-            f'{rows}</table></td></tr></table></td></tr>')
+    return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin-top:18px">'
+            f'<tr><td style="border-top:1px dashed #C9D6E8;font-size:1px;line-height:1px;height:1px">&nbsp;</td></tr>'
+            f'<tr><td style="padding-top:14px;font-family:{FONT};font-size:14px;font-weight:bold;color:#002554">답변에서 안내한 업데이트</td></tr>'
+            f'<tr><td style="padding-top:2px;font-family:{FONT};font-size:13px;line-height:1.6;color:#4E5359">'
+            f'위 답변의 내용이 반영된 업데이트입니다. 바뀐 화면과 사용 방법을 업데이트 안내 글에서 그림과 함께 볼 수 있습니다.</td></tr>'
+            f'{rows}</table>')
 
 
 QUESTION_MAX = 1000                    # 답변 메일 아래에 싣는 원글 길이
 
 
 def question_html(post: dict, files=()) -> str:
-    """답변 메일 아래의 '원래 요청 글' 칸(2026-12-11 사용자 요청). 무엇에 대한 답인지 메일만 보고 알 수 있게 원글 제목, 작성자, 날짜, 본문을 싣는다.
+    """답변 메일의 '원래 요청 글' 칸(2026-12-11 사용자 요청, 같은 날 답변 위로 옮김: 요청 → 답변 순서로 읽히게). 무엇에 대한 답인지 메일만 보고 알 수 있게 원글 제목, 작성자, 날짜, 본문을 싣는다.
     원글 그림은 싣지 않는다(답변 그림과 합쳐 메일이 커지지 않게). 본문이 비면(그림만 붙인 글) 그렇다고 적는다.
     files = 원글에 붙은 그림과 파일 [{name, size}] — 이름과 크기만 적는다(2026-12-11, 파일은 게시판에서)."""
     text, clipped = _clip(post.get("content", ""), QUESTION_MAX)
@@ -462,7 +461,7 @@ def question_html(post: dict, files=()) -> str:
         more += ('<div style="margin-top:8px;font-size:12.5px;color:#686D74">붙인 파일: '
                  + ", ".join(f'{_esc(f["name"])} ({_size_text(int(f.get("size") or 0))})' for f in names)
                  + '. 게시판에서 볼 수 있습니다.</div>')
-    return (f'<tr><td style="padding:18px 22px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
+    return (f'<tr><td style="padding:14px 22px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
             f'style="border-collapse:collapse"><tr><td style="border-left:4px solid #BDC3CA;background:#F7F8FA;padding:14px 20px;'
             f'font-family:{FONT};font-size:13.5px;line-height:1.7;color:#4E5359">'
             f'<div style="font-size:12.5px;font-weight:bold;color:#686D74;margin-bottom:4px">원래 요청 글</div>'
@@ -472,8 +471,9 @@ def question_html(post: dict, files=()) -> str:
 
 
 def html_page(lead: str, when: str, title: str, content: str, link: str, images, left: int = 0, clipped: bool = False,
-              button: str = "게시판에서 보고 답하기", logo_cid: str = "", extra: str = "") -> str:
-    """메일 본문 HTML. lead 는 이미 이스케이프한 HTML, 나머지는 여기서 이스케이프한다. extra = 본문과 단추 사이에 넣는 행(이미 HTML)."""
+              button: str = "게시판에서 보고 답하기", logo_cid: str = "", extra: str = "", before: str = "", inside: str = "") -> str:
+    """메일 본문 HTML. lead 는 이미 이스케이프한 HTML, 나머지는 여기서 이스케이프한다. extra = 본문과 단추 사이에 넣는 행(이미 HTML).
+    before = 본문 상자 위에 넣는 행(답변 메일의 원래 요청 글), inside = 본문 상자 안 맨 끝(답변에서 안내한 업데이트, 2026-12-11)."""
     body = link_html(content.replace("\r\n", "\n") if content else "", style="color:#0B5CAD;text-decoration:underline").replace("\n", "<br>")   # 주소는 링크로(2026-12-09)
     more = (f'<p style="margin:10px 0 0;color:#686D74;font-size:13px">내용이 길어 앞부분만 실었습니다. 전체는 게시판에서 보세요.</p>'
             if clipped else "")
@@ -497,11 +497,11 @@ def html_page(lead: str, when: str, title: str, content: str, link: str, images,
 <tr><td style="background:#002554;padding:13px 22px;font-family:{FONT};font-size:14px;font-weight:bold;color:#ffffff">Hi-TESS 사용자 게시판</td></tr>
 <tr><td style="padding:22px 22px 6px;font-family:{FONT};font-size:15px;line-height:1.6;color:#13171C">{lead}
 <div style="margin-top:2px;font-size:13px;color:#686D74">{_esc(when)}</div></td></tr>
-<tr><td style="padding:14px 22px 4px">
+{before}<tr><td style="padding:14px 22px 4px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">
 <tr><td style="border-left:4px solid #002554;background:#F5F8FD;padding:16px 20px;font-family:{FONT};font-size:14px;line-height:1.75;color:#24282E">
 <div style="font-size:16px;font-weight:bold;color:#13171C;margin-bottom:8px">{_esc(title)}</div>
-{body or '<span style="color:#686D74">(그림만 붙였습니다)</span>'}{more}</td></tr></table>{pics}</td></tr>
+{body or '<span style="color:#686D74">(그림만 붙였습니다)</span>'}{more}{pics}{inside}</td></tr></table></td></tr>
 {extra}<tr><td style="padding:20px 22px 8px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
 <td style="background:#002554;border-radius:6px;padding:10px 20px"><a href="{_esc(link)}" style="font-family:{FONT};font-size:14px;font-weight:bold;color:#ffffff;text-decoration:none">{_esc(button)}</a></td>
 </tr></table></td></tr>
@@ -565,9 +565,11 @@ def answer_mail(post: dict, dev_name: str, content: str, link: str, images=(), o
     text, clipped = _clip(content)
     picked, left = pick_images(images)
     logo = logo_attachment()
-    page = html_page(lead, when_text(when or time.strftime("%Y-%m-%d %H:%M")), title, text or (f"처리 상태를 '{new_status}'(으)로 바꿨습니다." if changed else ""),
+    # 순서(2026-12-11 사용자 지시): 원래 요청 글 → Hi-TESS 답변(안에 답변에서 안내한 업데이트) → [답변 보기]
+    page = html_page(lead, when_text(when or time.strftime("%Y-%m-%d %H:%M")), f"{dev} 답변",
+                     text or (f"처리 상태를 '{new_status}'(으)로 바꿨습니다." if changed else ""),
                      link, picked, left, clipped, button="답변 보기", logo_cid=logo[3] if logo else "",
-                     extra=question_html(post, question_files) + notes_html(notes))     # 원글은 답변 바로 아래(2026-12-11), 업데이트 안내는 그 아래
+                     before=question_html(post, question_files), inside=notes_html(notes))
     return subject, page, picked + ([logo] if logo else [])
 
 

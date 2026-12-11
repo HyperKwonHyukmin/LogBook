@@ -1002,7 +1002,7 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
                               f'{" (지금)" if s == post["status"] else ""}</option>' for s in board_mod.STATUSES)
             extra = f'<label class="state">처리 상태<select name="status">{options}</select></label>'
             heading, button, ph = f"{board_mod.ANSWER_NAME} 이름으로 답변", "답변 등록", "확인한 내용, 처리 계획, 고친 판 번호를 적어 주세요."
-            hint = "캡처는 Ctrl+V 로, PDF와 CSV 는 끌어다 놓거나 단추로 붙입니다. 처리 상태만 바꿀 때는 내용을 비우고 등록하세요."
+            hint = "캡처는 Ctrl+V 로, PDF와 CSV 는 끌어다 놓거나 단추로 붙입니다. 처리 상태만 바꿀 때는 내용을 비우고 등록하세요(메일은 가지 않습니다)."
         else:
             extra, heading, button, ph = "", "덧붙이기", "덧붙이기", "더 알게 된 점이나 아직 안 되는 점을 적어 주세요."
             hint = "캡처는 Ctrl+V 로, PDF와 CSV 는 끌어다 놓거나 단추로 붙입니다."

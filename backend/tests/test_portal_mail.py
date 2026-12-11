@@ -107,7 +107,7 @@ def test_image_size_and_budget():
     picked, left = mailer.pick_images([("a", "image/png", b"x" * 6), ("b", "image/png", b"x" * 6), ("c", "image/png", b"x" * 2)], budget=10)
     assert [p[0] for p in picked] == ["a", "c"] and left == 1 and len({p[3] for p in picked}) == 2
     _, body, _ = mailer.new_post_mail({"title": "t", "content": "c"}, "http://x", [("a.png", "image/png", png), ("g.gif", "image/gif", gif)])
-    assert 'width="640"' in body and 'width="300"' in body                                        # 큰 그림만 줄인다
+    assert 'width="590"' in body and 'width="300"' in body                                        # 큰 그림만 줄인다
 
 
 def test_retry_without_images_when_rejected(tmp_path):
@@ -199,7 +199,8 @@ def test_answer_mail_includes_question():
                                  notes=[{"app": "LogBook", "title": "n", "date": "", "path": "/lbupdates/n-1"}])
     assert "원래 요청 글" in b and "김님 (구조팀), 12월 3일(목) 오후 12:46" in b
     assert "검색이 &lt;느립니다&gt;<br>둘째 줄" in b and 'href="http://a.test/x"' in b
-    assert b.index("고쳤습니다") < b.index("원래 요청 글") < b.index("이 요청이 반영된 업데이트 안내") < b.index("답변 보기")
+    # 요청 → Hi-TESS 답변 → 답변에서 안내한 업데이트 → [답변 보기] (2026-12-11 사용자 지시)
+    assert b.index("원래 요청 글") < b.index("Hi-TESS 답변") < b.index("고쳤습니다") < b.index("답변에서 안내한 업데이트") < b.index("답변 보기")
     assert "\u00b7" not in mailer.question_html(post)
     _, b, _ = mailer.answer_mail(post, "권", "", "http://x/board/1", old_status="접수", new_status="완료", copy_of="김님께")
     assert "원래 요청 글" in b and "검색이 &lt;느립니다&gt;" in b
@@ -251,10 +252,12 @@ def test_answer_mail_note_buttons():
     notes = [{"app": "LogBook", "title": "검색이 빨라졌습니다", "date": "2026-12-09", "path": "/lbupdates/n-12"},
              {"app": "WorkBench", "title": "경로 없는 안내", "date": "2026-12-09", "path": ""}]
     _, b, _ = mailer.answer_mail(post, "권", "고쳤습니다", "http://x/board/1", notes=notes)
-    assert "이 요청이 반영된 업데이트 안내" in b and "LogBook 업데이트 안내 보기 &amp;rarr;" not in b
+    assert "답변에서 안내한 업데이트" in b and "LogBook 업데이트 안내 보기 &amp;rarr;" not in b
     assert 'href="http://hitess.hd.com/lbupdates/n-12"' in b and "LogBook 업데이트 안내 보기 &rarr;" in b
     assert "검색이 빨라졌습니다" in b and "경로 없는 안내" not in b
-    assert b.index("이 요청이 반영된 업데이트 안내") < b.index("답변 보기")    # 본문 아래, [답변 보기] 위
+    assert b.index("고쳤습니다") < b.index("답변에서 안내한 업데이트") < b.index("답변 보기")    # 답변 상자 안 끝, [답변 보기] 위(2026-12-11)
+    box_end = b.index("</td></tr></table></td></tr>", b.index("고쳤습니다"))
+    assert b.index("답변에서 안내한 업데이트") < box_end                         # 답변 상자 밖으로 떨어지지 않는다
     assert mailer.notes_html([{"title": "x", "path": ""}]) == ""
 
 

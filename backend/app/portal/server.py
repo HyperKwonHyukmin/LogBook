@@ -1238,8 +1238,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _notify_author(self, post: dict, dev_name: str, content: str, reply_id: int, new_status: str, cc=(), to_author: bool = True,
                        cc_names=()) -> None:
-        """답변 알림. to_author 면 작성자에게(관리자 자신이 쓴 글이어도, 2026-12-09), cc 는 참조로."""
-        if self.mailer is None or not self.mailer.enabled or not (reply_id or new_status):
+        """답변 알림. to_author 면 작성자에게(관리자 자신이 쓴 글이어도, 2026-12-09), cc 는 참조로.
+        상태만 바꾼 것(reply_id 0)은 보내지 않는다(2026-12-11 사용자 결정: 답변 뒤 '완료'로 바꿨다는 메일이 따로 갈 필요 없음).
+        답변과 함께 바꾼 상태는 그 답변 메일의 '처리 상태 → 새 상태' 줄로 알린다."""
+        if self.mailer is None or not self.mailer.enabled or not reply_id:
             return
         cc = list(cc or [])
         if not to_author and not cc:

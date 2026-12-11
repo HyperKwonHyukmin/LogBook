@@ -857,16 +857,14 @@ def test_board_mail_new_post_and_user_reply_only(member_server, mail_outbox):
     assert 'href="http://hitess.hd.com/board/1"' in body and "<느림>" not in body
     assert _post(port, "/board/1/reply", {"content": "화면 번호는 3"}, "kim")[0] == 302                   # 쓴 사람의 덧붙임 → 알림
     assert _post(port, "/board/1/reply", {"status": "완료", "content": "고쳤습니다"}, "admin")[0] == 302   # 개발자 답변 → 작성자에게
-    assert _post(port, "/board/1/reply", {"status": "보류", "content": ""}, "admin")[0] == 302             # 상태만 → 작성자에게
+    assert _post(port, "/board/1/reply", {"status": "보류", "content": ""}, "admin")[0] == 302             # 상태만 → 메일 없음(2026-12-11)
     mail_outbox.drain()
     got = [(m[0], m[2]) for m in mail_outbox.box]
     assert got == [("[Hi-TESS 게시판] <김>님의 새 요청: 검색 <느림>", ["hitess@hd.com"]),
                    ("[Hi-TESS 게시판] <김>님의 덧붙임: 검색 <느림>", ["hitess@hd.com"]),
-                   ("[Hi-TESS 게시판] 요청하신 글에 답변이 달렸습니다: 검색 <느림>", ["a2@hd.test"]),           # 작성자 사번 A2 → 주소록
-                   ("[Hi-TESS 게시판] 요청하신 글의 처리 상태가 '보류'(으)로 바뀌었습니다: 검색 <느림>", ["a2@hd.test"])]
+                   ("[Hi-TESS 게시판] 요청하신 글에 답변이 달렸습니다: 검색 <느림>", ["a2@hd.test"])]           # 작성자 사번 A2 → 주소록
     assert "화면 번호는 3" in mail_outbox.box[1][1]
     assert "고쳤습니다" in mail_outbox.box[2][1] and "&rarr; <b" in mail_outbox.box[2][1] and ">완료</b>" in mail_outbox.box[2][1]
-    assert ">보류</b>" in mail_outbox.box[3][1] and ">완료</span>" in mail_outbox.box[3][1]                   # 완료 → 보류
 
 
 def test_board_reply_cc_members(member_server, mail_outbox, monkeypatch):
@@ -920,7 +918,7 @@ def test_board_reply_cc_members(member_server, mail_outbox, monkeypatch):
     assert _post(port, "/board/1/reply", {"content": "세 번째", "cc": "A6"}, "admin")[0] == 302
     assert _post(port, "/board/1/reply", {"only_status": "1", "status": "진행 중"}, "admin")[0] == 302
     mail_outbox.drain()
-    assert mail_outbox.ccs[1:] == [[], ["a6@hd.test"], []]
+    assert mail_outbox.ccs[1:] == [[], ["a6@hd.test"]]             # 상태만 바꾸면 메일 없음(2026-12-11)
     assert 'name="cc" value="A6"' in _lab(port, "/board/1", "admin")[2]
     # LogBook 이 꺼져 있으면 참조를 확인할 수 없다고 되돌린다
     status, _, text = _post(port, "/board/1/reply", {"content": "넷", "cc": "A6"}, "down-admin")
@@ -1024,7 +1022,7 @@ def test_board_images_upload_show_and_mail(member_server, mail_outbox):
     (s1, b1, _, a1), (s2, b2, _, a2) = mail_outbox.box
     a1 = [a for a in a1 if a[3] != "hitess-mark@hitess"]
     a2 = [a for a in a2 if a[3] != "hitess-mark@hitess"]
-    assert "새 요청: 캡처 첨부" in s1 and len(a1) == 1 and a1[0][2] == PNG and f'src="cid:{a1[0][3]}"' in b1 and 'width="640"' in b1
+    assert "새 요청: 캡처 첨부" in s1 and len(a1) == 1 and a1[0][2] == PNG and f'src="cid:{a1[0][3]}"' in b1 and 'width="590"' in b1
     assert "덧붙임" in s2 and len(a2) == 2 and "(그림만 붙였습니다)" in b2
     # 지운 글의 그림은 안 보인다
     assert _post(port, "/board/1/delete", {}, "kim")[0] == 302
@@ -1288,7 +1286,7 @@ def test_board_note_link_only_linker_and_button(member_server, mail_outbox, tmp_
     assert _post(port, "/board/1/reply", {"content": "고쳤습니다", "status": "완료"}, "admin")[0] == 302
     mail_outbox.drain()
     (_, body, to, _), = mail_outbox.box
-    assert to == ["a2@hd.test"] and "이 요청이 반영된 업데이트 안내" in body
+    assert to == ["a2@hd.test"] and "답변에서 안내한 업데이트" in body
     assert 'href="http://hitess.hd.com/lbupdates/2026-12-04-search"' in body and "LogBook 업데이트 안내 보기" in body
     assert 'href="http://hitess.hd.com/wbupdates/wb-101"' in body and "WorkBench 업데이트 안내 보기" in body
     mail_outbox.box.clear()                     # 안내 목록을 못 읽어도 답변 메일은 간다(안내 칸만 빠짐)
