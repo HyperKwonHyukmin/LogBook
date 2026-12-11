@@ -681,7 +681,7 @@ def member_server(tmp_path, monkeypatch, mail_outbox):
         "members": {"register_url": "http://wb.test/api/register"},
         "board": {"note_linkers": ["a1", "bad id!"]},
         "downloads": [
-            {"id": "workbench", "title": "WorkBench", "version": "auto", "kind": "redirect", "url": {"port": 9091, "path": "download"}},
+            {"id": "workbench", "title": "WorkBench", "version": "auto", "kind": "redirect", "url": {"port": 9091, "path": "download"}, "public": True},
             {"id": "beam", "title": "BEAM", "kind": "file", "path": str(beam), "filename": "HiTESSBEAM.zip"},
             {"id": "gone", "title": "없음", "kind": "file", "path": str(tmp_path / "none.zip"), "filename": "none.zip"},
             {"id": "serverip", "title": "ServerIP", "kind": "text", "text": "http://10.14.42.145:9091", "filename": "ServerIP.txt"}]}),
@@ -1159,7 +1159,23 @@ def test_download_members_only(member_server):
     status, _, text = _lab(port, "/download/gone", "kim")
     assert status == 503 and "파일을 찾지 못했습니다" in text
     assert _lab(port, "/download/nope", "kim")[0] == 404
-    assert _lab(port, "/wbdownload")[1]["Location"] == "/download/workbench"                          # 먼저 알린 주소도 확인을 거친다
+    assert _lab(port, "/wbdownload")[1]["Location"] == "/download/workbench"                          # 먼저 알린 주소도 같은 길로 간다
+
+
+def test_download_public_item_skips_member_check(member_server):
+    """public 항목(WorkBench 설치 파일)은 회원 확인을 거치지 않는다(2026-12-11 사용자 결정).
+    본인 확인은 브라우저를 9095 로 보내는데, 80 과 9091 만 열린 망(중형선사업부)에서는 거기서 연결이 끊겨 받지 못했다."""
+    port, _, _ = member_server
+    for cookie in (None, "fresh", "wait", "nope", "kim"):                                             # 쿠키 없음, 미가입, 승인 대기, 무효, 회원
+        status, headers, _ = _lab(port, "/download/workbench", cookie)
+        assert status == 302 and headers["Location"] == "http://hitess.hd.com:9091/download", cookie
+    assert "portal/login?next=/download/beam" in _lab(port, "/download/beam")[1]["Location"]          # 표시가 없는 항목은 그대로 회원만
+    assert "portal/login?next=/download/serverip" in _lab(port, "/download/serverip")[1]["Location"]
+    rows = portal.parse_downloads([
+        {"id": "a", "title": "A", "kind": "text", "text": "x", "filename": "a.txt", "public": True},
+        {"id": "b", "title": "B", "kind": "text", "text": "x", "filename": "b.txt", "public": "true"},  # 글자는 표시로 보지 않는다(참 값만)
+        {"id": "c", "title": "C", "kind": "text", "text": "x", "filename": "c.txt"}])
+    assert [r["public"] for r in rows] == [True, False, False]
 
 
 def test_does_not_reuse_busy_port():
@@ -1178,10 +1194,11 @@ def test_shipped_config_and_page():
     cfg = portal.Config().get()
     assert cfg.redirects["logbook"] == {"port": 9095, "scheme": "http", "path": ""}
     # WorkBench 내려받기는 /wbdownload(2026-11-30 사용자 결정: 다른 프로그램이 들어올 수 있어 /download 는 비워 둔다)
-    # WorkBench 내려받기는 /download/workbench(회원만, 2026-11-30). 먼저 알린 /wbdownload 는 그리로 넘긴다
+    # WorkBench 내려받기는 /download/workbench(2026-11-30 회원만 → 2026-12-11 회원 확인 없이). 먼저 알린 /wbdownload 는 그리로 넘긴다
     assert "wbdownload" not in cfg.redirects and "download" not in cfg.redirects
     assert [d["id"] for d in cfg.downloads] == ["workbench", "beam", "serverip"]
     assert cfg.downloads[0]["url"] == {"port": 9091, "scheme": "http", "path": "download"}
+    assert [d["public"] for d in cfg.downloads] == [True, False, False]                          # WorkBench 만 회원 확인 없이
     assert cfg.downloads[2]["text"] == "http://10.14.42.145:9091" and cfg.members["register_url"].endswith("/api/register")
     assert cfg.redirects["wbupdates"] == {"port": 9091, "scheme": "http", "path": "updates"}     # WorkBench 업데이트 안내
     assert cfg.updates_url == "http://127.0.0.1:9091/updates/updates.json"

@@ -306,7 +306,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._join(query, send_body)
         if path.startswith("/download/"):
             return self._download(path, query, send_body)
-        if path == "/wbdownload":                  # 먼저 알린 짧은 주소 → 회원 확인을 거친다
+        if path == "/wbdownload":                  # 먼저 알린 짧은 주소 → /download/workbench 와 같은 길
             return self._redirect("/download/workbench")
         if path == "/lbupdates" or path.startswith("/lbupdates/"):
             return self._lb_updates(path[len("/lbupdates"):].strip("/"), send_body)
@@ -1403,15 +1403,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._page(HTTPStatus.OK, views.message("승인 대기", "이미 가입 신청한 사번입니다. 관리자 승인을 기다려 주세요.", font=font), True)
         return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.join_form(employee_id, font, "WorkBench 서버에 가입 신청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.", values), True)
 
-    # ── Download(회원만) ───────────────────────────────────────────
+    # ── Download(회원만, portal.json 에서 public 인 항목은 누구나) ─────────────────
     def _download(self, path: str, query: str, send_body: bool):
         item_id = path[len("/download/"):]
         item = next((d for d in self.config.get().downloads if d["id"] == item_id), None)
         if item is None:
             return self._not_found(send_body)
-        user = self._identify(path, query, send_body)
-        if user is None:
-            return None
+        user = None
+        if not item["public"]:
+            # 본인 확인은 브라우저를 9095 로 보낸다. 80 과 9091 만 열린 망(중형선사업부, 2026-12-11)에서는 거기서 연결이 끊겨
+            # 받지 못하므로, public 항목(WorkBench 설치 파일)은 확인 없이 내준다. 그 뒤 길(9091 넘기기, 횟수 세기)은 같다
+            user = self._identify(path, query, send_body)
+            if user is None:
+                return None
         if item["kind"] == "redirect":
             self._count(go="download")
             return self._redirect(target_url(item["url"], request_host(self.headers.get("Host"), self.config.hosts), "", ""))
@@ -2129,7 +2133,8 @@ FILENAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
 
 
 def parse_downloads(raw) -> list[dict]:
-    """portal.json downloads → [{id, title, desc, version, size, kind, url|path|text, filename}]. kind 는 redirect, file, text."""
+    """portal.json downloads → [{id, title, desc, version, size, kind, url|path|text, filename, public}]. kind 는 redirect, file, text.
+    public(참 값일 때만) = 회원 확인 없이 받는 항목."""
     out: list[dict] = []
     for item in raw if isinstance(raw, list) else []:
         if not isinstance(item, dict):
@@ -2137,7 +2142,8 @@ def parse_downloads(raw) -> list[dict]:
         ident, kind = str(item.get("id") or ""), str(item.get("kind") or "")
         row: dict = {"id": ident, "kind": kind, "title": str(item.get("title") or "").strip()[:60],
                "desc": str(item.get("desc") or "").strip()[:200], "version": str(item.get("version") or "").strip()[:20],
-               "size": str(item.get("size") or "").strip()[:20], "filename": str(item.get("filename") or "").strip()}
+               "size": str(item.get("size") or "").strip()[:20], "filename": str(item.get("filename") or "").strip(),
+               "public": item.get("public") is True}
         if not DOWNLOAD_ID_RE.fullmatch(ident) or not row["title"]:
             continue
         if kind == "redirect":
