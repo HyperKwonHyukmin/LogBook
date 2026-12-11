@@ -108,10 +108,13 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .seg a span{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums;color:var(--n-500)}
 .seg a[aria-current] span{color:var(--on-navy-muted)}
 /* 답변 기다림(관리자만): 상태 탭과 선으로 떼어 둔다 */
-.seg .wait{margin-right:6px;color:var(--warn)}
-.seg .wait::after{content:"";width:1px;height:18px;margin-left:12px;margin-right:-12px;background:var(--n-250)}
+.seg .wait,.seg .mytab{margin-right:6px;color:var(--warn)}
+.seg .mytab{color:var(--brand)}
+.seg .wait::after,.seg .mytab::after{content:"";width:1px;height:18px;margin-left:12px;margin-right:-12px;background:var(--n-250)}
 .seg .wait[aria-current]{background:var(--warn);color:#fff}
 .seg .wait[aria-current]::after{display:none}
+.seg .mytab[aria-current]{background:var(--brand-subtle);color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+.seg .mytab[aria-current] span{color:var(--brand)}
 .seg .wait[aria-current] span{color:#FCE3CF}
 .found{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 18px;background:var(--n-50);border:1px solid var(--n-200);border-top:0;font-size:13.5px;color:var(--n-700)}
 .found b{font-weight:600;color:var(--n-900)}
@@ -126,16 +129,15 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .reqs{list-style:none;margin:0;padding:0;background:var(--n-0);border:1px solid var(--n-200);border-top:0;border-radius:0 0 8px 8px}
 .reqs li + li{border-top:1px solid var(--n-200)}
 .req{display:grid;grid-template-columns:96px minmax(0,1fr) auto;align-items:center;gap:16px;padding:14px 18px;color:inherit;text-decoration:none}
+.req > .st{justify-self:start}
 .req:hover{background:var(--n-50)}
 .req:hover .req-title{color:var(--brand);text-decoration:underline}
 .req-title{display:block;font-size:15.5px;font-weight:600;line-height:1.45;color:var(--n-900)}
-/* 처리 완료 글(2026-12-07): 끝난 글은 회색 바탕에 제목을 흐리게. 누를 수 있는 줄이라 마우스를 올리면 강조는 그대로 */
-.reqs li.closed .req{background:var(--n-100)}
-.reqs li.closed .req:hover{background:var(--n-150)}
+/* 처리 완료 글: 제목만 흐리게(2026-12-11, 회색 바탕은 뺐다: 완료 글이 쌓이면 목록 전체가 꺼져 보였다) */
 .reqs li.closed .req-title{font-weight:500;color:var(--n-600)}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 0;margin-top:3px;font-size:13px;color:var(--n-500)}
 .meta > span + span::before{content:"";display:inline-block;width:1px;height:11px;margin:0 10px;background:var(--n-250);vertical-align:-1px}
-.meta .no{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
+.meta .no,.meta .d{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
 .side-info{display:flex;flex-direction:column;align-items:flex-end;gap:4px;}
 .side-info .last{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
 .side-info .last .devmark,.side-info .last .who{font-family:var(--sans)}
@@ -158,6 +160,9 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .mailwarn p{margin:4px 0 0}
 .mailwarn .fix{color:var(--n-700)}
 .page-head + .mailwarn{margin-top:20px}
+.list-foot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px;margin-top:14px}
+.list-foot .mailstate{margin:0}
+.list-foot a{display:inline-flex;align-items:center;min-height:28px}
 
 /* 글: 대화 + 옆 정보 */
 .detail{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:32px;align-items:start;margin-top:22px}
@@ -196,7 +201,8 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .state select{height:34px;padding:0 10px;font-size:14px}
 .composer textarea{min-height:180px}
 .c-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
-.c-foot .hint{flex:1;min-width:200px}
+.c-foot .hint{flex:1 1 100%;order:-1}
+.c-foot .btn[type=submit]{margin-left:auto}
 /* 답변 참조(2026-12-09, 관리자 답변 칸): 고른 회원은 칩, 찾은 회원은 입력 칸 아래 목록 */
 .cc{position:relative;display:grid;grid-template-columns:auto 1fr;align-items:start;gap:6px 12px}
 .cc-label{padding-top:8px;font-size:13px;font-weight:600;color:var(--n-700)}
@@ -219,7 +225,7 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .cc-list{position:absolute;left:calc(var(--cc-label, 40px) + 12px);right:0;top:calc(100% - 22px);z-index:20;max-height:264px;overflow-y:auto;margin:0;padding:4px;list-style:none;border-radius:8px;background:var(--n-0);box-shadow:0 12px 28px rgba(0,22,51,.16),0 0 0 1px rgba(0,22,51,.08)}
 .cc-list li{display:flex;align-items:baseline;gap:8px;padding:8px 10px;border-radius:6px;font-size:14px;cursor:pointer}
 .cc-list li small{font-size:12.5px;color:var(--n-500)}
-.cc-list li .eid{margin-left:auto;font-size:12px;color:var(--n-400);font-variant-numeric:tabular-nums}
+.cc-list li .eid{margin-left:auto;font-size:12px;color:var(--n-500);font-variant-numeric:tabular-nums}
 .cc-list li[aria-selected="true"],.cc-list li:hover{background:var(--n-50)}
 .cc-list li.empty{cursor:default;color:var(--n-500)}
 .cc-list li.empty:hover{background:none}
@@ -345,20 +351,21 @@ aside.facts{position:sticky;top:20px}
 .facts .side li button{height:26px;padding:0 8px;border:0;border-radius:5px;background:none;color:var(--n-600);font:inherit;font-size:12.5px;cursor:pointer}
 .facts .side li button:hover{background:var(--danger-subtle);color:var(--danger)}
 /* 반영된 업데이트 안내(누구나) */
-.shipped{list-style:none;margin:24px 0 0;padding:0;display:grid;gap:10px}
-.shipped li{display:flex;align-items:center;gap:16px;padding:14px 16px 14px 18px;border:1px solid #B7DCC3;border-radius:10px;background:var(--n-0)}
-.shipped .ico{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--ok-subtle);color:var(--ok)}
-.shipped .ico svg{width:19px;height:19px}
-.shipped .txt{flex:1;min-width:0}
-.shipped .k{font-size:12.5px;font-weight:600;color:var(--ok)}
-.shipped .t{margin-top:2px;font-size:15px;font-weight:600;color:var(--n-900)}
-.shipped .t .app{display:inline-flex;align-items:center;height:20px;margin-right:8px;padding:0 7px;border-radius:4px;background:var(--n-100);color:var(--n-700);font-size:12px;font-weight:600;vertical-align:1px}
-.shipped .t time{margin-left:8px;font-family:var(--mono);font-size:12.5px;font-weight:400;font-variant-numeric:tabular-nums;color:var(--n-500)}
-.shipped .btn{flex:none}
-.shipped .btn svg{transition:transform .2s cubic-bezier(.2,.8,.2,1)}
-.shipped .btn:hover svg{transform:translateX(3px)}
-.shipmark{display:inline-flex;align-items:center;gap:4px;color:var(--ok);font-weight:600}
-@media (prefers-reduced-motion:reduce){.shipped .btn svg{transition:none}}
+/* 반영된 업데이트 안내(2026-12-11): 대화 아래 한 상자. 답변 → 반영된 안내 순서로 읽히게(메일과 같은 순서) */
+.shipped{margin-left:50px;padding:12px 18px 6px;border:1px solid #B7DCC3;border-radius:10px;background:var(--n-0)}
+.shipped h2{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;font-weight:600;color:var(--ok)}
+.shipped h2 svg{width:17px;height:17px}
+.shipped ul{list-style:none;margin:6px 0 0;padding:0}
+.shipped li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:9px 0;border-top:1px solid var(--n-150)}
+.shipped .app{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:4px;background:var(--n-100);color:var(--n-700);font-size:12px;font-weight:600}
+.shipped .t{flex:1;min-width:12em;font-size:14.5px;font-weight:600;color:var(--n-900)}
+.shipped time{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--n-500)}
+.shipped .go{display:inline-flex;align-items:center;gap:4px;min-height:28px;font-size:13.5px;font-weight:600;color:var(--brand);text-decoration:none}
+.shipped .go:hover{text-decoration:underline}
+.shipped .go svg{width:15px;height:15px;transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.shipped .go:hover svg{transform:translateX(3px)}
+.shipmark{display:inline-flex;align-items:center;gap:4px;color:var(--ok);font-weight:500}
+@media (prefers-reduced-motion:reduce){.shipped .go svg{transition:none}}
 .meta .same{color:var(--n-600)}
 
 /* 글쓰기 */
@@ -384,6 +391,9 @@ form.card textarea{min-height:220px}
 .rooms .note{display:block;margin-top:10px;font-size:13px;color:var(--n-600)}
 .back{margin-top:40px;font-size:13.5px}
 
+@media (max-width:1100px){
+  .me .dept{display:none} header.bar .in{gap:20px} header.bar .sitenav{gap:18px}
+}
 @media (max-width:880px){
   .detail{grid-template-columns:1fr} aside.facts{position:static}
   .find{margin-left:0;width:100%} .find input{flex:1;width:auto}
@@ -396,7 +406,7 @@ form.card textarea{min-height:220px}
   .grid2,.rooms li{grid-template-columns:1fr}
   .post > header time{margin-left:0;width:100%}
   .turns::before{display:none} .turn{grid-template-columns:1fr} .av{display:none} .composer,.readonly{margin-left:0}
-  .shipped li{flex-wrap:wrap} .shipped .btn{width:100%}
+  .shipped{margin-left:0}
 }
 """
 
@@ -558,7 +568,7 @@ def mail_state(mail: dict | None, quiet: bool = True) -> str:
 
 
 def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None = None, status: str = "", mine: bool = False,
-               q: str = "", mail: dict | None = None, wait: bool = False, note: str = "") -> bytes:
+               q: str = "", mail: dict | None = None, wait: bool = False, note: str = "", mine_count: int | None = None) -> bytes:
     counts = counts or {}
     tabs = [("", "전체", counts.get("all", len(rows)))] + [(s, s, counts.get(s, 0)) for s in board_mod.STATUSES]
     seg = "".join(f'<a href="{esc(_board_url(key, mine, q))}"{" aria-current=page" if key == status and not wait else ""}>{esc(label)}<span>{n}</span></a>'
@@ -566,11 +576,21 @@ def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None
     if user.get("is_admin"):               # 답변 기다림(관리자만, 2026-12-03): 마지막 대화가 Hi-TESS 것이 아닌 글
         seg = (f'<a class="wait" href="{esc(_board_url("", mine, q, wait=True))}"{" aria-current=page" if wait else ""} '
                f'title="마지막 대화가 Hi-TESS 답변이 아닌 요청">답변 기다림<span>{counts.get("waiting", 0)}</span></a>') + seg
+    # 내 요청(일반 사용자, 2026-12-11): 체크박스 대신 탭 줄 맨 앞에. 다시 누르면 풀린다. 상태 탭과 겹쳐 쓴다(내 요청 중 완료 등)
+    my_tab = not user.get("is_admin") and mine_count is not None
+    if my_tab:
+        seg = (f'<a class="mytab" href="{esc(_board_url(status, not mine, q))}"{" aria-current=true" if mine else ""} '
+               f'title="{"다시 누르면 모든 요청" if mine else "내가 올린 요청만"}">내 요청<span>{int(mine_count or 0)}</span></a>') + seg
     hidden = (f"<input type=hidden name=status value={esc(status)!r}>" if status else "") + ("<input type=hidden name=wait value=1>" if wait else "")
+    if my_tab:
+        hidden += "<input type=hidden name=mine value=1>" if mine else ""
+        mine_box = ""
+    else:
+        mine_box = f'<label class="mine"><input type="checkbox" name="mine" value="1"{" checked" if mine else ""} onchange="this.form.submit()">내 요청만</label>'
     tools = (f'<div class="tools"><nav class="seg" aria-label="상태로 거르기">{seg}</nav>'
              f'<form class="find" method="get" action="/board" role="search">'
              f'{hidden}'
-             f'<label class="mine"><input type="checkbox" name="mine" value="1"{" checked" if mine else ""} onchange="this.form.submit()">내 요청만</label>'
+             f'{mine_box}'
              f'<label class="sr" for="board-q">제목과 내용에서 찾기</label>'
              f'<input id="board-q" type="search" name="q" value="{esc(q)}" placeholder="제목과 내용에서 찾기">'
              f'<button class="btn sub" type="submit">찾기</button></form></div>')
@@ -589,7 +609,7 @@ def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None
             f'<li{CLOSED_ITEM if r["status"] == board_mod.DONE_STATUS else ""}><a class="req" href="/board/{r["id"]}">{status_badge(r["status"])}'
             f'<span><span class="req-title">{esc(r["title"])}</span><span class="meta"><span class="no">#{r["id"]}</span>'
             f'<span>{esc(r["target"])}</span><span>{esc(r["author_name"] or "")} {esc(r.get("author_department") or "")}</span>'
-            f'<span>{esc(_short(r["created_at"]))}</span>'
+            f'<span class="d">{esc(_short(r["created_at"]))}</span>'
             f'{same}</span></span>'
             f'<span class="side-info"><span class="cnt" title="답변 {r.get("reply_count", 0)}개">{ICON_REPLY}{r.get("reply_count", 0)}'
             f'<span class="sr">개 답변</span></span>{last}</span></a></li>')
@@ -607,11 +627,15 @@ def board_list(rows: list[dict], user: dict, font: str = "", counts: dict | None
         listing = (f'<div class="empty"><b>아직 등록된 요청이 없습니다</b>WorkBench 나 LogBook 을 쓰다 막힌 곳, 바라는 기능을 처음으로 남겨 주세요.'
                    f'<br><a class="btn" href="/board/new">{ICON_PLUS}요청 등록</a></div>')
     flash = f'<p class="done" role="status">{esc(note)}</p>' if note else ""
+    # 관리자만 보는 메일 상태(정상일 때)와 접속 통계는 목록 아래로(2026-12-11, 머리는 사용자가 볼 것만). 멈춤 경고는 그대로 위에
+    foot = ""
+    if user.get("is_admin"):
+        quiet = mail_state(mail) if (mail or {}).get("state") in ("ok", "off") else ""
+        foot = f'<div class="list-foot">{quiet}<p class="mailstate"><a href="/stats">접속 통계 보기</a></p></div>'
     body = (f'<div class="page-head"><div><h1>사용자 게시판</h1>'
             f'<p class="lead">오류와 바라는 기능을 남기면 {esc(board_mod.ANSWER_NAME)}가 답변하고 처리 상태를 적습니다.</p>'
-            f'{mail_state(mail) if (mail or {}).get("state") in ("ok", "off") else ""}'
-            f'{"<p class=mailstate><a href=/stats>접속 통계 보기</a></p>" if user.get("is_admin") else ""}</div>'
-            f'<a class="btn" href="/board/new">{ICON_PLUS}요청 등록</a></div>{flash}{mail_state(mail, quiet=False)}{tools}{found}{listing}')
+            f'</div>'
+            f'<a class="btn" href="/board/new">{ICON_PLUS}요청 등록</a></div>{flash}{mail_state(mail, quiet=False)}{tools}{found}{listing}{foot}')
     return shell("사용자 게시판", body, font, "/board", user)
 
 
@@ -639,6 +663,16 @@ def _cc_names(cc) -> str:
                      for p in cc or [])
 
 
+def _squeeze_blank_lines(text: str) -> str:
+    """빈 줄(공백만 있는 줄 포함)이 여러 개 이어지면 하나만 남긴다. 줄 단위로 한 번만 훑는다(정규식은 긴 공백에서 제곱 시간, Codex 지적)."""
+    out, blank = [], 0
+    for line in text.replace("\r\n", "\n").split("\n"):
+        blank = blank + 1 if not line.strip(" \t") else 0
+        if blank <= 1:
+            out.append(line)
+    return "\n".join(out)
+
+
 def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: bool, pics: list[dict] | None = None,
                 remove: str = "", edit: str = "", edited: str = "", real: str = "", cc=None) -> str:
     """대화 한 칸: 왼쪽 동그라미(이름 첫 글자, Hi-TESS 는 네이비)와 글 상자. 동그라미들은 세로선(.turns::before)으로 이어진다.
@@ -648,7 +682,8 @@ def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: 
         who += f'<span class="real" title="실제 답변자, 관리자에게만 보입니다">({esc(real)})</span>'
     tag = f'<span class="role{" dev" if dev else ""}">{esc(role)}</span>' if role else ""
     mark = f'<span class="edited" title="고친 때 {esc(edited)}">고침</span>' if edited else ""
-    text = f'<div class="body">{board_mod.link_html(content)}</div>' if content else ""   # 주소는 링크로(2026-12-09)
+    shown = _squeeze_blank_lines(content or "")   # 연속 빈 줄은 하나로(화면만, 저장 글은 그대로, 2026-12-11)
+    text = f'<div class="body">{board_mod.link_html(shown)}</div>' if content else ""   # 주소는 링크로(2026-12-09)
     docs = [p for p in pics or [] if not board_mod.is_image(p.get("mime", ""))]
     pics = [p for p in pics or [] if board_mod.is_image(p.get("mime", ""))]
     shots = ""
@@ -951,7 +986,8 @@ document.querySelectorAll('[data-cc]').forEach(function (box) {
 def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: list[dict] | None = None, error: str = "",
                draft: str = "", files: list[dict] | None = None, mail: dict | None = None, votes: tuple[int, bool] | None = None,
                notes: list[dict] | None = None, linker: bool = False, choices: dict | None = None, cc: list[dict] | None = None,
-               pending: dict | None = None) -> bytes:
+               pending: dict | None = None, status_pick: str = "") -> bytes:
+    """status_pick = 저장 오류로 다시 그릴 때 관리자가 골랐던 처리 상태(있으면 기본값 대신 그대로 보인다)."""
     replies = replies or []
     notes = notes or []
     by_reply: dict = {}
@@ -998,7 +1034,11 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
     draft_at = f'<input type="hidden" name="draft_at" value="{esc(pending.get("saved_at") or "")}">' if is_dev and pending and pending.get("saved_at") else ""
     if is_dev or mine:
         if is_dev:
-            options = "".join(f'<option value="{esc(s)}"{" selected" if s == post["status"] else ""}>{esc(s)}'
+            # 접수 글에 답하면 '검토 중'을 미리 고른다(2026-12-11: 답이 달렸는데 '접수'로 남는 글이 생겼다). 다른 상태는 지금 상태 그대로
+            pick = board_mod.STATUSES[1] if post["status"] == board_mod.STATUSES[0] else post["status"]
+            if status_pick in board_mod.STATUSES:   # 저장 오류 뒤에는 처음 고른 상태를 지킨다(Codex 지적: 기본값으로 바뀌어 다시 내면 상태가 바뀌었다)
+                pick = status_pick
+            options = "".join(f'<option value="{esc(s)}"{" selected" if s == pick else ""}>{esc(s)}'
                               f'{" (지금)" if s == post["status"] else ""}</option>' for s in board_mod.STATUSES)
             extra = f'<label class="state">처리 상태<select name="status">{options}</select></label>'
             heading, button, ph = f"{board_mod.ANSWER_NAME} 이름으로 답변", "답변 등록", "확인한 내용, 처리 계획, 고친 판 번호를 적어 주세요."
@@ -1046,8 +1086,8 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
     sub = (f'<p class="post-sub">{status_badge(post["status"])}<span class="no">#{post["id"]}</span><span>{esc(post["target"])}</span>'
            f'<span>{esc(post["author_name"])}{dept}</span>{proxy}</p>')
     body = (f'<nav class="crumb" aria-label="위치"><a href="/board">사용자 게시판</a><span aria-hidden="true">/</span><span>#{post["id"]}</span></nav>'
-            f'<div class="page-head post-head"><h1>{esc(post["title"])}</h1>{sub}</div>{flash}{mail_state(mail, quiet=False)}{_shipped(notes)}'
-            f'<div class="detail"><div class="thread"><div class="turns">{"".join(blocks)}</div>{composer}</div>{facts}</div>')
+            f'<div class="page-head post-head"><h1>{esc(post["title"])}</h1>{sub}</div>{flash}{mail_state(mail, quiet=False)}'
+            f'<div class="detail"><div class="thread"><div class="turns">{"".join(blocks)}</div>{_shipped(notes)}{composer}</div>{facts}</div>')
     return shell(post["title"], body + PDF_DIALOG.replace("__ICON_X__", ICON_X), font, "/board", user, script=COMPOSER_SCRIPT + PDF_SCRIPT)
 
 
@@ -1056,10 +1096,14 @@ def _shipped(notes: list[dict]) -> str:
     if not notes:
         return ""
     rows = "".join(
-        f'<li><span class="ico">{ICON_NOTE}</span><div class="txt"><p class="k">업데이트 안내에 반영된 요청입니다</p>'
-        f'<p class="t"><span class="app">{esc(n["app"])}</span>{esc(n["title"])}<time datetime="{esc(n["date"])}">{esc(n["date"])}</time></p></div>'
-        f'<a class="btn" href="{esc(n["path"])}">업데이트 안내에서 확인{ICON_ARROW}</a></li>' for n in notes if n.get("path"))
-    return f'<ul class="shipped" id="notes" aria-label="반영된 업데이트 안내">{rows}</ul>'
+        f'<li><span class="app">{esc(n["app"])}</span><span class="t">{esc(n["title"])}</span>'
+        f'<time datetime="{esc(n["date"])}">{esc(n["date"])}</time>'
+        f'<a class="go" href="{esc(n["path"])}">업데이트 안내에서 확인{ICON_ARROW}</a></li>' for n in notes if n.get("path"))
+    if not rows:
+        return ""
+    # 대화 아래 한 상자(2026-12-11): 예전에는 글 위에 안내마다 큰 띠가 있어 답변이 첫 화면 아래로 밀렸다
+    return (f'<section class="shipped" id="notes" aria-labelledby="notes-title"><h2 id="notes-title">{ICON_NOTE}이 요청이 반영된 업데이트 안내</h2>'
+            f'<ul>{rows}</ul></section>')
 
 
 def _note_box(post: dict, notes: list[dict], choices: dict | None) -> str:
@@ -1082,7 +1126,7 @@ def _note_box(post: dict, notes: list[dict], choices: dict | None) -> str:
         form = (f'<form method="post" action="/board/{post["id"]}/notes" data-once><label class="sr" for="note-pick">연결할 업데이트 안내</label>'
                 f'<div class="row"><select id="note-pick" name="note" required><option value="">안내 고르기</option>{groups}</select>'
                 f'<button class="btn sub" type="submit">안내 연결</button></div>'
-                f'<p class="hint">연결하면 이 글 위에 [업데이트 안내에서 확인] 단추가 생깁니다. 메일은 보내지 않습니다.{missing}</p></form>')
+                f'<p class="hint">연결하면 대화 아래에 [업데이트 안내에서 확인] 링크가 생깁니다. 메일은 보내지 않습니다.{missing}</p></form>')
     else:
         form = f'<p class="hint">연결할 수 있는 안내가 없습니다.{missing}</p>'
     return (f'<div class="side" id="note-links"><h2>업데이트 안내 연결</h2>'

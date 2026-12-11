@@ -881,8 +881,11 @@ class Handler(BaseHTTPRequestHandler):
             me = str(user.get("employee_id") or "") if mine else ""
             rows = self.board.list(status=status, author_id=me, q=q, waiting=wait)
             note = {"deleted": "요청을 지웠습니다."}.get((params.get("done") or [""])[0], "")
+            mine_count = None
+            if not user.get("is_admin"):          # 일반 사용자의 '내 요청' 탭 숫자(2026-12-11, 상태와 상관없이 내 글 전체)
+                mine_count = self.board.counts(author_id=str(user.get("employee_id") or ""), q=q)["all"]
             return self._page(HTTPStatus.OK, views.board_list(rows, user, font, self.board.counts(author_id=me, q=q), status, mine, q,
-                                                              mail=self._mail_state(user), wait=wait, note=note), send_body)
+                                                              mail=self._mail_state(user), wait=wait, note=note, mine_count=mine_count), send_body)
         if path == "/board/new":
             return self._page(HTTPStatus.OK, views.board_new(user, font), send_body)
         post = self._post_of(path)
@@ -1173,7 +1176,7 @@ class Handler(BaseHTTPRequestHandler):
             def again(text: str):
                 return self._page(HTTPStatus.BAD_REQUEST, views.board_post(post, user, font, replies=self.board.replies(post["id"]), files=self.board.files(post["id"]),
                                                                           error=text, draft=content, votes=self.board.votes(post["id"], by),
-                                                                          cc=cc if is_admin else None,
+                                                                          cc=cc if is_admin else None, status_pick=form.get("status", "") if is_admin else "",
                                                                           pending={"content": "", "saved_at": form["draft_at"]} if is_admin and form.get("draft_at") else None), True)
             if cc_error:
                 return again(cc_error + (" 붙인 그림과 파일은 다시 붙여 주세요." if form.get("_images") else ""))

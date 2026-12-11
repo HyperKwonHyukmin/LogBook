@@ -1785,3 +1785,31 @@ def test_board_cc_email_and_proxy_author(member_server, mail_outbox, monkeypatch
     assert 'class="mail"' in page
     long_mail = "a" * 250 + "@x.com"                                       # 254자를 넘는 주소는 잘라 받지 않고 되돌린다
     assert _post(port, f"/board/{post_id}/reply", {"content": "답", "cc": long_mail}, "admin")[0] == 400
+
+def test_board_layout_mine_tab_status_default_and_notes_below(member_server, tmp_path, monkeypatch):
+    """2026-12-11 게시판 다듬기: 일반 사용자는 '내 요청' 탭, 접수 글 답변 칸은 '검토 중' 기본, 반영 안내는 대화 아래, 관리자 줄은 목록 아래."""
+    port, _, _ = member_server
+    _note_setup(member_server, tmp_path, monkeypatch)
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "내 글", "content": "위\n\n\n\n\n아래"}, "kim")[0] == 302
+    assert _post(port, "/board/new", {"target": "LogBook", "title": "남의 글", "content": "c"}, "lee")[0] == 302
+    page = _lab(port, "/board", "kim")[2]
+    assert 'class="mytab"' in page and "내 요청<span>1</span>" in page and 'name="mine"' not in page   # 체크박스 대신 탭
+    mine = _lab(port, "/board?mine=1", "kim")[2]
+    assert 'class="mytab" href="/board" aria-current=true' in mine and "남의 글" not in mine
+    assert 'name=mine value=1' in mine                                          # 찾기에도 내 요청 거르기가 이어진다
+    admin = _lab(port, "/board", "admin")[2]
+    assert 'class="mytab"' not in admin and 'name="mine"' in admin              # 관리자는 체크박스 그대로
+    assert admin.index('class="reqs"') < admin.index('href="/stats"')            # 접속 통계는 목록 아래
+    post = _lab(port, "/board/1", "admin")[2]
+    assert 'value="검토 중" selected' in post                                     # 접수 글은 '검토 중'을 미리 고른다
+    assert "위\n\n아래" in post                                                 # 연속 빈 줄은 화면에서 하나로
+    import time
+    t0 = time.perf_counter()
+    assert portal.views._squeeze_blank_lines("a" + " " * 200000 + "b") == "a" + " " * 200000 + "b"   # 긴 공백도 한 번에(제곱 시간 아님)
+    assert portal.views._squeeze_blank_lines("a\r\n \n\t\n\nb\n\nc") == "a\n \nb\n\nc"
+    assert time.perf_counter() - t0 < 0.5
+    status, _, again = _post(port, "/board/1/reply", {"content": "답", "status": "접수", "cc": "bad@x"}, "admin")
+    assert status == 400 and 'value="접수" selected' in again                   # 저장 오류 뒤에는 고른 상태 그대로
+    assert _post(port, "/board/1/notes", {"note": "lb:2026-12-04-search"}, "admin")[0] == 302
+    other = _lab(port, "/board/1", "lee")[2]
+    assert other.index('class="turns"') < other.index('id="notes"')              # 반영 안내는 대화 아래
