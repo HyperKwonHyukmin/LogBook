@@ -30,11 +30,13 @@ def _bundle():
     return {"published_at": "1999-01-01T00:00:00", "tasks": [
         {"id": "done-one", "title": "끝난 과제", "status": "완료", "started": "2026-10-01",
          "completion": {"date": "2026-11-30", "result": "현업 배포를 마쳤습니다.", "requester": "비밀"}},
-        {"id": "mb-engine", "title": "MB 엔진 <개선>", "subtitle": "CSV 에서 FE 모델까지", "status": "진행", "started": "2026-11-12",
+        {"id": "mb-engine", "title": "MB 엔진 <개선>", "subtitle": "CSV 에서 FE 모델까지", "status": "진행", "started": "2026-11-12", "touched": "2026-12-10",
+         "about": "변환 엔진을 손봐 바로 해석되게 합니다.\n<i>기울임</i> 아님", "use": "WorkBench <Model Builder>",
+         "done": ["기준선 97.2점", "점수판 <b>완성</b>"], "limits": ["배 전체 CSV 는 나눠 넣는다"],
          "goal": "사람 손 없이 해석되는 모델을 만든다.\n안 되는 것은 까닭을 남긴다.",
          "now": {"date": "2026-12-11", "text": "변환 평균이 97.2점입니다.\n<u>밑줄</u> 아님", "memo": "숨길 것"},
          "next": ["자동 연결 감점 줄이기", "실제 입력 첫 분류"], "issues": ["표준집 <i>PDF</i> 가 열리지 않음"],
-         "milestones": [{"name": "측정 장치", "state": "끝남", "done_at": "2026-11-12", "doneAt": "x"},
+         "milestones": [{"name": "측정 장치", "state": "끝남", "done_at": "2026-11-12", "doneAt": "x", "note": "회귀 장치를 <만듦>", "publicNote": "숨길 것"},
                         {"name": "원인별 처방", "state": "진행"}, {"name": "구조 정리", "state": "남음"}],
          "progress": [{"date": "2026-12-04", "text": "회귀 기준선을 다시 잡았습니다."},
                       {"date": "2026-12-11", "text": "자동 연결 결함을 줄였습니다.\n<b>굵게</b> 아님"}],
@@ -102,12 +104,18 @@ def test_clean_keeps_known_keys_only():
     out = focus_mod.clean(_bundle())
     assert set(out) == {"tasks"}                                              # 발행 시각은 서버가 찍는다(보낸 값은 버림)
     mb = out["tasks"][1]
-    assert set(mb) == {"id", "title", "subtitle", "status", "started", "goal", "now", "next", "issues", "milestones", "progress", "completion"}
+    assert set(mb) == {"id", "title", "subtitle", "status", "started", "touched", "goal", "about", "use", "now", "next", "issues", "done", "limits",
+                       "milestones", "progress", "completion"}
+    assert mb["about"].startswith("변환 엔진을") and mb["use"] == "WorkBench <Model Builder>" and mb["touched"] == "2026-12-10"
+    assert mb["done"] == ["기준선 97.2점", "점수판 <b>완성</b>"] and mb["limits"] == ["배 전체 CSV 는 나눠 넣는다"]
+    first = out["tasks"][0]                                                   # 새 칸이 없는 묶음(앞 판 Atlas)도 그대로 받는다
+    assert (first["about"], first["use"], first["touched"], first["done"], first["limits"]) == ("", "", "", [], [])
     assert mb["now"] == {"date": "2026-12-11", "text": "변환 평균이 97.2점입니다.\n<u>밑줄</u> 아님"}     # 현황: 아는 칸만
     assert mb["next"] == ["자동 연결 감점 줄이기", "실제 입력 첫 분류"] and mb["issues"] == ["표준집 <i>PDF</i> 가 열리지 않음"]
     assert out["tasks"][0]["now"] is None and out["tasks"][0]["next"] == [] and out["tasks"][0]["issues"] == []   # 없으면 빈 값
     assert focus_mod.current_steps(mb) == ["원인별 처방"]
-    assert mb["milestones"][0] == {"name": "측정 장치", "state": "끝남", "done_at": "2026-11-12"}
+    assert mb["milestones"][0] == {"name": "측정 장치", "state": "끝남", "done_at": "2026-11-12", "note": "회귀 장치를 <만듦>"}
+    assert mb["milestones"][1]["note"] == ""
     assert mb["milestones"][1]["done_at"] == "" and mb["completion"] is None
     assert out["tasks"][0]["completion"] == {"date": "2026-11-30", "result": "현업 배포를 마쳤습니다."}
     text = json.dumps(out, ensure_ascii=False)
@@ -146,6 +154,10 @@ def test_clean_rejects_bad_bundles():
     assert _reason(one(next="할 일")) == "bad_type" and _reason(one(next=[3])) == "bad_type" and _reason(one(issues=[""])) == "missing_text"
     assert _reason(one(next=["줄"] * (focus_mod.NOTE_MAX + 1))) == "too_many_rows"
     assert _reason(one(issues=["가" * (focus_mod.LINE_MAX + 1)])) == "text_too_long"
+    assert _reason(one(about="가" * (focus_mod.ABOUT_MAX + 1))) == "text_too_long" and _reason(one(about=3)) == "bad_type"
+    assert _reason(one(use="가" * (focus_mod.LINE_MAX + 1))) == "text_too_long" and _reason(one(touched="어제")) == "bad_date"
+    assert _reason(one(done="된 것")) == "bad_type" and _reason(one(limits=["줄"] * (focus_mod.NOTE_MAX + 1))) == "too_many_rows"
+    assert _reason(one(milestones=[{"name": "단계", "state": "끝남", "note": "가" * (focus_mod.LINE_MAX + 1)}])) == "text_too_long"
     many = {"tasks": [{"id": f"t{i}", "title": "과제", "status": "구상"} for i in range(focus_mod.TASK_MAX + 1)]}
     assert _reason(many) == "too_many_tasks"
 
@@ -209,35 +221,52 @@ def test_publish_and_pages(focus_server):
     status, _, text = _get(port, "/lab/focus", "lab-member")
     assert status == 200 and text.count('class="f-card"') == 2
     assert text.index("MB 엔진 &lt;개선&gt;") < text.index("끝난 과제")          # 진행 과제가 위, 완료가 아래
-    assert 'href="/lab/focus/mb-engine"' in text and "CSV 에서 FE 모델까지" in text
-    assert '단계 <span class="date">1/3</span> 끝남' in text and '<i class="d"></i><i class="p"></i><i class=""></i>' in text
-    assert '현황 <span class="date">2026-12-11</span>' in text and "경과 글 없음" in text
-    # 카드만 보고 과제의 지금을 안다: 지금 상황, 하고 있는 단계, 다음 할 일(첫 줄과 남은 개수), 걸린 것
+    # 링크는 과제 이름 하나(카드 전체는 ::after 로 덮는다). 소개가 있으면 부제 대신 소개가 보인다
+    assert '<h2><a href="/lab/focus/mb-engine">MB 엔진 &lt;개선&gt;</a></h2><p class="ab">변환 엔진을 손봐 바로 해석되게 합니다.<br>&lt;i&gt;기울임&lt;/i&gt; 아님</p>' in text
+    assert "CSV 에서 FE 모델까지" not in text
+    assert '단계 <span class="date">1/3</span> 끝남, 진행 중 1' in text and '<i class="d"></i><i class="p"></i><i class=""></i>' in text
+    assert '마지막 작업 <span class="date">2026-12-10</span>' in text and "경과 글 없음" in text   # 발행일이 아니라 마지막 작업일
+    # 카드는 훑어보는 요약: 지금, 쓰는 곳, 다음(첫 줄과 남은 개수), 정할 것. 단계 이름은 과제 화면에서 본다
     assert '<dt>지금</dt><dd class="nw">변환 평균이 97.2점입니다.<br>&lt;u&gt;밑줄&lt;/u&gt; 아님</dd>' in text
-    assert "<dt>단계</dt><dd>원인별 처방</dd>" in text and "<dt>다음</dt><dd>자동 연결 감점 줄이기<small>외 1건</small></dd>" in text
-    assert '<div class="is"><dt>걸림</dt><dd>표준집 &lt;i&gt;PDF&lt;/i&gt; 가 열리지 않음</dd></div>' in text and "<u>" not in text
+    assert "<dt>쓰는 곳</dt><dd>WorkBench &lt;Model Builder&gt;</dd>" in text and "<dt>단계</dt>" not in text
+    assert "<dt>다음</dt><dd>자동 연결 감점 줄이기<small>외 1건</small></dd>" in text
+    assert '<div class="is"><dt>정할 것</dt><dd>표준집 &lt;i&gt;PDF&lt;/i&gt; 가 열리지 않음</dd></div>' in text and "<u>" not in text
+    assert "기준선 97.2점" not in text and "배 전체 CSV" not in text and "회귀 장치" not in text   # 된 것, 한계, 단계 결과는 과제 화면에서만(과제 화면이 목록보다 깊다)
     assert '<a class="sn-a sn-key on" href="/lab">' in text and "<개선>" not in text
 
     status, _, text = _get(port, "/lab/focus/mb-engine", "lab-member")
     assert status == 200 and "<title>MB 엔진 &lt;개선&gt; - Hi-TESS</title>" in text
-    assert '<a href="/lab/focus">중점 과제 경과</a>' in text and "사람 손 없이 해석되는 모델을 만든다.<br>안 되는 것은 까닭을 남긴다." in text
+    assert '<a href="/lab/focus">중점 과제 경과</a>' in text
     assert text.index("자동 연결 결함을 줄였습니다.") < text.index("회귀 기준선을 다시 잡았습니다.")   # 경과는 최근 것부터
     assert "&lt;b&gt;굵게&lt;/b&gt; 아님" in text and "<b>굵게</b>" not in text
-    assert '<li class="d"><i aria-hidden="true"></i><span>측정 장치</span><em class="date">2026-11-12</em></li>' in text
-    assert '<li class="p"><i aria-hidden="true"></i><span>원인별 처방</span><em>진행 중</em></li>' in text
+    assert ('<li class="d"><i aria-hidden="true"></i><div><span>측정 장치</span><p>회귀 장치를 &lt;만듦&gt;</p></div>'
+            '<em class="date">2026-11-12</em></li>') in text                  # 단계마다 나온 것 한 줄
+    assert '<li class="p"><i aria-hidden="true"></i><div><span>원인별 처방</span></div><em>진행 중</em></li>' in text
+    assert '<li class=""><i aria-hidden="true"></i><div><span>구조 정리</span></div><em class="f-sr">남음</em></li>' in text   # 남은 단계도 상태 낱말이 있다(화면 낭독기)
+    assert 'class="f-goal"' not in text and "사람 손 없이 해석되는 모델을 만든다" not in text   # 소개가 있으면 목표를 다시 적지 않는다
+    assert "숨길 것" not in text
     assert "단계<small>1/3 끝남</small>" in text and "고치" not in text          # 읽기 전용: 고치는 단추가 없다
-    # 과제 화면 맨 위 현황: 지금(기준 날짜), 다음 할 일, 걸린 것. 목표와 경과보다 먼저 읽는다
-    assert '<h2>지금<small><span class="date">2026-12-11</span> 기준</small></h2><p>변환 평균이 97.2점입니다.<br>&lt;u&gt;밑줄&lt;/u&gt; 아님</p>' in text
-    assert "<h3>다음 할 일</h3><ul><li>자동 연결 감점 줄이기</li><li>실제 입력 첫 분류</li></ul>" in text
-    assert '<div class="is"><h3>걸린 것, 정할 것</h3><ul><li>표준집 &lt;i&gt;PDF&lt;/i&gt; 가 열리지 않음</li></ul></div>' in text
-    assert text.index('class="f-now"') < text.index('class="f-goal"') < text.index('class="f-log"')
-    assert '<span>현황 <b class="date">2026-12-11</b></span>' in text
+    # 과제 화면: 소개(머리) → 지금과 쓰는 곳 → 지금까지 된 것, 알려진 한계 | 다음 할 일, 정할 것 → 경과 | 단계
+    assert '<p class="ab">변환 엔진을 손봐 바로 해석되게 합니다.<br>&lt;i&gt;기울임&lt;/i&gt; 아님</p>' in text
+    assert '<span>마지막 작업 <b class="date">2026-12-10</b></span>' in text
+    assert ('<section class="f-now u"><div><h2>지금<small><span class="date">2026-12-11</span> 기준</small></h2>'
+            '<p class="t">변환 평균이 97.2점입니다.<br>&lt;u&gt;밑줄&lt;/u&gt; 아님</p></div>'
+            '<div class="f-use"><h2>쓰는 곳</h2><p>WorkBench &lt;Model Builder&gt;</p></div></section>') in text
+    assert '<section class="f-sec f-done"><h2>지금까지 된 것</h2><ul><li>기준선 97.2점</li><li>점수판 &lt;b&gt;완성&lt;/b&gt;</li></ul></section>' in text
+    assert '<section class="f-sec f-lim"><h2>알려진 한계</h2><ul><li>배 전체 CSV 는 나눠 넣는다</li></ul></section>' in text
+    assert '<section class="f-sec f-next"><h2>다음 할 일</h2><ol><li>자동 연결 감점 줄이기</li><li>실제 입력 첫 분류</li></ol></section>' in text
+    assert '<section class="f-sec f-dec"><h2>정할 것</h2><ul><li>표준집 &lt;i&gt;PDF&lt;/i&gt; 가 열리지 않음</li></ul></section>' in text
+    assert (text.index('class="f-now u"') < text.index('class="f-sec f-done"') < text.index('class="f-sec f-next"')
+            < text.index('class="f-log"') < text.index('class="f-ms"'))
+    # 경과 글과 끝난 단계가 한 시간축에 최근 것부터 놓인다
+    mark = '<li class="m"><time class="date" datetime="2026-11-12">2026-11-12</time><p><b>단계 끝남</b><span>측정 장치</span></p></li>'
+    assert mark in text and text.index("회귀 기준선을 다시 잡았습니다.") < text.index(mark)
     for leak in ("Coding", "작업 메모", "할 일 세부", "ReviewCatalog"):
         assert leak not in text
 
     text = _get(port, "/lab/focus/done-one", "lab-member")[2]
     assert "현업 배포를 마쳤습니다." in text and '<small class="date">2026-11-30</small>' in text and "아직 적은 경과가 없습니다." in text
-    assert 'class="f-now"' not in text                                        # 현황을 적지 않은 과제는 그 칸이 없다
+    assert 'class="f-now' not in text and 'class="f-grid one"' in text        # 현황과 단계를 적지 않은 과제는 그 칸이 없다
     # 현황이 없는 과제의 목록 카드는 가장 최근 경과 글로 대신한다(같은 날짜면 뒤에 적은 글)
     old = {"tasks": [{"id": "old", "title": "옛 묶음", "status": "진행",
                       "progress": [{"date": "2026-12-10", "text": "오전: 연결 실패"}, {"date": "2026-12-10", "text": "오후: 연결 복구"},
@@ -303,3 +332,25 @@ def test_focus_file_stays_out_of_git():
     assert "logs" in portal.FOCUS_FILE.parts and portal.FOCUS_FILE.name == "focus.json"   # 공개 저장소에 과제 내용을 넣지 않는다
     assert portal.focus_path({"focus_file": ""}) == portal.FOCUS_FILE
     assert ("focus", "중점 과제 경과") in portal.STATS_COLUMNS
+
+
+def test_timeline_groups_same_day_steps():
+    """같은 날 끝난 단계는 한 줄로 묶고, 글이 그 위에 온다(뒤에 적은 글이 먼저). 날짜 없는 끝난 단계와 남은 단계는 시간축에 없다."""
+    task = {"progress": [{"date": "2026-11-12", "text": "첫 글"}, {"date": "2026-11-12", "text": "둘째 글"}, {"date": "2026-11-20", "text": "나중 글"}],
+            "milestones": [{"name": "틀 <1>", "state": "끝남", "done_at": "2026-11-12", "note": ""},
+                           {"name": "화면", "state": "끝남", "done_at": "2026-11-12", "note": ""},
+                           {"name": "날짜 없음", "state": "끝남", "done_at": "", "note": ""},
+                           {"name": "남은 것", "state": "남음", "done_at": "", "note": ""}]}
+    html = focus_mod._timeline(task)
+    assert html.count('class="m"') == 1 and "<b>단계 끝남</b><span>틀 &lt;1&gt;<br>화면</span>" in html
+    assert html.index("나중 글") < html.index("둘째 글") < html.index("첫 글") < html.index("단계 끝남")
+    assert "날짜 없음" not in html and "남은 것" not in html
+    assert "아직 적은 경과가 없습니다." in focus_mod._timeline({"progress": [], "milestones": task["milestones"][2:]})
+
+
+def test_goal_shows_only_without_about():
+    """소개가 없는 과제(앞 판 묶음)만 목표를 따로 보인다. 소개가 있으면 같은 말이 두 번 나오지 않게 뺀다."""
+    one = focus_mod.clean({"tasks": [{"id": "a", "title": "과제", "status": "진행", "goal": "옛 <목표>"}]})["tasks"][0]
+    assert '<section class="f-goal"><h2>목표</h2><p>옛 &lt;목표&gt;</p></section>' in focus_mod._detail(one)
+    assert 'class="f-goal"' not in focus_mod._detail({**one, "about": "소개 글"})
+
