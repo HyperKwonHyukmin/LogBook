@@ -207,6 +207,58 @@ section{position:relative}
 .viewer header button:hover{background:var(--n-100)}
 .viewer header button svg{width:18px;height:18px}
 .viewer iframe{flex:1;width:100%;border:0;background:#fff}
+/* ── WorkBench 다운로드가 막힐 때(회사 Chrome, Edge 가 http 의 exe 를 멈춘다) ── */
+.dlhelp-open{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;font:inherit;font-size:13.5px;line-height:1.5;color:var(--brand);
+  text-decoration:underline;text-decoration-color:var(--n-300);text-underline-offset:.25em;cursor:pointer}
+.dlhelp-open:hover{text-decoration-color:currentColor}
+.dlhelp-open[hidden]{display:none}
+.dlhelp-open svg{width:16px;height:16px;flex:none}
+.act .dlhelp-open{color:var(--on-navy-muted);text-decoration-color:var(--navy-500)}
+.act .dlhelp-open:hover{color:var(--on-navy)}
+.prog .dlhelp-open{margin-top:8px}
+.dl-desc + .dlhelp-open{display:flex;margin-top:4px;font-size:13px}
+.dlhelp{width:min(960px,calc(100vw - 48px));max-height:calc(100vh - 48px);max-width:none;padding:0;border:0;border-radius:12px;overflow:hidden;
+  color:var(--n-900);background:var(--n-0);box-shadow:0 24px 64px rgb(0 18 40 / .28)}
+.dlhelp::backdrop{background:rgb(0 18 40 / .62)}
+.dlhelp[open]{display:flex;flex-direction:column}
+.dlhelp header{display:flex;align-items:flex-start;gap:16px;padding:22px 14px 0 28px;flex:none}
+.dlhelp header div{flex:1;min-width:0}
+.dlhelp h2{font-size:20px;line-height:1.35;font-weight:600;letter-spacing:-.015em}
+.dlhelp header p{margin-top:6px;max-width:44em;font-size:14px;line-height:1.65;color:var(--n-600)}
+.dlhelp .x{display:grid;place-items:center;width:36px;height:36px;margin-top:-6px;border:0;border-radius:6px;background:transparent;color:var(--n-700);cursor:pointer;flex:none}
+.dlhelp .x:hover{background:var(--n-100)}
+.dlhelp .x svg{width:18px;height:18px}
+.dlhelp .tabs{display:inline-flex;gap:2px;margin:18px 28px 0;padding:3px;border-radius:8px;background:var(--n-100);flex:none;align-self:flex-start}
+.dlhelp .tabs button{height:32px;padding:0 16px;border:0;border-radius:6px;background:transparent;font:inherit;font-size:14px;font-weight:500;color:var(--n-600);cursor:pointer}
+.dlhelp .tabs button:hover{color:var(--n-900)}
+.dlhelp .tabs button[aria-selected=true]{background:var(--n-0);color:var(--brand);font-weight:600;box-shadow:0 1px 2px rgb(0 18 40 / .12)}
+.dlhelp .tabs .now{margin-left:6px;font-size:12px;font-weight:500;color:var(--n-500)}
+.dlhelp .body{flex:1;min-height:0;overflow:auto;padding:20px 28px 24px}
+.dlhelp ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 28px;align-items:start}
+.dlhelp li{display:grid;gap:12px;min-width:0}
+.dlhelp .say{display:flex;gap:10px;font-size:14.5px;line-height:1.6;color:var(--n-800)}
+.dlhelp .say em{display:block;margin-bottom:2px;font-style:normal;font-size:13px;font-weight:600;color:var(--n-500)}
+.dlhelp .say i{display:inline-grid;place-items:center;width:20px;height:20px;margin:0 4px 0 2px;border-radius:50%;background:var(--brand);color:#fff;font:600 12px/1 var(--mono);vertical-align:2px}
+.dlhelp .say b{font-weight:600;color:var(--n-900);white-space:nowrap}
+.dlhelp .say b::before{content:"[";color:var(--n-500);font-weight:400} .dlhelp .say b::after{content:"]";color:var(--n-500);font-weight:400}
+.dlhelp figure{margin:0;padding:16px;border-radius:8px;background:var(--n-50);box-shadow:inset 0 0 0 1px var(--n-200);display:grid;place-items:center}
+.dlhelp .shot{position:relative;display:inline-block;max-width:100%;line-height:0}
+.dlhelp .shot img{display:block;max-width:100%;max-height:min(46vh,400px);width:auto;height:auto;border-radius:6px}
+.dlhelp .mk{position:absolute;border-radius:7px;box-shadow:0 0 0 2px var(--brand),0 0 0 5px rgb(0 37 84 / .16)}
+.dlhelp .mk span{position:absolute;top:50%;right:calc(100% + 8px);display:grid;place-items:center;width:22px;height:22px;margin-top:-11px;border-radius:50%;
+  background:var(--brand);color:#fff;font:600 12px/1 var(--mono);box-shadow:0 0 0 2px #fff}
+.dlhelp .mk.r span{right:auto;left:calc(100% + 8px)}
+.dlhelp .mk.t span{top:auto;right:auto;bottom:calc(100% + 7px);left:50%;margin:0 0 0 -11px}
+.dlhelp ol.wide{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+.dlhelp .done{margin-top:20px;padding-top:16px;border-top:1px solid var(--n-200);font-size:14px;line-height:1.65;color:var(--n-600)}
+.dlhelp footer{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:14px 28px;border-top:1px solid var(--n-200);background:var(--n-50);flex:none}
+.dlhelp footer a,.dlhelp footer button{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 18px;border-radius:7px;font:inherit;font-size:14.5px;font-weight:600;text-decoration:none;cursor:pointer}
+.dlhelp footer a{background:var(--brand);color:#fff;border:0}
+.dlhelp footer a:hover{background:var(--brand-hover)}
+.dlhelp footer a svg{width:17px;height:17px}
+.dlhelp footer button{border:0;background:transparent;color:var(--n-700);box-shadow:inset 0 0 0 1px var(--n-300)}
+.dlhelp footer button:hover{background:var(--n-0)}
+@media (max-width:760px){.dlhelp ol,.dlhelp ol.wide{grid-template-columns:1fr} .dlhelp header{padding-left:20px} .dlhelp .tabs{margin-left:20px} .dlhelp .body{padding:16px 20px 20px} .dlhelp footer{padding:12px 20px}}
 
 /* ── Download ───────────────────────────────────── */
 .download{padding:104px 0 112px;background:var(--n-50)}
@@ -438,6 +490,7 @@ footer a:hover{color:var(--on-navy)}
         <div class="act">
           <a class="btn btn-inv" href="/download/workbench"><svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>WorkBench 다운로드</a>
           <span class="meta">{{WB_STATUS}}{{WB_VERSION_LINE}}</span>
+          <button type="button" class="dlhelp-open " data-dlhelp aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17.2h.01"/></svg>다운로드가 막힐 때</button>
         </div>
       </div>
       <div class="side b" data-side="b">
@@ -469,6 +522,7 @@ footer a:hover{color:var(--on-navy)}
         <p class="what">모델 만들기부터 Nastran 해석, 결과 확인까지 한 창에서 합니다. 따로 돌리던 평가 프로그램도 같은 화면에 모았습니다.</p>
         <a class="go" href="/download/workbench"><svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>WorkBench 다운로드</a>
         <p class="how">Windows 데스크톱 프로그램. 다운로드한 파일을 그대로 실행합니다.</p>
+        <button type="button" class="dlhelp-open " data-dlhelp aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17.2h.01"/></svg>다운로드가 막힐 때</button>
         {{MATERIALS:WorkBench}}
       </div>
       <div>
@@ -625,6 +679,51 @@ footer a:hover{color:var(--on-navy)}
   <iframe title="자료 보기" data-viewer-frame></iframe>
 </dialog>
 
+<dialog class="dlhelp" data-dlhelp-box aria-labelledby="dlhelp-title" aria-describedby="dlhelp-lede">
+  <header>
+    <div>
+      <h2 id="dlhelp-title">WorkBench 다운로드가 막힐 때</h2>
+      <p id="dlhelp-lede">Hi-TESS 사이트는 http 주소라서 회사 Chrome 과 Edge 가 exe 파일 다운로드를 한 번 멈춥니다. 쓰는 브라우저 탭을 골라 표시된 곳을 차례로 누르면 다운로드가 이어집니다.</p>
+    </div>
+    <button type="button" class="x" data-dlhelp-close aria-label="닫기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </header>
+  <div class="tabs" role="tablist" aria-label="브라우저">
+    <button type="button" role="tab" id="dlhelp-tab-chrome" aria-controls="dlhelp-chrome" aria-selected="true" data-dlhelp-tab="chrome">Chrome</button>
+    <button type="button" role="tab" id="dlhelp-tab-edge" aria-controls="dlhelp-edge" aria-selected="false" tabindex="-1" data-dlhelp-tab="edge">Edge</button>
+  </div>
+  <div class="body">
+    <section role="tabpanel" id="dlhelp-chrome" aria-labelledby="dlhelp-tab-chrome">
+      <ol>
+        <li>
+          <p class="say"><span><em>다운로드 목록</em>파일 옆 <i>1</i><b>계속 ›</b> 을 누릅니다. 목록이 닫혔으면 주소창 오른쪽의 다운로드 아이콘을 누릅니다.</span></p>
+          <figure><span class="shot"><img src="/static/dlguide/chrome-1.png" width="348" height="218" alt="Chrome 다운로드 목록. 안전하지 않은 다운로드가 차단됨 표시 옆에 계속 단추가 있다" loading="lazy"><span class="mk" style="left:65.8%;top:44%;width:27%;height:13.8%"><span>1</span></span></span></figure>
+        </li>
+        <li>
+          <p class="say"><span><em>확인 창</em><i>2</i><b>안전하지 않은 파일 다운로드</b> 를 누르면 다운로드가 이어집니다.</span></p>
+          <figure><span class="shot"><img src="/static/dlguide/chrome-2.png" width="468" height="260" alt="Chrome 확인 창. 기록에서 삭제와 안전하지 않은 파일 다운로드 단추가 있다" loading="lazy"><span class="mk r" style="left:49.8%;top:72.7%;width:44%;height:16.2%"><span>2</span></span></span></figure>
+        </li>
+      </ol>
+    </section>
+    <section role="tabpanel" id="dlhelp-edge" aria-labelledby="dlhelp-tab-edge" hidden>
+      <ol class="wide">
+        <li>
+          <p class="say"><span><em>다운로드 목록</em>파일 위에 마우스를 올려 <i>1</i><b>⋯</b> 을 누르고 <i>2</i><b>유지</b> 를 누릅니다.</span></p>
+          <figure><span class="shot"><img src="/static/dlguide/edge-1.png" width="596" height="314" alt="Edge 다운로드 목록. 파일의 추가 작업 메뉴에 삭제, 유지 항목이 있다" loading="lazy"><span class="mk t" style="left:54%;top:25.8%;width:4.9%;height:9.2%"><span>1</span></span><span class="mk" style="left:57.6%;top:43.6%;width:40.3%;height:10.2%"><span>2</span></span></span></figure>
+        </li>
+        <li>
+          <p class="say"><span><em>확인 창</em><i>3</i><b>삭제</b> 옆 펼침 단추를 누르고 <i>4</i><b>그래도 계속</b> 을 누릅니다.</span></p>
+          <figure><span class="shot"><img src="/static/dlguide/edge-2.png" width="378" height="542" alt="Edge 확인 창. 삭제 단추의 펼침 목록에 그래도 계속이 있다" loading="lazy"><span class="mk t" style="left:83.3%;top:78.8%;width:7.7%;height:6.3%"><span>3</span></span><span class="mk" style="left:69.8%;top:85.4%;width:27.8%;height:6.3%"><span>4</span></span></span></figure>
+        </li>
+      </ol>
+    </section>
+    <p class="done">다운로드가 끝나면 받은 WorkBench 실행 파일(exe)을 바로 실행합니다. 따로 설치하는 과정은 없습니다.</p>
+  </div>
+  <footer>
+    <button type="button" data-dlhelp-close>닫기</button>
+    <a href="/download/workbench"><svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>WorkBench 다운로드</a>
+  </footer>
+</dialog>
+
 <footer class="dark">
   <div class="wrap">
     <span class="who"><img src="/mark.png" alt="" width="24" height="24"><span><b>Hi-TESS</b> 구조시스템연구실 구조해석 플랫폼</span></span>
@@ -673,6 +772,45 @@ footer a:hover{color:var(--on-navy)}
     box.querySelector('[data-viewer-close]').addEventListener('click', function () { box.close(); });
     box.addEventListener('click', function (e) { if (e.target === box) box.close(); });   // 바깥(가림막)을 누르면 닫는다
     box.addEventListener('close', function () { frame.src = 'about:blank'; if (opener) opener.focus(); });
+  }
+
+  // WorkBench 다운로드가 막힐 때 안내 창. 접속한 브라우저 탭을 먼저 연다(Edge 는 UA 에 Edg/ 가 있다)
+  var help = document.querySelector('[data-dlhelp-box]');
+  if (help && typeof help.showModal === 'function') {
+    var tabs = help.querySelectorAll('[data-dlhelp-tab]'), helpOpener = null;
+    var pick = function (name, focus) {
+      tabs.forEach(function (t) {
+        var on = t.getAttribute('data-dlhelp-tab') === name;
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+        document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+        if (on && focus) t.focus();
+      });
+    };
+    var mine = /Edg\//.test(navigator.userAgent) ? 'edge' : 'chrome';
+    help.querySelector('[data-dlhelp-tab="' + mine + '"]').insertAdjacentHTML('beforeend', '<span class="now">지금 브라우저</span>');
+    tabs.forEach(function (t) {
+      t.addEventListener('click', function () { pick(t.getAttribute('data-dlhelp-tab')); });
+      t.addEventListener('keydown', function (e) {   // 탭 목록은 좌우 화살표로 옮긴다
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        pick(t.getAttribute('data-dlhelp-tab') === 'chrome' ? 'edge' : 'chrome', true);
+      });
+    });
+    document.querySelectorAll('[data-dlhelp]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        helpOpener = b; pick(mine); help.showModal();
+        help.querySelector('[aria-selected="true"]').focus();
+      });
+    });
+    help.querySelectorAll('[data-dlhelp-close]').forEach(function (b) { b.addEventListener('click', function () { help.close(); }); });
+    help.addEventListener('click', function (e) { if (e.target === help) help.close(); });
+    help.addEventListener('close', function () { if (helpOpener) helpOpener.focus(); });
+    // 주소 끝이 #dlhelp(또는 #dlhelp-edge)면 바로 연다. 게시판 답변이나 메일에 이 주소를 붙이면 된다
+    var hm = /^#dlhelp(?:-(chrome|edge))?$/.exec(location.hash);
+    if (hm) { pick(hm[1] || mine); help.showModal(); help.querySelector('[aria-selected="true"]').focus(); }
+  } else {
+    document.querySelectorAll('[data-dlhelp]').forEach(function (b) { b.hidden = true; });   // 창을 못 띄우는 브라우저에는 링크를 숨긴다
   }
 
   // 메뉴에 지금 보는 구역을 표시한다(사이트 메뉴의 data-sec 과 구역 id 가 같다). 메뉴에 없는 구역(소개, 주소 안내)에서는 지운다

@@ -2155,6 +2155,10 @@ def parse_downloads(raw) -> list[dict]:
     return out
 
 
+DLHELP_BUTTON = ('<button type="button" class="dlhelp-open" data-dlhelp aria-haspopup="dialog">'
+                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17.2h.01"/></svg>다운로드가 막힐 때</button>')
+
+
 def render_downloads(items: list[dict], wb_version: str = "") -> str:
     import html as _html
 
@@ -2165,7 +2169,9 @@ def render_downloads(items: list[dict], wb_version: str = "") -> str:
     for item in items:
         version = wb_version and f"v{wb_version}" if item["version"] == "auto" else item["version"]
         meta = " ".join(x for x in (esc(version or ""), esc(item["size"])) if x)
-        rows.append(f'<tr><th scope="row">{esc(item["title"])}</th><td><span class="dl-desc">{esc(item["desc"])}</span></td>'
+        # WorkBench 는 exe 라 회사 Chrome, Edge 가 다운로드를 멈춘다 → 메인 페이지의 안내 창을 여는 단추(page.html data-dlhelp)
+        help_btn = DLHELP_BUTTON if item["id"] == "workbench" else ""
+        rows.append(f'<tr><th scope="row">{esc(item["title"])}</th><td><span class="dl-desc">{esc(item["desc"])}</span>{help_btn}</td>'
                     f'<td class="dl-meta">{meta}</td><td class="dl-act"><a class="dl-go" href="/download/{esc(item["id"])}">다운로드</a></td></tr>')
     return ('<div class="dl-wrap"><table aria-labelledby="download-title"><thead><tr><th scope="col">프로그램</th><th scope="col">설명</th>'
             '<th scope="col">버전</th><th scope="col"><span class="sr">다운로드</span></th></tr></thead><tbody>' + "".join(rows) + "</tbody></table></div>")
