@@ -60,14 +60,19 @@ def post_detail(store: board_mod.Board, post: dict, link: str) -> dict:
     """글 하나: 본문, 대화(답변자는 Hi-TESS 또는 작성자), 그림 수, 연결된 업데이트 안내, 지금 초안."""
     files = store.files(post["id"])
     pics: dict = {}
+    docs: dict = {}
     for f in files:
-        pics[f["reply_id"]] = pics.get(f["reply_id"], 0) + 1
+        if board_mod.is_image(f["mime"]):
+            pics[f["reply_id"]] = pics.get(f["reply_id"], 0) + 1
+        else:                    # PDF, CSV(2026-12-11)는 이름으로. 내용은 게시판에서 본다
+            docs.setdefault(f["reply_id"], []).append(f["name"])
     talk = [{"kind": r["kind"], "from": board_mod.ANSWER_NAME if r["is_dev"] else "작성자", "created_at": r["created_at"],
-             "content": r["content"], "images": pics.get(r["id"], 0) if r["id"] else 0} for r in store.replies(post["id"])]
+             "content": r["content"], "images": pics.get(r["id"], 0) if r["id"] else 0,
+             "files": docs.get(r["id"], []) if r["id"] else []} for r in store.replies(post["id"])]
     notes = [{"app": n.get("app", ""), "title": n.get("title", ""), "date": n.get("date", ""), "path": n.get("path", "")}
              for n in store.note_links(post["id"])]
     draft = store.draft(post["id"])
     return {"id": post["id"], "title": post["title"], "target": post["target"], "status": post["status"],
             "created_at": post["created_at"], "author_name": post["author_name"], "author_department": post["author_department"],
-            "content": post["content"], "images": pics.get(None, 0), "link": link, "replies": talk, "notes": notes,
+            "content": post["content"], "images": pics.get(None, 0), "files": docs.get(None, []), "link": link, "replies": talk, "notes": notes,
             "draft": {"content": draft["content"], "saved_at": draft["saved_at"]} if draft else None}

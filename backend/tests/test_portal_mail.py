@@ -122,7 +122,7 @@ def test_retry_without_images_when_rejected(tmp_path):
     m.notify("s", "<html><body>x</body></html>", [("a.png", "image/png", b"x", "c@x")])
     m.drain()
     assert calls == [(1, False), (0, True)]
-    assert "그림 없이 다시 보냅니다" in (tmp_path / "mail.log").read_text(encoding="utf-8")
+    assert "빼고 다시 보냅니다" in (tmp_path / "mail.log").read_text(encoding="utf-8")
 
 
 def test_signature(tmp_path):
@@ -189,6 +189,38 @@ def test_answer_mail_texts():
     s, b, _ = mailer.answer_mail(post, "권", "", "http://x/board/1", old_status="접수", new_status="검토 중")
     assert "처리 상태가 '검토 중'(으)로 바뀌었습니다" in s and "처리 상태를 &#x27;검토 중&#x27;(으)로 바꿨습니다." in b
     assert "업데이트 안내" not in b                     # 연결된 안내가 없으면 칸도 없다
+
+
+def test_answer_mail_includes_question():
+    """답변 메일에 원글(제목, 작성자, 날짜, 본문)이 답변 아래에 실린다(2026-12-11). 상태 변경 메일과 관리자 사본도 같다."""
+    post = {"id": 1, "title": "검색 느림", "author_name": "김", "author_department": "구조팀", "status": "접수",
+            "created_at": "2026-12-03 12:46", "content": "검색이 <느립니다>\n둘째 줄 http://a.test/x"}
+    _, b, _ = mailer.answer_mail(post, "권", "고쳤습니다", "http://x/board/1",
+                                 notes=[{"app": "LogBook", "title": "n", "date": "", "path": "/lbupdates/n-1"}])
+    assert "원래 요청 글" in b and "김님 (구조팀), 12월 3일(목) 오후 12:46" in b
+    assert "검색이 &lt;느립니다&gt;<br>둘째 줄" in b and 'href="http://a.test/x"' in b
+    assert b.index("고쳤습니다") < b.index("원래 요청 글") < b.index("이 요청이 반영된 업데이트 안내") < b.index("답변 보기")
+    assert "\u00b7" not in mailer.question_html(post)
+    _, b, _ = mailer.answer_mail(post, "권", "", "http://x/board/1", old_status="접수", new_status="완료", copy_of="김님께")
+    assert "원래 요청 글" in b and "검색이 &lt;느립니다&gt;" in b
+    long = mailer.question_html({**post, "content": "가" * (mailer.QUESTION_MAX + 5)})
+    assert "원글이 길어 앞부분만" in long and "가" * (mailer.QUESTION_MAX + 1) not in long
+    assert "그림만 붙인 글입니다" in mailer.question_html({**post, "content": ""})
+    q = mailer.question_html(post, [{"name": "보고서 <1>.pdf", "size": 2_500_000}, {"name": "in.csv", "size": 900}])
+    assert "붙인 파일: 보고서 &lt;1&gt;.pdf (2.4MB), in.csv (1KB)" in q
+    assert "붙인 파일" not in mailer.question_html(post)
+
+
+def test_board_file_names_keep_extension():
+    """긴 이름은 본이름만 줄이고 확인한 확장자로 끝난다(Codex 검토 2026-12-11)."""
+    from app.portal import board
+    got = board._clean_name("x" * 116 + ".cmd.csv", "csv")
+    assert got.endswith("x.cmd.csv") is False and got.endswith(".csv") and len(got) <= 120
+    assert board._clean_name("보고서.PDF", "pdf") == "보고서.pdf"
+    assert board._clean_name("image", "png") == "image.png" and board._clean_name("", "pdf") == "파일.pdf"
+    assert board._clean_name("../../a.pdf", "pdf") == "a.pdf"
+    pics = board.check_images([("y" * 200 + ".pdf", b"%PDF-1.4\n")])
+    assert pics[0][0].endswith(".pdf") and len(pics[0][0]) == 120
 
 
 def test_answer_copy_setting():

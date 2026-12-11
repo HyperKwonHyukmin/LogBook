@@ -1035,10 +1035,63 @@ def test_board_rejects_non_images(member_server, mail_outbox):
     port, store, _ = member_server
     status, _, text = _post_files(port, "/board/new", {"target": "기타", "title": "t", "content": "c"},
                                   [("x.png", b"<svg onload=alert(1)>", "image/png")], "kim")              # 이름과 종류를 속여도 바이트로 막는다
-    assert status == 400 and "PNG, JPG, GIF, WEBP" in text and "그림은 다시 붙여 주세요" in text and store.list() == []
+    assert status == 400 and "PNG, JPG, GIF, WEBP" in text and "붙인 그림과 파일은 다시 붙여 주세요" in text and store.list() == []
     status, _, text = _post_files(port, "/board/new", {"target": "기타", "title": "t", "content": "c"},
                                   [(f"{i}.png", PNG, "image/png") for i in range(7)], "kim")
-    assert status == 400 and "6장까지" in text and store.list() == []
+    assert status == 400 and "6개까지" in text and store.list() == []
+
+
+PDF = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+
+
+def test_board_pdf_csv_attach_view_and_mail(member_server, mail_outbox):
+    """PDF, CSV 첨부(2026-12-11): 글에 파일 줄로 보이고, PDF 는 화면 창(dialog)에서 inline 으로, CSV 는 받기. 메일에는 보통 첨부로."""
+    port, store, _ = member_server
+    csv = "절점,X,Y\n1,0.0,1.5\n".encode("cp949")
+    status, headers, _ = _post_files(port, "/board/new", {"target": "WorkBench", "title": "보고서 첨부", "content": "PDF 와 입력"},
+                                     [("결과 보고서.pdf", PDF, "application/pdf"), ("input.csv", csv, "application/vnd.ms-excel"),
+                                      ("a.png", PNG, "image/png")], "kim")
+    assert status == 302
+    files = {f["name"]: f for f in store.files(1)}
+    assert files["결과 보고서.pdf"]["mime"] == "application/pdf" and files["input.csv"]["mime"] == "text/csv"
+    pid, cid = files["결과 보고서.pdf"]["id"], files["input.csv"]["id"]
+    _, _, page = _lab(port, "/board/1", "lee")
+    assert f'href="/board/files/{pid}" data-pdf data-name="결과 보고서.pdf"' in page and '<dialog class="pdfv" id="pdfv"' in page
+    assert f'href="/board/files/{cid}" download' in page and f'src="/board/files/{pid}"' not in page     # PDF 는 그림 칸에 넣지 않는다
+    status, headers, blob = _get_raw(port, f"/board/files/{pid}", "lee")
+    assert status == 200 and blob == PDF and headers["Content-Type"] == "application/pdf"
+    assert headers["Content-Disposition"].startswith("inline;") and "Content-Security-Policy" not in headers   # sandbox 면 크롬 PDF 보기가 막힌다
+    status, headers, _ = _get_raw(port, f"/board/files/{pid}?download=1", "lee")
+    assert status == 200 and headers["Content-Disposition"].startswith("attachment;") and headers["Content-Type"] == "application/octet-stream"
+    status, headers, blob = _get_raw(port, f"/board/files/{cid}", "lee")
+    assert status == 200 and blob == csv and headers["Content-Disposition"].startswith("attachment;")
+    assert headers["Content-Type"] == "application/octet-stream" and headers["X-Content-Type-Options"] == "nosniff"
+    assert _get_raw(port, f"/board/files/{pid}")[0] == 302                                               # 확인 전 → 로그인
+    assert headers["Cache-Control"] == "no-store"
+    mail_outbox.drain()
+    (s1, b1, _, a1), = mail_outbox.box
+    names = {a[0]: a for a in a1}
+    assert names["결과 보고서.pdf"][2] == PDF and names["input.csv"][2] == csv
+    assert "첨부 파일: <b>결과 보고서.pdf</b>" in b1 and f'src="cid:{names["결과 보고서.pdf"][3]}"' not in b1
+    from app.portal import mailer as mailer_mod
+    xml = mailer_mod.soap_message("s", "b", ["a@hd.com"], [names["결과 보고서.pdf"], names["a.png"]]).decode("utf-8")
+    assert xml.count("<t:IsInline>false</t:IsInline>") == 1 and xml.count("<t:IsInline>true</t:IsInline>") == 1
+    # 관리자 답변 메일: 답변에 붙인 PDF 는 첨부로, 원글 파일은 이름만(2026-12-11)
+    assert _post_files(port, "/board/1/reply", {"content": "수정본입니다"}, [("수정 보고서.pdf", PDF, "application/pdf")], "admin")[0] == 302
+    mail_outbox.drain()
+    s2, b2, _, a2 = mail_outbox.box[-1]
+    assert "답변이 달렸습니다" in s2 and [a[0] for a in a2 if a[3] != "hitess-mark@hitess"] == ["수정 보고서.pdf"]
+    assert "붙인 파일: 결과 보고서.pdf (1KB), input.csv (1KB), a.png (1KB)" in b2
+
+
+def test_board_rejects_locked_pdf_csv(member_server, mail_outbox):
+    """DRM 으로 잠긴 PDF(머리 없음, IRM 표지 파일)와 글자가 아닌 CSV 는 받지 않는다(2026-12-11)."""
+    port, store, _ = member_server
+    irm = b"%PDF-2.0\n" + b"MicrosoftIRMServices EncryptedPayload" + b"\x00" * 64
+    for name, blob in (("a.pdf", b"HHIDRMC" + b"\x00" * 64), ("b.pdf", irm), ("c.csv", b"a,b\x00\x01\xff"), ("d.exe", b"MZ\x90\x00")):
+        status, _, text = _post_files(port, "/board/new", {"target": "기타", "title": "t", "content": "c"}, [(name, blob, "application/pdf")], "kim")
+        assert status == 400 and ("DRM" in text if name != "d.exe" else "PDF, CSV 파일만" in text), name
+    assert store.list() == []
 
 
 def test_board_saves_even_when_mail_fails(member_server, mail_outbox):

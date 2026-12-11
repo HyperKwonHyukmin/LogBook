@@ -70,7 +70,9 @@ TITLE_MAX, CONTENT_MAX, ANSWER_MAX = 120, 5000, 5000
 NOTE_SOURCES = {"wb": "WorkBench", "lb": "LogBook"}
 NOTE_PATHS = {"wb": "/wbupdates/", "lb": "/lbupdates/"}   # lb = 로그인 없는 공개 페이지(2026-12-07, lb_updates.py)
 IMAGE_MAX = 10 * 1024 * 1024        # 그림 한 장
-IMAGES_PER_POST = 6                 # 한 번에 붙이는 그림 수
+DOC_MAX = 20 * 1024 * 1024          # PDF, CSV 한 파일(2026-12-11, 보고서 PDF 는 그림보다 크다)
+IMAGES_PER_POST = 6                 # 한 번에 붙이는 파일 수(그림, PDF, CSV 합쳐서)
+DOC_EXTS = ("pdf", "csv")           # 그림 말고 받는 종류(2026-12-11 사용자 요청: 보고서 PDF, 입력 CSV)
 CC_MAX = 30                         # 답변 하나의 참조 인원. 처음 5명이었다가 사용자 요청으로 풀었다(2026-12-09, 잘못 붙여 넣는 사고만 막는 상한)
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")   # 회원이 아닌 참조자의 메일 주소
 # 답변 기다림: 마지막 대화가 Hi-TESS(개발자) 것이 아니다(대화가 없으면 예전 한 칸 답변으로 본다). r = requests 별칭
@@ -157,20 +159,71 @@ def sniff(data: bytes) -> tuple[str, str] | None:
     return None
 
 
+def _is_text(data: bytes) -> bool:
+    """CSV 가 글자 파일인지. NUL 이 없고 UTF-8(BOM 포함)이나 CP949 로 읽혀야 한다. DRM 으로 감싼 파일은 여기서 걸린다."""
+    if b"\x00" in data:
+        return False
+    for enc in ("utf-8-sig", "cp949"):
+        try:
+            data.decode(enc)
+            return True
+        except UnicodeDecodeError:
+            pass
+    return False
+
+
+def sniff_doc(name: str, data: bytes) -> tuple[str, str] | None:
+    """PDF, CSV 를 확장자와 앞 바이트로 확인한다(2026-12-11). 확장자가 아니면 None, 확장자는 맞는데 내용이 틀리면 ValueError(doc_locked, DRM 으로 잠긴 파일).
+    PDF 는 %PDF 머리가 있고 Microsoft IRM 묶음이 아니어야 한다(전역 규칙: 2026-12-04 부터 C: 의 PDF 가 IRM 표지 파일로 바뀜, events.check_file 과 같은 기준)."""
+    ext = os.path.splitext(str(name or ""))[1].lower().lstrip(".")
+    if ext == "pdf":
+        head = data[:4096]
+        if head.startswith(b"%PDF") and b"MicrosoftIRMServices" not in head:
+            return "application/pdf", "pdf"
+        raise ValueError("doc_locked")
+    if ext == "csv":
+        if _is_text(data):
+            return "text/csv", "csv"
+        raise ValueError("doc_locked")
+    return None
+
+
+def is_image(mime: str) -> bool:
+    return str(mime or "").startswith("image/")
+
+
 def check_images(images) -> list[tuple[str, bytes, str, str]]:
-    """[(이름, 바이트)] → [(이름, 바이트, mime, 확장자)]. 틀리면 ValueError(image_count, image_too_big, image_type)."""
+    """[(이름, 바이트)] → [(이름, 바이트, mime, 확장자)]. 그림은 앞 바이트로, PDF 와 CSV 는 확장자와 내용으로(2026-12-11).
+    틀리면 ValueError(image_count, image_too_big, doc_too_big, image_type, doc_locked)."""
     images = [(n, d) for n, d in (images or []) if d]
     if len(images) > IMAGES_PER_POST:
         raise ValueError("image_count")
     out = []
     for name, data in images:
-        if len(data) > IMAGE_MAX:
-            raise ValueError("image_too_big")
         kind = sniff(data)
-        if kind is None:
-            raise ValueError("image_type")
-        out.append((os.path.basename(str(name or "")).strip()[:120] or f"그림.{kind[1]}", data, *kind))
+        if kind is not None:
+            if len(data) > IMAGE_MAX:
+                raise ValueError("image_too_big")
+        else:
+            doc = sniff_doc(name, data)
+            if doc is None:
+                raise ValueError("image_type")
+            if len(data) > DOC_MAX:
+                raise ValueError("doc_too_big")
+            kind = doc
+        out.append((_clean_name(name, kind[1]), data, *kind))
     return out
+
+
+def _clean_name(name, ext: str, limit: int = 120) -> str:
+    """저장할 파일 이름. 본이름만 줄이고 확인한 종류의 확장자로 끝나게 한다(Codex 검토 2026-12-11: 앞 120자만 자르면
+    'x…x.cmd.csv' 가 '.cmd' 로 받아졌다). 이름이 비면 '그림.png', '파일.pdf' 처럼."""
+    base = os.path.basename(str(name or "")).strip()
+    stem, got = os.path.splitext(base)
+    if got.lower().lstrip(".") != ext:          # 확장자가 다르거나 없으면 이름 전체를 본이름으로
+        stem = base
+    stem = stem.strip()[: max(1, limit - len(ext) - 1)] or ("그림" if ext in ("png", "jpg", "gif", "webp") else "파일")
+    return f"{stem}.{ext}"
 
 
 def _now() -> str:

@@ -261,6 +261,26 @@ form.dropping textarea{border-color:var(--brand)}
 .post .shots.one{display:block}
 .post .shots.one a{display:inline-block;max-width:100%}
 .post .shots.one img{width:auto;max-width:100%;height:auto;max-height:460px;object-fit:contain}
+/* PDF, CSV 첨부(2026-12-11): 글 안 파일 줄, PDF 는 눌러서 화면 위 창(dialog)으로 */
+.post .files{list-style:none;margin:0;padding:0 20px 20px;display:flex;flex-wrap:wrap;gap:8px}
+.post > header + .files{padding-top:16px}
+.post .files a{display:inline-flex;align-items:center;gap:10px;max-width:100%;padding:8px 14px 8px 9px;border:1px solid var(--n-200);border-radius:8px;
+  background:var(--n-0);color:var(--n-800);text-decoration:none;transition:border-color .15s,background .15s}
+.post .files a:hover{border-color:var(--brand-ring);background:var(--n-50)}
+.ftype{display:inline-grid;place-items:center;min-width:38px;height:22px;padding:0 6px;border-radius:4px;font-size:11px;font-weight:700;letter-spacing:.03em}
+.ftype.pdf{background:var(--danger-subtle);color:var(--danger)}
+.ftype.csv{background:var(--ok-subtle);color:var(--ok)}
+.fname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px;font-size:13.5px;font-weight:500}
+.fmeta{flex:none;font-size:12px;color:var(--n-500)}
+.thumbs li.doc{display:flex;align-items:center;gap:8px;height:80px;max-width:240px;padding:0 14px 0 10px;border:1px solid var(--n-250);border-radius:6px;background:var(--n-50)}
+.thumbs li.doc .fname{max-width:170px;font-size:12.5px}
+dialog.pdfv{width:min(1100px,94vw);height:92vh;max-width:none;max-height:none;padding:0;border:0;border-radius:10px;box-shadow:0 24px 64px rgba(0,0,0,.28);overflow:hidden}
+dialog.pdfv[open]{display:flex;flex-direction:column}
+dialog.pdfv::backdrop{background:rgba(19,23,28,.55)}
+.pdfv .pv-head{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 18px;border-bottom:1px solid var(--n-200);background:var(--n-0)}
+.pdfv h2{flex:1;min-width:0;margin:0;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdfv .pv-x{width:34px;padding:0}
+.pdfv iframe{flex:1;width:100%;border:0;background:var(--n-150)}
 /* 답변 하나 지우기(2026-12-03): 휴지통은 머리 오른쪽, 펼치면 머리 아래 확인 띠 */
 .post{position:relative}
 .post.can-rm > header time{margin-right:34px}
@@ -629,15 +649,18 @@ def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: 
     tag = f'<span class="role{" dev" if dev else ""}">{esc(role)}</span>' if role else ""
     mark = f'<span class="edited" title="고친 때 {esc(edited)}">고침</span>' if edited else ""
     text = f'<div class="body">{board_mod.link_html(content)}</div>' if content else ""   # 주소는 링크로(2026-12-09)
+    docs = [p for p in pics or [] if not board_mod.is_image(p.get("mime", ""))]
+    pics = [p for p in pics or [] if board_mod.is_image(p.get("mime", ""))]
     shots = ""
     if pics:
         shots = f'<div class="shots{" one" if len(pics) == 1 else ""}">' + "".join(
             f'<a href="/board/files/{int(p["id"])}" target="_blank" rel="noopener" title="원래 크기로 보기">'
             f'<img src="/board/files/{int(p["id"])}" alt="{esc(p.get("name") or "붙인 그림")}" loading="lazy"></a>' for p in pics) + "</div>"
+    shots += _file_list(docs)
     rm = ""
     if remove:                             # 답변 하나 지우기: 접힌 확인을 거친다(글 지우기와 같은 방식)
         rm = (f'<details class="rm"><summary title="이 답변 지우기" aria-label="이 답변 지우기">{ICON_TRASH}</summary>'
-              f'<form class="rm-ask" method="post" action="{esc(remove)}"><span>이 답변을 지울까요? 붙인 그림도 함께 사라집니다.</span>'
+              f'<form class="rm-ask" method="post" action="{esc(remove)}"><span>이 답변을 지울까요? 붙인 그림과 파일도 함께 사라집니다.</span>'
               f'<button class="btn danger" type="submit">지우기</button></form></details>')
     ed = f'<a class="ed" href="{esc(edit)}" title="고치기" aria-label="이 글 고치기">{ICON_EDIT}</a>' if edit else ""
     cls = ("post" + (" dev" if dev else "") + (" can-rm" if rm else "") + (" can-ed" if ed else ""))
@@ -646,6 +669,56 @@ def _post_block(name: str, dept: str, stamp: str, content: str, role: str, dev: 
     return (f'<div class="turn{" dev" if dev else ""}"><span class="av" aria-hidden="true">{esc(_initial(name))}</span>'
             f'<article class="{cls}"><header>{who}{tag}{mark}<time>{esc(stamp)}</time></header>'
             f'{ed}{rm}{text}{shots}{ccl}</article></div>')
+
+
+def _size(n: int) -> str:
+    return f"{n / 1048576:.1f}MB" if n >= 1048576 else f"{max(1, round(n / 1024))}KB"
+
+
+def _file_list(docs: list[dict]) -> str:
+    """글 안의 PDF, CSV 줄(2026-12-11). PDF 는 누르면 화면 위 창(PDF_SCRIPT)으로 열리고, 스크립트가 없거나 Ctrl 을 누르면 새 탭.
+    CSV 는 받기(서버가 attachment 로 낸다)."""
+    if not docs:
+        return ""
+    rows = ""
+    for p in docs:
+        pdf = p.get("mime") == "application/pdf"
+        kind = "pdf" if pdf else "csv"
+        name = p.get("name") or ("붙인 PDF" if pdf else "붙인 CSV")
+        attrs = (f' data-pdf data-name="{esc(name)}" target="_blank" rel="noopener" title="눌러서 바로 보기"' if pdf
+                 else ' download title="내려받기"')
+        rows += (f'<li><a href="/board/files/{int(p["id"])}"{attrs}><span class="ftype {kind}">{kind.upper()}</span>'
+                 f'<span class="fname">{esc(name)}</span><span class="fmeta">{_size(int(p.get("size") or 0))}'
+                 f'{"" if pdf else ", 받기"}</span></a></li>')
+    return f'<ul class="files" aria-label="붙인 파일">{rows}</ul>'
+
+
+PDF_DIALOG = ('<dialog class="pdfv" id="pdfv" aria-labelledby="pdfv-title"><div class="pv-head"><h2 id="pdfv-title"></h2>'
+              '<a class="btn ghost" id="pdfv-tab" target="_blank" rel="noopener">새 탭에서 열기</a>'
+              '<a class="btn ghost" id="pdfv-down">내려받기</a>'
+              '<button class="btn ghost pv-x" type="button" aria-label="닫기" title="닫기 (Esc)" autofocus>__ICON_X__</button></div>'
+              '<iframe title="PDF 보기"></iframe></dialog>')
+
+# PDF 를 누르면 화면 위 창으로(2026-12-11 사용자 요청). Ctrl, Shift, 가운데 단추는 브라우저 기본(새 탭)대로 둔다. 닫으면 iframe 을 비운다
+PDF_SCRIPT = """<script>
+(function () {
+  var d = document.getElementById('pdfv');
+  if (!d || !d.showModal) return;
+  var frame = d.querySelector('iframe'), title = d.querySelector('#pdfv-title'), tab = d.querySelector('#pdfv-tab'), down = d.querySelector('#pdfv-down');
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[data-pdf]');
+    if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    title.textContent = a.getAttribute('data-name') || 'PDF';
+    tab.href = a.href; down.href = a.href + '?download=1';
+    frame.src = a.href;
+    d.showModal();
+  });
+  d.querySelector('.pv-x').addEventListener('click', function () { d.close(); });
+  d.addEventListener('click', function (e) { if (e.target === d) d.close(); });   // 바깥 어두운 곳을 누르면 닫기
+  d.addEventListener('close', function () { frame.src = 'about:blank'; });
+})();
+</script>"""
 
 
 def _person_key(p: dict) -> str:
@@ -690,18 +763,18 @@ def _author_field(person: dict | None) -> str:
 
 
 
-IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp"
+IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp,application/pdf,.pdf,.csv,text/csv"   # PDF, CSV 는 2026-12-11
 
 
 def _pick_button(uid: str) -> str:
-    """그림 고르기 단추(스크립트 없이도 됨). 붙여넣기와 끌어다 놓기, 미리보기는 data-pics 가 붙은 양식에서 COMPOSER_SCRIPT 가 맡는다."""
-    mb = board_mod.IMAGE_MAX // (1024 * 1024)
+    """그림, PDF, CSV 고르기 단추(스크립트 없이도 됨). 붙여넣기와 끌어다 놓기, 미리보기는 data-pics 가 붙은 양식에서 COMPOSER_SCRIPT 가 맡는다."""
+    mb, doc_mb = board_mod.IMAGE_MAX // (1024 * 1024), board_mod.DOC_MAX // (1024 * 1024)
     return (f'<input class="sr" type="file" id="{uid}" name="images" accept="{IMAGE_ACCEPT}" multiple>'
-            f'<label class="btn ghost" for="{uid}" title="PNG, JPG, GIF, WEBP 한 장 {mb}MB, {board_mod.IMAGES_PER_POST}장까지">'
-            f'{ICON_IMAGE}그림 붙이기</label>')
+            f'<label class="btn ghost" for="{uid}" title="그림(PNG, JPG, GIF, WEBP) {mb}MB, PDF와 CSV {doc_mb}MB, 모두 {board_mod.IMAGES_PER_POST}개까지">'
+            f'{ICON_IMAGE}그림, 파일 붙이기</label>')
 
 
-PICK_LIST = '<p class="pics-err" role="alert"></p><ul class="thumbs" aria-label="붙인 그림"></ul>'
+PICK_LIST = '<p class="pics-err" role="alert"></p><ul class="thumbs" aria-label="붙인 그림과 파일"></ul>'
 
 
 COMPOSER_SCRIPT = """<script>
@@ -723,17 +796,21 @@ document.querySelectorAll('form[data-once]').forEach(function (f) {
 // 그림 붙이기: 고르기, Ctrl+V, 끌어다 놓기를 한 목록(DataTransfer)으로 모아 file 칸에 넣는다
 document.querySelectorAll('form[data-pics]').forEach(function (box) {
   var form = box, input = box.querySelector('input[type=file]'), list = box.querySelector('.thumbs'),
-      err = box.querySelector('.pics-err'), MAX = __IMAGE_MAX__, COUNT = __IMAGES_PER_POST__,
+      err = box.querySelector('.pics-err'), MAX = __IMAGE_MAX__, DOC_MAX = __DOC_MAX__, COUNT = __IMAGES_PER_POST__,
       OK = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+  // PDF, CSV(2026-12-11)는 확장자로 가린다(CSV 의 type 은 PC 마다 text/csv, application/vnd.ms-excel, 빈 값으로 다르다). 내용 확인은 서버가 한다
+  function kind(f) { var n = (f.name || '').toLowerCase(); if (OK.indexOf(f.type) >= 0) return 'img'; if (/[.]pdf$/.test(n)) return 'pdf'; if (/[.]csv$/.test(n)) return 'csv'; return ''; }
   if (!window.DataTransfer) return;
   var dt = new DataTransfer();
   function stamp() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ('0' + d.getMinutes()).slice(-2) + ('0' + d.getSeconds()).slice(-2); }
   function add(files) {
     var msg = '';
     Array.prototype.forEach.call(files, function (f) {
-      if (OK.indexOf(f.type) < 0) { msg = 'PNG, JPG, GIF, WEBP 그림만 붙일 수 있습니다.'; return; }
-      if (f.size > MAX) { msg = '그림 한 장은 ' + Math.round(MAX / 1048576) + 'MB 까지입니다.'; return; }
-      if (dt.files.length >= COUNT) { msg = '그림은 ' + COUNT + '장까지 붙일 수 있습니다.'; return; }
+      var k = kind(f);
+      if (!k) { msg = '그림(PNG, JPG, GIF, WEBP), PDF, CSV 파일만 붙일 수 있습니다.'; return; }
+      if (k === 'img' && f.size > MAX) { msg = '그림 한 장은 ' + Math.round(MAX / 1048576) + 'MB 까지입니다.'; return; }
+      if (k !== 'img' && f.size > DOC_MAX) { msg = 'PDF, CSV 한 파일은 ' + Math.round(DOC_MAX / 1048576) + 'MB 까지입니다.'; return; }
+      if (dt.files.length >= COUNT) { msg = '그림과 파일은 모두 ' + COUNT + '개까지 붙일 수 있습니다.'; return; }
       if (!f.name || f.name === 'image.png') { f = new File([f], '캡처-' + stamp() + '.' + (f.type.split('/')[1] || 'png'), { type: f.type }); }
       dt.items.add(f);
     });
@@ -744,8 +821,16 @@ document.querySelectorAll('form[data-pics]').forEach(function (box) {
     input.files = dt.files;
     list.innerHTML = '';
     Array.prototype.forEach.call(dt.files, function (f, i) {
-      var li = document.createElement('li'), img = document.createElement('img'), x = document.createElement('button');
-      img.src = URL.createObjectURL(f); img.alt = f.name; img.onload = function () { URL.revokeObjectURL(img.src); };
+      var li = document.createElement('li'), x = document.createElement('button'), k = kind(f), img;
+      if (k === 'img') {
+        img = document.createElement('img');
+        img.src = URL.createObjectURL(f); img.alt = f.name; img.onload = function () { URL.revokeObjectURL(img.src); };
+      } else {                     // PDF, CSV 는 종류 표시와 이름
+        var t = document.createElement('span');
+        t.className = 'ftype ' + k; t.textContent = k.toUpperCase();
+        li.className = 'doc'; li.appendChild(t);
+        img = document.createElement('span'); img.className = 'fname'; img.textContent = f.name; img.title = f.name;
+      }
       x.type = 'button'; x.innerHTML = '__ICON_X__'; x.setAttribute('aria-label', f.name + ' 빼기'); x.title = '빼기';
       x.addEventListener('click', function () { dt.items.remove(i); err.textContent = ''; sync(); });
       li.appendChild(img); li.appendChild(x); list.appendChild(li);
@@ -860,7 +945,7 @@ document.querySelectorAll('[data-cc]').forEach(function (box) {
   input.addEventListener('blur', function () { setTimeout(close, 120); });
   sync();
 });
-</script>""".replace("__IMAGE_MAX__", str(board_mod.IMAGE_MAX)).replace("__IMAGES_PER_POST__", str(board_mod.IMAGES_PER_POST)).replace("__ICON_X__", ICON_X)
+</script>""".replace("__IMAGE_MAX__", str(board_mod.IMAGE_MAX)).replace("__DOC_MAX__", str(board_mod.DOC_MAX)).replace("__IMAGES_PER_POST__", str(board_mod.IMAGES_PER_POST)).replace("__ICON_X__", ICON_X)
 
 
 def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: list[dict] | None = None, error: str = "",
@@ -917,10 +1002,10 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
                               f'{" (지금)" if s == post["status"] else ""}</option>' for s in board_mod.STATUSES)
             extra = f'<label class="state">처리 상태<select name="status">{options}</select></label>'
             heading, button, ph = f"{board_mod.ANSWER_NAME} 이름으로 답변", "답변 등록", "확인한 내용, 처리 계획, 고친 판 번호를 적어 주세요."
-            hint = "캡처는 Ctrl+V 로 붙입니다. 처리 상태만 바꿀 때는 내용을 비우고 등록하세요."
+            hint = "캡처는 Ctrl+V 로, PDF와 CSV 는 끌어다 놓거나 단추로 붙입니다. 처리 상태만 바꿀 때는 내용을 비우고 등록하세요."
         else:
             extra, heading, button, ph = "", "덧붙이기", "덧붙이기", "더 알게 된 점이나 아직 안 되는 점을 적어 주세요."
-            hint = "캡처는 Ctrl+V 로 붙입니다."
+            hint = "캡처는 Ctrl+V 로, PDF와 CSV 는 끌어다 놓거나 단추로 붙입니다."
         composer = draft_box + (f'<form class="composer" method="post" action="/board/{post["id"]}/reply" enctype="multipart/form-data" data-once data-pics>{err}'
                     f'<div class="c-head"><h2 id="composer-title">{heading}</h2>{extra}</div>'
                     f'<label class="sr" for="reply-body">{heading} 내용</label>'
@@ -963,7 +1048,7 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
     body = (f'<nav class="crumb" aria-label="위치"><a href="/board">사용자 게시판</a><span aria-hidden="true">/</span><span>#{post["id"]}</span></nav>'
             f'<div class="page-head post-head"><h1>{esc(post["title"])}</h1>{sub}</div>{flash}{mail_state(mail, quiet=False)}{_shipped(notes)}'
             f'<div class="detail"><div class="thread"><div class="turns">{"".join(blocks)}</div>{composer}</div>{facts}</div>')
-    return shell(post["title"], body, font, "/board", user, script=COMPOSER_SCRIPT)
+    return shell(post["title"], body + PDF_DIALOG.replace("__ICON_X__", ICON_X), font, "/board", user, script=COMPOSER_SCRIPT + PDF_SCRIPT)
 
 
 def _shipped(notes: list[dict]) -> str:
@@ -1032,7 +1117,7 @@ def board_new(user: dict, font: str = "", error: str = "", values: dict | None =
             f'<p class="hint" id="new-guide">이 네 가지를 적어 주시면 빨리 찾습니다.</p>{GUIDE}'
             f'<textarea id="new-body" name="content" required maxlength="{board_mod.CONTENT_MAX}" aria-describedby="new-guide" data-submit>'
             f'{esc(values.get("content", ""))}</textarea>{PICK_LIST}'
-            f'<div class="c-foot">{_pick_button("new-images")}<span class="hint">오류 화면은 캡처해서 Ctrl+V 로 붙여 주세요. 원인을 찾는 데 가장 도움이 됩니다.</span></div></div>'
+            f'<div class="c-foot">{_pick_button("new-images")}<span class="hint">오류 화면은 캡처해서 Ctrl+V 로 붙여 주세요. 원인을 찾는 데 가장 도움이 됩니다. 보고서 PDF와 입력 CSV 도 붙일 수 있습니다.</span></div></div>'
             f'<div class="actions"><button class="btn" type="submit">등록</button><a class="btn sub" href="/board">취소</a>'
             f'<span class="keys" aria-hidden="true"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 로 등록</span></div></form>')
     return shell("요청 등록", body, font, "/board", user, narrow=True, script=COMPOSER_SCRIPT)
@@ -1052,12 +1137,12 @@ def board_edit(post: dict, user: dict, font: str = "", error: str = "", values: 
         name = "답변" if reply.get("is_dev") else "덧붙임"
         body = (f'{crumb}<h1>{name} 고치기</h1><p class="lead">{esc(post["title"])}</p>'
                 f'<form class="card" method="post" action="/board/{post["id"]}/reply/{int(reply["id"])}/edit" data-once>{err}'
-                f'<label class="field" for="edit-body">내용<span class="hint">붙인 그림은 그대로 남습니다. 고친 때가 함께 보입니다.</span></label>'
+                f'<label class="field" for="edit-body">내용<span class="hint">붙인 그림과 파일은 그대로 남습니다. 고친 때가 함께 보입니다.</span></label>'
                 f'<textarea id="edit-body" name="content" maxlength="{board_mod.ANSWER_MAX}" data-submit autofocus>{esc(content)}</textarea>'
                 f'{actions}</form>')
         return shell(f"{name} 고치기", body, font, "/board", user, narrow=True, script=COMPOSER_SCRIPT)
     v = {k: values.get(k, post.get(k, "")) for k in ("target", "title", "content")}
-    body = (f'{crumb}<h1>요청 고치기</h1><p class="lead">붙인 그림은 그대로 남습니다. 고친 때가 함께 보입니다.</p>'
+    body = (f'{crumb}<h1>요청 고치기</h1><p class="lead">붙인 그림과 파일은 그대로 남습니다. 고친 때가 함께 보입니다.</p>'
             f'<form class="card" method="post" action="/board/{post["id"]}/edit" data-once>{err}'
             f'<fieldset><legend>대상</legend><div class="chips">{_target_chips(v["target"])}</div></fieldset>'
             f'<label class="field">제목<input name="title" required maxlength="{board_mod.TITLE_MAX}" value="{esc(v["title"])}"></label>'

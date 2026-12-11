@@ -1091,12 +1091,12 @@ class Handler(BaseHTTPRequestHandler):
                         registered = {"registered_by": by, "registered_name": str(user.get("name") or "")}
                 if problem:
                     values["author"] = want
-                    return self._page(HTTPStatus.BAD_REQUEST, views.board_new(user, font, problem + (" 그림은 다시 붙여 주세요." if images else ""), values), True)
+                    return self._page(HTTPStatus.BAD_REQUEST, views.board_new(user, font, problem + (" 붙인 그림과 파일은 다시 붙여 주세요." if images else ""), values), True)
             try:
                 new_id = self.board.add(author_id=author["employee_id"], author_name=str(author.get("name") or ""),
                                         author_department=str(author.get("department") or ""), images=images, **values, **registered)
             except ValueError as exc:
-                text = BOARD_ERRORS.get(str(exc), "입력을 다시 확인해 주세요.") + (" 그림은 다시 붙여 주세요." if images else "")
+                text = BOARD_ERRORS.get(str(exc), "입력을 다시 확인해 주세요.") + (" 붙인 그림과 파일은 다시 붙여 주세요." if images else "")
                 if registered:
                     values["author_person"] = author
                 return self._page(HTTPStatus.BAD_REQUEST, views.board_new(user, font, text, values), True)
@@ -1176,14 +1176,14 @@ class Handler(BaseHTTPRequestHandler):
                                                                           cc=cc if is_admin else None,
                                                                           pending={"content": "", "saved_at": form["draft_at"]} if is_admin and form.get("draft_at") else None), True)
             if cc_error:
-                return again(cc_error + (" 그림은 다시 붙여 주세요." if form.get("_images") else ""))
+                return again(cc_error + (" 붙인 그림과 파일은 다시 붙여 주세요." if form.get("_images") else ""))
             try:
                 images = form.get("_images") or []
                 saved = self.board.reply(post["id"], author_id=by, author_name=str(user.get("name") or ""), is_dev=is_admin,
                                          content=content, status=form.get("status", "") if is_admin else "", images=images, cc=cc)
             except ValueError as exc:
                 text = {**BOARD_ERRORS, "content_empty": "내용을 적거나 그림을 붙여 주세요." + (" 상태만 바꾸려면 다른 상태를 고르세요." if is_admin else ""),
-                        "status": "상태를 다시 골라 주세요."}.get(str(exc), "입력을 다시 확인해 주세요.") + (" 그림은 다시 붙여 주세요." if form.get("_images") else "")
+                        "status": "상태를 다시 골라 주세요."}.get(str(exc), "입력을 다시 확인해 주세요.") + (" 붙인 그림과 파일은 다시 붙여 주세요." if form.get("_images") else "")
                 return again(text)
             if saved is None:                    # 그 사이 지워졌다
                 return self._page(HTTPStatus.NOT_FOUND, views.message("사용자 게시판", "그 사이 지워진 요청이라 저장하지 못했습니다.", user, font), True)
@@ -1251,9 +1251,10 @@ class Handler(BaseHTTPRequestHandler):
             self.mailer.log("WARNING", f"답변 메일에 넣을 업데이트 안내를 읽지 못해 빼고 보냄({type(exc).__name__})")
         try:
             images = self.board.read_images(post["id"], reply_id) if reply_id else []
+            asked = [f for f in self.board.files(post["id"]) if f["reply_id"] is None]   # 원글에 붙은 파일 이름(2026-12-11)
             subject, body, att = mailer_mod.answer_mail(post, dev_name, content if reply_id else "", self._board_link(post["id"]), images,
                                                         old_status=post["status"], new_status=new_status,
-                                                        notes=notes)
+                                                        notes=notes, question_files=asked)
             if to_author:
                 self.mailer.notify(subject, body, att, to_employee=str(post["author_id"]), cc_employees=cc)
             else:
@@ -1265,7 +1266,8 @@ class Handler(BaseHTTPRequestHandler):
                 if names:
                     who += f"(참조 {', '.join(names[:5])}{f' 외 {len(names) - 5}명' if len(names) > 5 else ''})"
                 c_subject, c_body, c_att = mailer_mod.answer_mail(post, dev_name, content if reply_id else "", self._board_link(post["id"]), images,
-                                                                  old_status=post["status"], new_status=new_status, notes=notes, copy_of=who)
+                                                                  old_status=post["status"], new_status=new_status, notes=notes, copy_of=who,
+                                                                  question_files=asked)
                 self.mailer.notify(c_subject, c_body, c_att, to_employee=copy[0], cc_employees=copy[1:])
         except Exception as exc:      # noqa: BLE001
             self.mailer.log("WARNING", f"답변 알림 준비 실패({type(exc).__name__})")
@@ -1276,6 +1278,13 @@ class Handler(BaseHTTPRequestHandler):
         if user is None:
             return None
         item = self.board.file(file_id)
+        if item is not None and not board_mod.is_image(item["mime"]):
+            # PDF 는 화면 창(모달)과 새 탭에서 바로 열리게 inline, CSV 는 받기(2026-12-11). PDF 에 sandbox 머리를 붙이면 크롬 PDF 보기가 막힌다
+            pdf = item["mime"] == "application/pdf"
+            download = pdf and "download=1" in (query or "")
+            return self._send_media(item["path"], item["mime"] if pdf and not download else "application/octet-stream", send_body,
+                                    headers={"Content-Disposition": events_mod.disposition(item["name"], not pdf or download)},
+                                    cache="no-store")   # 로그아웃하거나 글을 지운 뒤 브라우저 캐시로 열리지 않게(Codex 검토 2026-12-11)
         try:
             data = item["path"].read_bytes() if item else None
         except OSError:
@@ -1423,7 +1432,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"자료가 너무 큽니다. 한 파일 {events_mod.FILE_MAX // 1048576}MB, 한 번에 모두 {events_mod.BODY_MAX // 1048576}MB 까지 올릴 수 있습니다.".encode("utf-8"),
                               "text/plain; charset=utf-8", True, "no-store")
         if not event_form and (length < 0 or length > (BOARD_BODY_MAX if board_form else 64 * 1024)):
-            return self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "그림이 너무 큽니다. 한 장 10MB, 6장까지 붙일 수 있습니다.".encode("utf-8"),
+            return self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, (f"붙인 파일이 너무 큽니다. 그림 한 장 {board_mod.IMAGE_MAX // 1048576}MB, PDF와 CSV 한 파일 {board_mod.DOC_MAX // 1048576}MB, "
+                               f"모두 {board_mod.IMAGES_PER_POST}개까지 붙일 수 있습니다.").encode("utf-8"),
                               "text/plain; charset=utf-8", True, "no-store")
         from urllib.parse import parse_qs
 
@@ -1993,10 +2003,13 @@ def parse_lab(raw) -> dict:
 
 BOARD_ERRORS = {"target": "대상을 골라 주세요.", "title_empty": "제목을 적어 주세요.", "title_too_long": "제목이 너무 깁니다.",
                 "content_empty": "내용을 적어 주세요.", "content_too_long": "내용이 너무 깁니다(5,000자까지).",
-                "image_count": f"그림은 한 번에 {board_mod.IMAGES_PER_POST}장까지 붙일 수 있습니다.",
+                "image_count": f"그림과 파일은 한 번에 {board_mod.IMAGES_PER_POST}개까지 붙일 수 있습니다.",
                 "image_too_big": f"그림 한 장은 {board_mod.IMAGE_MAX // (1024 * 1024)}MB 까지입니다.",
-                "image_type": "그림은 PNG, JPG, GIF, WEBP 파일만 붙일 수 있습니다."}
-BOARD_BODY_MAX = board_mod.IMAGES_PER_POST * board_mod.IMAGE_MAX + 1024 * 1024    # 그림을 붙인 게시판 양식(나머지는 64KB)
+                "doc_too_big": f"PDF, CSV 한 파일은 {board_mod.DOC_MAX // (1024 * 1024)}MB 까지입니다.",
+                "doc_locked": "DRM 으로 잠겼거나 확장자와 내용이 맞지 않는 PDF, CSV 입니다. 잠기지 않은 파일로 붙여 주세요.",
+                "image_type": "그림(PNG, JPG, GIF, WEBP), PDF, CSV 파일만 붙일 수 있습니다."}
+# 그림이나 PDF 를 붙인 게시판 양식(나머지는 64KB). 파일 하나의 최대(DOC_MAX)로 잡는다(2026-12-11)
+BOARD_BODY_MAX = board_mod.IMAGES_PER_POST * max(board_mod.IMAGE_MAX, board_mod.DOC_MAX) + 1024 * 1024
 
 
 def parse_multipart(content_type: str, raw: bytes, file_field: str = "images",

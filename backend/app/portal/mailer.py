@@ -129,13 +129,14 @@ def _xml(text: str) -> str:
 
 def soap_message(subject: str, body: str, to: list[str], attachments=(), html_body: bool = True, cc=()) -> bytes:
     """CreateItem(보내고 보낸 편지함에 사본). 본문은 HTML(사용자가 쓴 값은 html_page 가 이스케이프한다).
-    attachments = [(이름, mime, 바이트, content_id)] — 본문의 <img src="cid:..."> 가 가리키는 그림(IsInline)."""
+    attachments = [(이름, mime, 바이트, content_id)] — 본문의 <img src="cid:..."> 가 가리키는 그림(IsInline).
+    그림이 아닌 것(게시판 PDF, CSV, 2026-12-11)은 보통 첨부로 붙는다(IsInline false)."""
     rcpt = "".join(f"<t:Mailbox><t:EmailAddress>{_xml(a)}</t:EmailAddress></t:Mailbox>" for a in to)
     # 참조(2026-12-09, 게시판 답변). EWS 스키마 순서상 ToRecipients 바로 뒤에 둔다
     ccs = "".join(f"<t:Mailbox><t:EmailAddress>{_xml(a)}</t:EmailAddress></t:Mailbox>" for a in cc)
     ccs = f"<t:CcRecipients>{ccs}</t:CcRecipients>" if ccs else ""
     files = "".join(f"<t:FileAttachment><t:Name>{_xml(name)}</t:Name><t:ContentType>{_xml(mime)}</t:ContentType>"
-                    f"<t:ContentId>{_xml(cid)}</t:ContentId><t:IsInline>true</t:IsInline>"
+                    f"<t:ContentId>{_xml(cid)}</t:ContentId><t:IsInline>{'true' if mime.startswith('image/') else 'false'}</t:IsInline>"
                     f"<t:Content>{base64.b64encode(data).decode('ascii')}</t:Content></t:FileAttachment>"
                     for name, mime, data, cid in attachments)
     files = f"<t:Attachments>{files}</t:Attachments>" if files else ""
@@ -345,8 +346,12 @@ def _subject_about(target: str) -> str:
     return {"WorkBench": "WorkBench 관련 ", "LogBook": "LogBook 관련 ", "Hi-TESS 전체": "Hi-TESS 전체에 대한 "}.get(target or "", "")
 
 
+def _size_text(n: int) -> str:
+    return f"{n / 1048576:.1f}MB" if n >= 1048576 else f"{max(1, round(n / 1024))}KB"
+
+
 def pick_images(images, budget: int = MAIL_IMAGES_MAX) -> tuple[list[tuple[str, str, bytes, str]], int]:
-    """[(이름, mime, 바이트)] → 메일에 넣을 [(이름, mime, 바이트, cid)]와 크기 때문에 뺀 장수."""
+    """[(이름, mime, 바이트)] → 메일에 넣을 [(이름, mime, 바이트, cid)]와 크기 때문에 뺀 개수. PDF, CSV 도 같은 한도 안에서 싣는다(2026-12-11)."""
     picked, left, used = [], 0, 0
     for i, (name, mime, data) in enumerate(images or []):
         if used + len(data) > budget:
@@ -436,6 +441,36 @@ def notes_html(notes) -> str:
             f'{rows}</table></td></tr></table></td></tr>')
 
 
+QUESTION_MAX = 1000                    # 답변 메일 아래에 싣는 원글 길이
+
+
+def question_html(post: dict, files=()) -> str:
+    """답변 메일 아래의 '원래 요청 글' 칸(2026-12-11 사용자 요청). 무엇에 대한 답인지 메일만 보고 알 수 있게 원글 제목, 작성자, 날짜, 본문을 싣는다.
+    원글 그림은 싣지 않는다(답변 그림과 합쳐 메일이 커지지 않게). 본문이 비면(그림만 붙인 글) 그렇다고 적는다.
+    files = 원글에 붙은 그림과 파일 [{name, size}] — 이름과 크기만 적는다(2026-12-11, 파일은 게시판에서)."""
+    text, clipped = _clip(post.get("content", ""), QUESTION_MAX)
+    body = link_html(text.replace("\r\n", "\n"), style="color:#0B5CAD;text-decoration:underline").replace("\n", "<br>")
+    name = (post.get("author_name") or "").strip()
+    dept = (post.get("author_department") or "").strip()
+    who = " ".join(x for x in (f"{name}님" if name else "", f"({dept})" if dept else "") if x)
+    meta = ", ".join(x for x in (who, when_text(post.get("created_at", ""))) if x)
+    empty = '<span style="color:#90959C">(그림만 붙인 글입니다. 게시판에서 보세요)</span>'
+    more = ('<div style="margin-top:8px;color:#686D74;font-size:12.5px">원글이 길어 앞부분만 실었습니다. 전체는 게시판에서 보세요.</div>'
+            if clipped else "")
+    names = [f for f in files or [] if f.get("name")]
+    if names:
+        more += ('<div style="margin-top:8px;font-size:12.5px;color:#686D74">붙인 파일: '
+                 + ", ".join(f'{_esc(f["name"])} ({_size_text(int(f.get("size") or 0))})' for f in names)
+                 + '. 게시판에서 볼 수 있습니다.</div>')
+    return (f'<tr><td style="padding:18px 22px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
+            f'style="border-collapse:collapse"><tr><td style="border-left:4px solid #BDC3CA;background:#F7F8FA;padding:14px 20px;'
+            f'font-family:{FONT};font-size:13.5px;line-height:1.7;color:#4E5359">'
+            f'<div style="font-size:12.5px;font-weight:bold;color:#686D74;margin-bottom:4px">원래 요청 글</div>'
+            f'<div style="font-size:14.5px;font-weight:bold;color:#24282E">{_esc(post.get("title", ""))}</div>'
+            f'<div style="font-size:12.5px;color:#90959C;margin-bottom:8px">{_esc(meta)}</div>'
+            f'{body or empty}{more}</td></tr></table></td></tr>')
+
+
 def html_page(lead: str, when: str, title: str, content: str, link: str, images, left: int = 0, clipped: bool = False,
               button: str = "게시판에서 보고 답하기", logo_cid: str = "", extra: str = "") -> str:
     """메일 본문 HTML. lead 는 이미 이스케이프한 HTML, 나머지는 여기서 이스케이프한다. extra = 본문과 단추 사이에 넣는 행(이미 HTML)."""
@@ -443,13 +478,19 @@ def html_page(lead: str, when: str, title: str, content: str, link: str, images,
     more = (f'<p style="margin:10px 0 0;color:#686D74;font-size:13px">내용이 길어 앞부분만 실었습니다. 전체는 게시판에서 보세요.</p>'
             if clipped else "")
     pics = ""
+    docs = [(name, data) for name, mime, data, cid in images or [] if not mime.startswith("image/")]
     for name, mime, data, cid in images or []:
+        if not mime.startswith("image/"):
+            continue
         size = image_size(data)
         width = f' width="{min(size[0], IMG_WIDTH)}"' if size else ""
         pics += (f'<p style="margin:14px 0 0"><a href="{_esc(link)}"><img src="cid:{_esc(cid)}" alt="{_esc(name)}"{width} '
                  f'style="border:1px solid #D3D9E0;max-width:100%;height:auto"></a></p>')
+    if docs:                     # PDF, CSV(2026-12-11): 메일에는 보통 첨부로 붙고 본문에는 이름만
+        pics += (f'<p style="margin:14px 0 0;font-size:13px;color:#4E5359">첨부 파일: '
+                 + ", ".join(f'<b>{_esc(n)}</b> ({_size_text(len(d))})' for n, d in docs) + '</p>')
     if left:
-        pics += f'<p style="margin:12px 0 0;color:#686D74;font-size:13px">그림 {left}장은 크기 때문에 메일에 싣지 못했습니다. 게시판에서 보세요.</p>'
+        pics += f'<p style="margin:12px 0 0;color:#686D74;font-size:13px">그림과 파일 {left}개는 크기 때문에 메일에 싣지 못했습니다. 게시판에서 보세요.</p>'
     return f"""<html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#ffffff">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr><td align="left" style="padding:8px 0">
 <table role="presentation" width="680" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-family:{FONT};color:#13171C">
@@ -500,9 +541,10 @@ COPY_TAG = "[Hi-TESS 답변]"          # 관리자가 따로 받는 답변 사�
 
 
 def answer_mail(post: dict, dev_name: str, content: str, link: str, images=(), old_status: str = "", new_status: str = "",
-                when: str = "", notes=(), copy_of: str | None = None) -> tuple[str, str, list]:
+                when: str = "", notes=(), copy_of: str | None = None, question_files=()) -> tuple[str, str, list]:
     """개발자 답변이나 상태 변경을 요청한 사람에게 알린다 → (제목, HTML, 첨부).
-    notes = 글에 연결된 업데이트 안내(board.note_links). 있으면 본문 아래 '반영된 업데이트 안내' 칸을 넣는다(2026-12-09)."""
+    notes = 글에 연결된 업데이트 안내(board.note_links). 있으면 본문 아래 '반영된 업데이트 안내' 칸을 넣는다(2026-12-09).
+    답변 아래에 원글(question_html)을 늘 싣는다(2026-12-11) — post 에 content, created_at 이 있어야 한다(board.get 의 행)."""
     title = post.get("title", "")
     author = (post.get("author_name") or "").strip()
     dev = ANSWER_NAME                    # 누가 답했든 Hi-TESS 로(2026-12-03). dev_name 은 부르는 쪽 호환용으로만 받는다
@@ -524,7 +566,8 @@ def answer_mail(post: dict, dev_name: str, content: str, link: str, images=(), o
     picked, left = pick_images(images)
     logo = logo_attachment()
     page = html_page(lead, when_text(when or time.strftime("%Y-%m-%d %H:%M")), title, text or (f"처리 상태를 '{new_status}'(으)로 바꿨습니다." if changed else ""),
-                     link, picked, left, clipped, button="답변 보기", logo_cid=logo[3] if logo else "", extra=notes_html(notes))
+                     link, picked, left, clipped, button="답변 보기", logo_cid=logo[3] if logo else "",
+                     extra=question_html(post, question_files) + notes_html(notes))     # 원글은 답변 바로 아래(2026-12-11), 업데이트 안내는 그 아래
     return subject, page, picked + ([logo] if logo else [])
 
 
@@ -746,10 +789,10 @@ class Mailer:
                     keep = [a for a in attachments if a[3] == LOGO_CID]
                     if len(keep) == len(attachments) or exc.kind not in ("ews", "http"):
                         raise
-                    # 그림 때문에 거절됐을 수 있다(크기 제한 등) → 그림 없이 한 번 더
-                    self.log("WARNING", f"그림을 넣어 못 보냄({exc}), 그림 없이 다시 보냅니다: {subject}")
+                    # 그림이나 첨부 파일 때문에 거절됐을 수 있다(크기 제한 등) → 없이 한 번 더
+                    self.log("WARNING", f"그림, 파일을 넣어 못 보냄({exc}), 빼고 다시 보냅니다: {subject}")
                     note = ('<p style="font-family:Malgun Gothic,sans-serif;font-size:13px;color:#A34A07">'
-                            '붙인 그림을 메일에 싣지 못했습니다. 게시판에서 보세요.</p>')
+                            '붙인 그림과 파일을 메일에 싣지 못했습니다. 게시판에서 보세요.</p>')
                     body = body.replace("</body>", note + "</body>", 1)
                     self._send(self.settings, subject, body, to, keep, **extra)
                 self._mark_ok()
