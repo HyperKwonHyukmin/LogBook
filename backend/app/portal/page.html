@@ -208,15 +208,19 @@ section{position:relative}
 .viewer header button svg{width:18px;height:18px}
 .viewer iframe{flex:1;width:100%;border:0;background:#fff}
 /* ── WorkBench 다운로드가 막힐 때(회사 Chrome, Edge 가 http 의 exe 를 멈춘다) ── */
-.dlhelp-open{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;font:inherit;font-size:13.5px;line-height:1.5;color:var(--brand);
-  text-decoration:underline;text-decoration-color:var(--n-300);text-underline-offset:.25em;cursor:pointer}
-.dlhelp-open:hover{text-decoration-color:currentColor}
+.dlhelp-open{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border:0;border-radius:7px;background:var(--n-0);
+  box-shadow:inset 0 0 0 1px var(--n-300);font:inherit;font-size:14.5px;font-weight:600;color:var(--brand);cursor:pointer;white-space:nowrap;
+  transition:background-color .15s,box-shadow .15s}
+.dlhelp-open:hover{background:var(--brand-subtle);box-shadow:inset 0 0 0 1px var(--brand-ring)}
 .dlhelp-open[hidden]{display:none}
-.dlhelp-open svg{width:16px;height:16px;flex:none}
-.act .dlhelp-open{color:var(--on-navy-muted);text-decoration-color:var(--navy-500)}
-.act .dlhelp-open:hover{color:var(--on-navy)}
-.prog .dlhelp-open{margin-top:8px}
-.dl-desc + .dlhelp-open{display:flex;margin-top:4px;font-size:13px}
+.dlhelp-open svg{width:18px;height:18px;flex:none}
+.act .dlhelp-open{height:50px;padding:0 20px;background:transparent;color:var(--on-navy);font-size:15px;box-shadow:inset 0 0 0 1.5px var(--navy-500)}
+.act .dlhelp-open svg{color:var(--mint)}
+.act .dlhelp-open:hover{background:var(--navy-800);box-shadow:inset 0 0 0 1.5px var(--on-navy-muted)}
+.side.a .act .meta{flex-basis:100%}
+.prog .go + .dlhelp-open{display:flex;width:fit-content;margin-top:10px}
+.dl-desc + .dlhelp-open{display:flex;width:fit-content;height:32px;margin-top:10px;padding:0 12px;gap:6px;font-size:13.5px;background:var(--brand-subtle);box-shadow:inset 0 0 0 1px var(--brand-muted)}
+.dl-desc + .dlhelp-open svg{width:16px;height:16px}
 .dlhelp{width:min(960px,calc(100vw - 48px));max-height:calc(100vh - 48px);max-width:none;padding:0;border:0;border-radius:12px;overflow:hidden;
   color:var(--n-900);background:var(--n-0);box-shadow:0 24px 64px rgb(0 18 40 / .28)}
 .dlhelp::backdrop{background:rgb(0 18 40 / .62)}
@@ -489,8 +493,8 @@ footer a:hover{color:var(--on-navy)}
         <p>구조해석 프로그램을 한 화면에 모은 데스크톱 프로그램. 설치 없이 다운로드해 바로 실행합니다.</p>
         <div class="act">
           <a class="btn btn-inv" href="/download/workbench"><svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>WorkBench 다운로드</a>
+          <button type="button" class="dlhelp-open" data-dlhelp aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17.2h.01"/></svg>다운로드가 막힐 때</button>
           <span class="meta">{{WB_STATUS}}{{WB_VERSION_LINE}}</span>
-          <button type="button" class="dlhelp-open " data-dlhelp aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17.2h.01"/></svg>다운로드가 막힐 때</button>
         </div>
       </div>
       <div class="side b" data-side="b">
@@ -521,8 +525,8 @@ footer a:hover{color:var(--on-navy)}
         <h3>Hi-TESS <b>WorkBench</b></h3>
         <p class="what">모델 만들기부터 Nastran 해석, 결과 확인까지 한 창에서 합니다. 따로 돌리던 평가 프로그램도 같은 화면에 모았습니다.</p>
         <a class="go" href="/download/workbench"><svg class="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>WorkBench 다운로드</a>
+        <button type="button" class="dlhelp-open" data-dlhelp aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17.2h.01"/></svg>다운로드가 막힐 때</button>
         <p class="how">Windows 데스크톱 프로그램. 다운로드한 파일을 그대로 실행합니다.</p>
-        <button type="button" class="dlhelp-open " data-dlhelp aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17.2h.01"/></svg>다운로드가 막힐 때</button>
         {{MATERIALS:WorkBench}}
       </div>
       <div>

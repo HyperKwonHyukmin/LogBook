@@ -5,7 +5,8 @@
 내용은 git 밖 backend/logs/portal/focus.json 에 둔다(LogBook 이 공개 저장소라 과제 내용을 넣지 않는다).
 
 받을 때 아는 키만 골라 담는다(clean). Atlas 쪽 실수로 로컬 경로, 작업 메모, 커밋 목록이 실려 와도 파일과 화면에 남지 않는다.
-연구실 운영 '기술' 탭과 겹치는 칸(담당, 기한, 성숙도)은 두지 않는다. 이 화면은 단계와 경과 글만 맡는다.
+연구실 운영 '기술' 탭과 겹치는 칸(담당, 기한, 성숙도)은 두지 않는다. 이 화면은 현황(지금, 다음 할 일, 걸린 것), 단계, 경과 글만 맡는다.
+현황은 목록에서 과제를 열지 않고도 어디까지 왔는지 알게 하려는 칸이다(2026-12-11 사용자 지적: 단계 막대와 경과 글만으로는 상황이 안 보인다).
 """
 from __future__ import annotations
 
@@ -26,6 +27,8 @@ STEP_MAX = 40                   # 과제 하나의 단계 수
 LOG_MAX = 200                   # 과제 하나의 경과 글 수
 LINE_MAX = 200                  # 이름, 부제, 단계 이름
 TEXT_MAX = 2000                 # 목표, 경과 글, 결과
+NOW_MAX = 600                   # 현황의 '지금' 한 단락
+NOTE_MAX = 8                    # 현황의 다음 할 일, 걸린 것 줄 수(한 줄은 LINE_MAX)
 TASK_ID = re.compile(r"[0-9a-z][0-9a-z-]{0,39}")
 TASK_PATH = re.compile(r"/lab/focus/[0-9a-z][0-9a-z-]{0,39}")   # 과제 하나의 주소(server 와 portal_auth.NEXT_FOCUS 가 같은 모양)
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")       # 날짜는 이 모양만(글자 순서가 날짜 순서와 같아야 최근 경과를 고를 수 있다)
@@ -87,6 +90,17 @@ def _rows(value, limit: int) -> list:
     return value
 
 
+def _notes(value) -> list[str]:
+    """현황의 다음 할 일, 걸린 것: 짧은 줄 목록."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise Reject("bad_type")
+    if len(value) > NOTE_MAX:
+        raise Reject("too_many_rows")
+    return [_text(v, LINE_MAX, True) for v in value]
+
+
 def clean(data) -> dict:
     """발행 묶음에서 아는 키만 골라 담는다. 모양이 틀리거나 한도를 넘으면 Reject(잘라서 받지 않는다: 잘린 글이 조용히 나가지 않게)."""
     if not isinstance(data, dict) or not isinstance(data.get("tasks"), list):
@@ -115,9 +129,14 @@ def clean(data) -> dict:
         done = raw.get("completion")
         if done is not None and not isinstance(done, dict):
             raise Reject("bad_type")
+        now = raw.get("now")
+        if now is not None and not isinstance(now, dict):
+            raise Reject("bad_type")
         tasks.append({
             "id": tid, "title": _text(raw.get("title"), LINE_MAX, True), "subtitle": _text(raw.get("subtitle"), LINE_MAX),
             "status": raw["status"], "started": _date(raw.get("started")), "goal": _text(raw.get("goal"), TEXT_MAX),
+            "now": {"date": _date(now.get("date")), "text": _text(now.get("text"), NOW_MAX, True)} if now else None,
+            "next": _notes(raw.get("next")), "issues": _notes(raw.get("issues")),
             "milestones": steps, "progress": log,
             "completion": {"date": _date(done.get("date")), "result": _text(done.get("result"), TEXT_MAX, True)} if done else None,
         })
@@ -183,6 +202,11 @@ def last_log(task: dict) -> str:
     return max((p["date"] for p in task["progress"]), default="")
 
 
+def current_steps(task: dict) -> list[str]:
+    """지금 하고 있는 단계 이름(상태 '진행')."""
+    return [m["name"] for m in task["milestones"] if m["state"] == "진행"]
+
+
 STYLE = """<style>
 main.focus{max-width:none;padding:0}
 .focus .w{max-width:1120px;margin:0 auto;padding-left:32px;padding-right:32px}
@@ -195,27 +219,48 @@ main.focus{max-width:none;padding:0}
 .f-facts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin-top:14px;font-size:13.5px;color:var(--on-navy-muted)}
 .f-facts b{color:var(--on-navy);font-weight:600}
 .f-body{padding:28px 0 64px}
-.f-list{border:1px solid var(--n-200);border-radius:10px;background:var(--n-0);overflow:hidden}
-.f-row{display:grid;grid-template-columns:minmax(0,1fr) 220px 84px 132px 20px;align-items:center;gap:20px;padding:16px 22px;
-  color:inherit;text-decoration:none;transition:background .15s}
-.f-row+.f-row{border-top:1px solid var(--n-200)}
-.f-row .tx b{display:block;font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.01em;color:var(--n-900)}
-.f-row .tx span{display:block;margin-top:2px;font-size:14px;line-height:1.5;color:var(--n-600)}
-.f-row .ar{display:grid;place-items:center;color:var(--n-500)}
-.f-row .ar svg{width:18px;height:18px;transition:transform .2s ease-out}
-.f-row:hover{background:var(--n-50)}
-.f-row:hover .tx b,.f-row:hover .ar{color:var(--brand)}
-.f-row:hover .ar svg{transform:translateX(3px)}
-.f-row:focus-visible{outline:3px solid var(--brand-ring);outline-offset:-3px}
+.f-list{display:grid;gap:14px}
+.f-card{display:grid;grid-template-columns:minmax(0,1fr) 224px;gap:16px 44px;padding:22px 24px;border:1px solid var(--n-200);border-radius:10px;
+  background:var(--n-0);color:inherit;text-decoration:none;transition:border-color .15s}
+.f-card .hd{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.f-card .hd b{font-size:17px;font-weight:600;line-height:1.4;letter-spacing:-.01em;color:var(--n-900)}
+.f-card .hd span{font-size:14px;line-height:1.5;color:var(--n-600)}
+.f-kv{display:grid;gap:7px;margin:14px 0 0}
+.f-kv>div{display:grid;grid-template-columns:36px minmax(0,1fr);gap:14px;align-items:baseline}
+.f-kv dt{font-size:13px;color:var(--n-500)}
+.f-kv dd{margin:0;max-width:70ch;font-size:14.5px;line-height:1.65;color:var(--n-700)}
+.f-kv dd.nw{font-size:15px;line-height:1.7;color:var(--n-900);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.f-kv dd small{margin-left:6px;font-size:12.5px;color:var(--n-500);white-space:nowrap}
+.f-kv .is dt{color:var(--warn);font-weight:600}
+.f-card .sd{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.f-card .sd .f-steps{width:100%}
+.f-card .ar{margin-top:auto;align-self:flex-end;display:grid;place-items:center;color:var(--n-500)}
+.f-card .ar svg{width:18px;height:18px;transition:transform .2s ease-out}
+.f-card:hover{border-color:var(--brand-ring)}
+.f-card:hover .hd b,.f-card:hover .ar{color:var(--brand)}
+.f-card:hover .ar svg{transform:translateX(3px)}
+.f-card:focus-visible{outline:3px solid var(--brand-ring);outline-offset:2px}
 .f-steps{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--n-600)}
 .f-bar{display:flex;gap:3px;height:8px}
 .f-bar i{flex:1;min-width:3px;border-radius:2px;background:var(--n-200)}
 .f-bar i.d{background:var(--navy-700)}
 .f-bar i.p{background:repeating-linear-gradient(135deg,var(--navy-700) 0 3px,var(--brand-muted) 3px 6px)}
-.f-last{font-size:13px;color:var(--n-500);white-space:nowrap;text-align:right}
+.f-last{font-size:13px;color:var(--n-500);white-space:nowrap}
 .f-empty{padding:28px;border:1px dashed var(--n-300);border-radius:10px;color:var(--n-600);font-size:14.5px;line-height:1.7}
 .f-body h2{font-size:15px;font-weight:600;color:var(--n-800)}
 .f-body h2 small{margin-left:8px;font-size:13px;font-weight:400;color:var(--n-500)}
+.f-now{padding:22px 24px 24px;border:1px solid var(--n-200);border-radius:10px;background:var(--n-0)}
+.f-now>p{margin-top:10px;max-width:76ch;font-size:16.5px;line-height:1.75;color:var(--n-900)}
+.f-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;margin-top:20px;padding-top:18px;border-top:1px solid var(--n-200)}
+.f-two.one{grid-template-columns:minmax(0,1fr)}
+.f-now h2+.f-two{margin-top:12px;padding-top:0;border-top:0}
+.f-two h3{margin:0;font-size:13.5px;font-weight:600;color:var(--n-600)}
+.f-two .is h3{color:var(--warn)}
+.f-two ul{margin:6px 0 0;padding:0;list-style:none}
+.f-two li{position:relative;padding:5px 0 5px 16px;max-width:60ch;font-size:14.5px;line-height:1.6;color:var(--n-800)}
+.f-two li::before{content:"";position:absolute;left:2px;top:15px;width:5px;height:5px;border-radius:50%;background:var(--n-400)}
+.f-two .is li::before{background:var(--warn)}
+.f-now+.f-goal,.f-now+.f-result{margin-top:28px}
 .f-goal p,.f-result p{margin-top:8px;max-width:72ch;font-size:15.5px;line-height:1.75;color:var(--n-800)}
 .f-result{margin-top:24px;padding:16px 18px;border:1px solid #B7DCC3;border-radius:10px;background:var(--ok-subtle)}
 .f-result h2{color:#00652A}
@@ -233,9 +278,10 @@ main.focus{max-width:none;padding:0}
 .f-ms li.p i{border-color:var(--navy-700);background:linear-gradient(90deg,var(--navy-700) 50%,transparent 50%)}
 .f-ms li em{font-style:normal;font-weight:400;font-size:12.5px;color:var(--n-500);white-space:nowrap}
 .f-ms li.p em{color:var(--navy-700);font-weight:600}
-@media (prefers-reduced-motion:reduce){.f-row,.f-row .ar svg{transition:none}.f-row:hover .ar svg{transform:none}}
-@media (max-width:900px){.f-cols{grid-template-columns:minmax(0,1fr);gap:32px}
-  .f-row{grid-template-columns:minmax(0,1fr) 84px 20px}.f-row .f-steps{grid-column:1;grid-row:2}.f-row .f-last{display:none}}
+@media (prefers-reduced-motion:reduce){.f-card,.f-card .ar svg{transition:none}.f-card:hover .ar svg{transform:none}}
+@media (max-width:900px){.f-cols{grid-template-columns:minmax(0,1fr);gap:32px}.f-two{grid-template-columns:minmax(0,1fr);gap:18px}
+  .f-card{grid-template-columns:minmax(0,1fr)}.f-card .sd{flex-direction:row;flex-wrap:wrap;align-items:center;gap:10px 18px}
+  .f-card .sd .f-steps{width:200px}.f-card .ar{display:none}}
 @media (max-width:640px){.focus .w{padding-left:18px;padding-right:18px}.f-log li{grid-template-columns:minmax(0,1fr);gap:2px}}
 </style>"""
 
@@ -257,24 +303,45 @@ def _lines(text: str) -> str:
     return "<br>".join(esc(line) for line in text.split("\n"))
 
 
+def _more(items: list[str]) -> str:
+    """목록 카드의 한 줄: 첫 줄과 나머지 개수."""
+    rest = f"<small>외 {len(items) - 1}건</small>" if len(items) > 1 else ""
+    return f"{esc(items[0])}{rest}"
+
+
 def _list(data: dict | None) -> str:
     stamp = published_date(data)
     seen = f' 갱신 <span class="date">{esc(stamp)}</span>' if stamp else ""
     hero = ('<header class="f-hero"><div class="w"><a href="/lab">연구실 전용</a><h1>중점 과제 경과</h1>'
-            f'<p>여러 단계로 진행하는 중점 과제가 어디까지 왔는지 단계와 경과로 봅니다.{seen}</p></div></header>')
+            f'<p>중점 과제가 지금 어디까지 왔고 다음에 무엇을 하는지 봅니다.{seen}</p></div></header>')
     tasks = sorted(data["tasks"], key=lambda t: ORDER.get(t["status"], 9)) if data else []
     if not tasks:
         return f'{hero}<div class="w f-body"><p class="f-empty">{esc(EMPTY)}</p></div>'
     rows = ""
-    for t in tasks:
+    for t in tasks:                              # 카드 하나로 과제의 지금을 안다: 지금 상황, 하고 있는 단계, 다음 할 일, 걸린 것
         done, total = steps_done(t)
         sub = f"<span>{esc(t['subtitle'])}</span>" if t["subtitle"] else ""
-        steps = f'<span class="f-steps">{_bar(t)}<span>단계 <span class="date">{done}/{total}</span> 끝남</span></span>' if total else "<span></span>"
-        last = last_log(t)
-        recent = f'최근 경과 <span class="date">{esc(last)}</span>' if last else "경과 글 없음"
-        rows += (f'<a class="f-row" href="/lab/focus/{esc(t["id"])}"><span class="tx"><b>{esc(t["title"])}</b>{sub}</span>'
-                 f'{steps}<span>{_badge(t["status"])}</span><span class="f-last">{recent}</span>'
-                 f'<span class="ar">{views.ARROW}</span></a>')
+        now, last = t["now"], last_log(t)
+        kv = ""
+        if now:
+            kv += f'<div><dt>지금</dt><dd class="nw">{_lines(now["text"])}</dd></div>'
+        elif last:                               # 현황을 적지 않은 과제는 가장 최근 경과 글로 대신한다
+            newest = sorted(t["progress"], key=lambda p: p["date"])[-1]   # 같은 날짜가 여럿이면 뒤에 적은 글(Codex 검토)
+            kv += f'<div><dt>최근</dt><dd class="nw">{_lines(newest["text"])}</dd></div>'
+        doing = current_steps(t)
+        if doing:
+            kv += f'<div><dt>단계</dt><dd>{esc(" / ".join(doing))}</dd></div>'
+        if t["next"]:
+            kv += f'<div><dt>다음</dt><dd>{_more(t["next"])}</dd></div>'
+        if t["issues"]:
+            kv += f'<div class="is"><dt>걸림</dt><dd>{_more(t["issues"])}</dd></div>'
+        kv = f'<dl class="f-kv">{kv}</dl>' if kv else ""
+        steps = f'<span class="f-steps">{_bar(t)}<span>단계 <span class="date">{done}/{total}</span> 끝남</span></span>' if total else ""
+        when = (f'현황 <span class="date">{esc(now["date"])}</span>' if now and now["date"]
+                else f'최근 경과 <span class="date">{esc(last)}</span>' if last else "경과 글 없음")
+        rows += (f'<a class="f-card" href="/lab/focus/{esc(t["id"])}"><div class="mn"><div class="hd"><b>{esc(t["title"])}</b>{sub}</div>{kv}</div>'
+                 f'<div class="sd">{_badge(t["status"])}{steps}<span class="f-last">{when}</span>'
+                 f'<span class="ar">{views.ARROW}</span></div></a>')
     return f'{hero}<div class="w f-body"><div class="f-list">{rows}</div></div>'
 
 
@@ -285,6 +352,21 @@ def _detail(task: dict) -> str:
         facts += f'<span>시작 <b class="date">{esc(task["started"])}</b></span>'
     if total:
         facts += f'<span>단계 <b class="date">{done}/{total}</b> 끝남</span>'
+    now, todo, issues = task["now"], task["next"], task["issues"]
+    if now and now["date"]:
+        facts += f'<span>현황 <b class="date">{esc(now["date"])}</b></span>'
+    state = ""
+    if now or todo or issues:                    # 현황: 맨 위에서 지금 상황, 다음 할 일, 걸린 것을 먼저 읽는다
+        as_of = f'<small><span class="date">{esc(now["date"])}</span> 기준</small>' if now and now["date"] else ""
+        para = f'<p>{_lines(now["text"])}</p>' if now else ""
+        cols = ""
+        if todo:
+            cols += "<div><h3>다음 할 일</h3><ul>" + "".join(f"<li>{esc(x)}</li>" for x in todo) + "</ul></div>"
+        if issues:
+            cols += '<div class="is"><h3>걸린 것, 정할 것</h3><ul>' + "".join(f"<li>{esc(x)}</li>" for x in issues) + "</ul></div>"
+        if cols:
+            cols = f'<div class="f-two{"" if todo and issues else " one"}">{cols}</div>'
+        state = f'<section class="f-now"><h2>지금{as_of}</h2>{para}{cols}</section>'
     sub = f"<p>{esc(task['subtitle'])}</p>" if task["subtitle"] else ""
     hero = (f'<header class="f-hero"><div class="w"><a href="/lab/focus">중점 과제 경과</a><h1>{esc(task["title"])}</h1>{sub}'
             f'<div class="f-facts">{facts}</div></div></header>')
@@ -303,7 +385,7 @@ def _detail(task: dict) -> str:
         note = {"끝남": f'<em class="date">{esc(m["done_at"])}</em>' if m["done_at"] else "<em>끝남</em>", "진행": "<em>진행 중</em>"}.get(m["state"], "<em></em>")
         steps += f'<li class="{cls}"><i aria-hidden="true"></i><span>{esc(m["name"])}</span>{note}</li>'
     side = f'<aside class="f-ms"><h2>단계<small>{done}/{total} 끝남</small></h2><ol>{steps}</ol></aside>' if steps else ""
-    return (f'{hero}<div class="w f-body">{goal}{result}<div class="f-cols"><section class="f-log"><h2>경과</h2>{log}</section>'
+    return (f'{hero}<div class="w f-body">{state}{goal}{result}<div class="f-cols"><section class="f-log"><h2>경과</h2>{log}</section>'
             f'{side}</div></div>')
 
 

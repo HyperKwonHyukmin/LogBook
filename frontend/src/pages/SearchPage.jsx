@@ -4,6 +4,7 @@ import { ArrowRight, BellDot, ListChecks, SearchX, SlidersHorizontal, Star, X } 
 import { api } from '../api/client.js';
 import { AuthContext } from '../auth/AuthContext.jsx';
 import BulkClassifyDialog, { bulkDoneText } from '../components/search/BulkClassifyDialog.jsx';
+import GuestGuide from '../components/search/GuestGuide.jsx';
 import FacetPanel, { FacetList, isMonoValue, valueLabel } from '../components/search/FacetPanel.jsx';
 import EntryPreviewPanel from '../components/search/EntryPreviewPanel.jsx';
 import usePreviewWidth, { PreviewResizer } from '../components/search/usePreviewWidth.jsx';
@@ -371,6 +372,8 @@ export default function SearchPage() {
           </div>
         )}
         {newsSettings && <NewsSettingsDialog onClose={() => setNewsSettings(false)} />}
+        {/* 89 — LV1 은 공유 자료만 보여 첫 화면이 거의 비므로, 내 모델 점검과 WorkBench 보내기 길을 알린다 */}
+        {!state.fav && <GuestGuide level={auth?.level} />}
         {sug && !curHulls.includes(sug.hull_no) && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-n-200 bg-n-25 px-5 py-2 text-meta text-n-600">
             <span>검색어의 <span className="font-mono text-n-900">{sug.hull_no}</span> 는 호선 번호로 보입니다{!sug.known && ' (등록 안 된 번호)'}.</span>

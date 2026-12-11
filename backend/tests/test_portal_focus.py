@@ -32,6 +32,8 @@ def _bundle():
          "completion": {"date": "2026-11-30", "result": "현업 배포를 마쳤습니다.", "requester": "비밀"}},
         {"id": "mb-engine", "title": "MB 엔진 <개선>", "subtitle": "CSV 에서 FE 모델까지", "status": "진행", "started": "2026-11-12",
          "goal": "사람 손 없이 해석되는 모델을 만든다.\n안 되는 것은 까닭을 남긴다.",
+         "now": {"date": "2026-12-11", "text": "변환 평균이 97.2점입니다.\n<u>밑줄</u> 아님", "memo": "숨길 것"},
+         "next": ["자동 연결 감점 줄이기", "실제 입력 첫 분류"], "issues": ["표준집 <i>PDF</i> 가 열리지 않음"],
          "milestones": [{"name": "측정 장치", "state": "끝남", "done_at": "2026-11-12", "doneAt": "x"},
                         {"name": "원인별 처방", "state": "진행"}, {"name": "구조 정리", "state": "남음"}],
          "progress": [{"date": "2026-12-04", "text": "회귀 기준선을 다시 잡았습니다."},
@@ -100,12 +102,16 @@ def test_clean_keeps_known_keys_only():
     out = focus_mod.clean(_bundle())
     assert set(out) == {"tasks"}                                              # 발행 시각은 서버가 찍는다(보낸 값은 버림)
     mb = out["tasks"][1]
-    assert set(mb) == {"id", "title", "subtitle", "status", "started", "goal", "milestones", "progress", "completion"}
+    assert set(mb) == {"id", "title", "subtitle", "status", "started", "goal", "now", "next", "issues", "milestones", "progress", "completion"}
+    assert mb["now"] == {"date": "2026-12-11", "text": "변환 평균이 97.2점입니다.\n<u>밑줄</u> 아님"}     # 현황: 아는 칸만
+    assert mb["next"] == ["자동 연결 감점 줄이기", "실제 입력 첫 분류"] and mb["issues"] == ["표준집 <i>PDF</i> 가 열리지 않음"]
+    assert out["tasks"][0]["now"] is None and out["tasks"][0]["next"] == [] and out["tasks"][0]["issues"] == []   # 없으면 빈 값
+    assert focus_mod.current_steps(mb) == ["원인별 처방"]
     assert mb["milestones"][0] == {"name": "측정 장치", "state": "끝남", "done_at": "2026-11-12"}
     assert mb["milestones"][1]["done_at"] == "" and mb["completion"] is None
     assert out["tasks"][0]["completion"] == {"date": "2026-11-30", "result": "현업 배포를 마쳤습니다."}
     text = json.dumps(out, ensure_ascii=False)
-    for leak in ("Coding", "작업 메모", "할 일 세부", "ReviewCatalog", "비밀"):      # 경로, 메모, 할 일, 결정, 요청자는 남지 않는다
+    for leak in ("Coding", "작업 메모", "할 일 세부", "ReviewCatalog", "비밀", "숨길 것"):      # 경로, 메모, 할 일, 결정, 요청자는 남지 않는다
         assert leak not in text
     assert focus_mod.steps_done(mb) == (1, 3) and focus_mod.last_log(mb) == "2026-12-11"
 
@@ -133,6 +139,13 @@ def test_clean_rejects_bad_bundles():
     assert _reason(one(progress=[{"date": "2026-12-11", "text": " "}])) == "missing_text"
     assert _reason(one(progress=[{"date": "2026-12-11", "text": "x"}] * (focus_mod.LOG_MAX + 1))) == "too_many_rows"
     assert _reason(one(completion="끝")) == "bad_type"
+    assert _reason(one(now="지금")) == "bad_type" and _reason(one(now={"date": "2026-12-11", "text": " "})) == "missing_text"
+    assert _reason(one(now={"date": "12-11", "text": "글"})) == "bad_date"
+    assert _reason(one(now={"text": "가" * (focus_mod.NOW_MAX + 1)})) == "text_too_long"
+    assert focus_mod.clean(one(now={"text": "날짜 없는 현황"}))["tasks"][0]["now"] == {"date": "", "text": "날짜 없는 현황"}
+    assert _reason(one(next="할 일")) == "bad_type" and _reason(one(next=[3])) == "bad_type" and _reason(one(issues=[""])) == "missing_text"
+    assert _reason(one(next=["줄"] * (focus_mod.NOTE_MAX + 1))) == "too_many_rows"
+    assert _reason(one(issues=["가" * (focus_mod.LINE_MAX + 1)])) == "text_too_long"
     many = {"tasks": [{"id": f"t{i}", "title": "과제", "status": "구상"} for i in range(focus_mod.TASK_MAX + 1)]}
     assert _reason(many) == "too_many_tasks"
 
@@ -194,11 +207,15 @@ def test_publish_and_pages(focus_server):
     assert f'갱신 <span class="date">{day}</span>' in _get(port, "/lab", "lab-member")[2]
 
     status, _, text = _get(port, "/lab/focus", "lab-member")
-    assert status == 200 and text.count('class="f-row"') == 2
+    assert status == 200 and text.count('class="f-card"') == 2
     assert text.index("MB 엔진 &lt;개선&gt;") < text.index("끝난 과제")          # 진행 과제가 위, 완료가 아래
     assert 'href="/lab/focus/mb-engine"' in text and "CSV 에서 FE 모델까지" in text
     assert '단계 <span class="date">1/3</span> 끝남' in text and '<i class="d"></i><i class="p"></i><i class=""></i>' in text
-    assert '최근 경과 <span class="date">2026-12-11</span>' in text and "경과 글 없음" in text
+    assert '현황 <span class="date">2026-12-11</span>' in text and "경과 글 없음" in text
+    # 카드만 보고 과제의 지금을 안다: 지금 상황, 하고 있는 단계, 다음 할 일(첫 줄과 남은 개수), 걸린 것
+    assert '<dt>지금</dt><dd class="nw">변환 평균이 97.2점입니다.<br>&lt;u&gt;밑줄&lt;/u&gt; 아님</dd>' in text
+    assert "<dt>단계</dt><dd>원인별 처방</dd>" in text and "<dt>다음</dt><dd>자동 연결 감점 줄이기<small>외 1건</small></dd>" in text
+    assert '<div class="is"><dt>걸림</dt><dd>표준집 &lt;i&gt;PDF&lt;/i&gt; 가 열리지 않음</dd></div>' in text and "<u>" not in text
     assert '<a class="sn-a sn-key on" href="/lab">' in text and "<개선>" not in text
 
     status, _, text = _get(port, "/lab/focus/mb-engine", "lab-member")
@@ -209,14 +226,28 @@ def test_publish_and_pages(focus_server):
     assert '<li class="d"><i aria-hidden="true"></i><span>측정 장치</span><em class="date">2026-11-12</em></li>' in text
     assert '<li class="p"><i aria-hidden="true"></i><span>원인별 처방</span><em>진행 중</em></li>' in text
     assert "단계<small>1/3 끝남</small>" in text and "고치" not in text          # 읽기 전용: 고치는 단추가 없다
+    # 과제 화면 맨 위 현황: 지금(기준 날짜), 다음 할 일, 걸린 것. 목표와 경과보다 먼저 읽는다
+    assert '<h2>지금<small><span class="date">2026-12-11</span> 기준</small></h2><p>변환 평균이 97.2점입니다.<br>&lt;u&gt;밑줄&lt;/u&gt; 아님</p>' in text
+    assert "<h3>다음 할 일</h3><ul><li>자동 연결 감점 줄이기</li><li>실제 입력 첫 분류</li></ul>" in text
+    assert '<div class="is"><h3>걸린 것, 정할 것</h3><ul><li>표준집 &lt;i&gt;PDF&lt;/i&gt; 가 열리지 않음</li></ul></div>' in text
+    assert text.index('class="f-now"') < text.index('class="f-goal"') < text.index('class="f-log"')
+    assert '<span>현황 <b class="date">2026-12-11</b></span>' in text
     for leak in ("Coding", "작업 메모", "할 일 세부", "ReviewCatalog"):
         assert leak not in text
 
     text = _get(port, "/lab/focus/done-one", "lab-member")[2]
     assert "현업 배포를 마쳤습니다." in text and '<small class="date">2026-11-30</small>' in text and "아직 적은 경과가 없습니다." in text
+    assert 'class="f-now"' not in text                                        # 현황을 적지 않은 과제는 그 칸이 없다
+    # 현황이 없는 과제의 목록 카드는 가장 최근 경과 글로 대신한다(같은 날짜면 뒤에 적은 글)
+    old = {"tasks": [{"id": "old", "title": "옛 묶음", "status": "진행",
+                      "progress": [{"date": "2026-12-10", "text": "오전: 연결 실패"}, {"date": "2026-12-10", "text": "오후: 연결 복구"},
+                                   {"date": "2026-12-01", "text": "시작"}]}]}
+    assert _publish(port, old)[0] == 200
+    text = _get(port, "/lab/focus", "lab-member")[2]
+    assert '<dt>최근</dt><dd class="nw">오후: 연결 복구</dd>' in text and "<dt>지금</dt>" not in text
     assert _get(port, "/lab/focus/none", "lab-member")[0] == 404
     assert _get(port, "/lab/focus/%3Cscript%3E", "lab-member")[0] == 404
-    assert stats.recent(1)[0][1]["go"]["focus"] == 3                          # 목록 1 + 과제 화면 2(404 는 세지 않는다)
+    assert stats.recent(1)[0][1]["go"]["focus"] == 4                          # 목록 2 + 과제 화면 2(404 는 세지 않는다)
 
 
 def test_publish_replaces_whole_file(focus_server):
@@ -235,7 +266,7 @@ def test_publish_replaces_whole_file(focus_server):
     # 다시 발행하면 빠진 과제는 화면에서도 사라진다(통째로 바꾸기)
     assert _publish(port, {"tasks": [{"id": "only", "title": "하나만", "status": "구상"}]})[1]["tasks"] == 1
     text = _get(port, "/lab/focus", "lab-member")[2]
-    assert "하나만" in text and "끝난 과제" not in text and text.count('class="f-row"') == 1
+    assert "하나만" in text and "끝난 과제" not in text and text.count('class="f-card"') == 1
     assert _get(port, "/lab/focus/mb-engine", "lab-member")[0] == 404
     assert not target.with_name("focus.json.tmp").exists()
 
