@@ -1813,3 +1813,18 @@ def test_board_layout_mine_tab_status_default_and_notes_below(member_server, tmp
     assert _post(port, "/board/1/notes", {"note": "lb:2026-12-04-search"}, "admin")[0] == 302
     other = _lab(port, "/board/1", "lee")[2]
     assert other.index('class="turns"') < other.index('id="notes"')              # 반영 안내는 대화 아래
+
+
+def test_config_reloads_within_same_clock_tick(tmp_path):
+    """같은 시각 눈금 안에 portal.json 을 다시 쓰면 고친 시각이 같다(2026-12-11 영상 시험이 한 번 실패한 까닭). 크기도 같이 본다."""
+    import os
+
+    cfg_file = tmp_path / "portal.json"
+    cfg_file.write_text(json.dumps({"lab": {"departments": ["구조시스템연구실"]}}), encoding="utf-8")
+    cfg = portal.Config(cfg_file)
+    assert cfg.get().lab["departments"] == ("구조시스템연구실",)
+    st = cfg_file.stat()
+    cfg_file.write_text(json.dumps({"lab": {"departments": ["구조시스템연구실", "선체설계부"]}}), encoding="utf-8")
+    os.utime(cfg_file, ns=(st.st_atime_ns, st.st_mtime_ns))                 # 고친 시각을 앞 판과 똑같이 맞춘다
+    assert cfg_file.stat().st_mtime_ns == st.st_mtime_ns
+    assert cfg.get().lab["departments"] == ("구조시스템연구실", "선체설계부")

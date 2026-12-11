@@ -39,6 +39,8 @@ NEXTS = ("/lab", "/lab/council", "/lab/ops", "/lab/strategy", "/board", "/board/
 NEXT_CASES = re.compile(r"/cases(/[0-9a-z][0-9a-z-]{0,39})?")
 # Hi-TESS 일정(계획 86)의 관리자 화면(등록, 고치기). 보기는 누구나라 확인을 거치지 않는다
 NEXT_EVENTS = re.compile(r"/events/(new|\d{1,9}/edit)")
+# 중점 과제 경과(계획 90)는 과제마다 주소가 있다(/lab/focus, /lab/focus/<과제 id>). 받은 과제 주소로 돌아오게 모양으로 받는다
+NEXT_FOCUS = re.compile(r"/lab/focus(/[0-9a-z][0-9a-z-]{0,39})?")
 _KEY = secrets.token_bytes(32)
 
 page_router = APIRouter(tags=["portal"])                 # /portal/login — SPA(mount_spa)보다 먼저 등록한다
@@ -105,7 +107,7 @@ def windows_identity(request: Request) -> tuple[str, str]:
 def portal_login(request: Request, next: str | None = Query(default=None, max_length=64),
                  db: Session = Depends(get_db), storage: StoragePaths = Depends(get_storage)):
     base = portal_base(request)
-    target = next if next and (next in NEXTS or NEXT_CASES.fullmatch(next) or NEXT_EVENTS.fullmatch(next)) else "/lab"
+    target = next if next and (next in NEXTS or NEXT_CASES.fullmatch(next) or NEXT_EVENTS.fullmatch(next) or NEXT_FOCUS.fullmatch(next)) else "/lab"
     try:
         employee_id, out_token = windows_identity(request)
         try:

@@ -33,6 +33,11 @@ def test_login_sets_cookie_and_returns_to_portal(client, make_user, monkeypatch)
     # 메인 페이지 밖으로는 보내지 않는다
     r = client.get("/portal/login?next=//evil.example", headers={"Host": "evil.example"}, follow_redirects=False)
     assert r.headers["location"] == "http://hitess.hd.com/lab?login=ok"
+    # 중점 과제(계획 90)는 받은 과제 주소로 돌아간다. 모양이 틀리면 /lab
+    r = client.get("/portal/login?next=/lab/focus/mb-engine", headers={"Host": "hitess.hd.com:9095"}, follow_redirects=False)
+    assert r.headers["location"] == "http://hitess.hd.com/lab/focus/mb-engine?login=ok"
+    r = client.get("/portal/login?next=/lab/focus/..%2Fx", headers={"Host": "hitess.hd.com:9095"}, follow_redirects=False)
+    assert r.headers["location"] == "http://hitess.hd.com/lab?login=ok"
 
 
 def test_login_failure_goes_back_with_reason(client, monkeypatch):

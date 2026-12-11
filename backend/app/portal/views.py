@@ -1262,6 +1262,7 @@ LAB_ICON = {
     "cases": '<rect x="3" y="5" width="18" height="14" rx="2"/><path class="mf" d="M10.2 9.2v5.6l4.8-2.8z"/>',
     "insights": '<path d="M5 20v-7M10 20V6M15 20v-10"/><path class="m" d="M20 20v-5"/>',
     "videos": '<rect x="3" y="7.5" width="14" height="12" rx="2"/><path d="M7 4.5h11a3 3 0 0 1 3 3v8"/><path class="mf" d="M8.5 10.6v5.8l4.8-2.9z"/>',
+    "focus": '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.6"/><circle class="mf" cx="12" cy="12" r="1.7"/>',   # 계획 90
     "notes": '<path d="M6 3.5h9l4 4v13H6z"/><path d="M9 11h7M9 14.5h7"/><path class="m" d="M9 18h4"/>',   # 계획 88
 }
 
@@ -1326,13 +1327,17 @@ def _row(key: str, href: str, title: str, desc: str, status: str = "", big: bool
     return f'<a class="{cls}" href="{href}">{inner}<span class="ar">{ARROW}</span></a>'
 
 
-def lab_page(user: dict, font: str = "", council: bool = False, strategy_date: str = "", videos: str = "") -> bytes:
+def lab_page(user: dict, font: str = "", council: bool = False, strategy_date: str = "", videos: str = "",
+             focus_date: str | None = "") -> bytes:
     """연구실 전용 첫 화면(2026-12-08 재설계, 사용자 결정): 한 줄 머리 + 목록 행. 이름은 연구실 운영 앱 위쪽 바, ADMIN_MENU 와 같다.
     누구로 확인했는지는 위쪽 바의 이름과 소속이 보이므로 여기서 다시 말하지 않는다."""
     strat = f'갱신 <span class="date">{esc(strategy_date)}</span>' if strategy_date else "아직 서버에 없음"
+    # 중점 과제(90): 갱신 날짜, 발행 전이면 '아직 서버에 없음', 파일을 못 읽으면(None) '읽을 수 없음'
+    focus = (f'갱신 <span class="date">{esc(focus_date)}</span>' if focus_date else "읽을 수 없음" if focus_date is None else "아직 서버에 없음")
     rows = (_row("ops", "/lab/ops", "연구실 운영", "Teams 주간업무보고로 연구원 현황, 회의와 보고, 현업과 기술 과제를 봅니다.",
                  "Teams 주간업무보고", big=True)
             + _row("strategy", "/lab/strategy", "Hi-TESS 전략 지도", "철학부터 2030년의 모습까지 다섯 장으로 봅니다.", strat)
+            + _row("focus", "/lab/focus", "중점 과제 경과", "여러 단계로 진행하는 중점 과제가 어디까지 왔는지 단계와 경과로 봅니다.", focus)   # 90
             + _row("videos", "/lab/videos", "Hi-TESS 영상", "WorkBench 의 Hi-TESS Story 영상을 브라우저에서 바로 봅니다.", esc(videos))   # 87
             + _row("council", "/lab/council", "협의체 과제 관리", "부서별 자동화 수요 과제와 진행 기록을 과제, 보드, 타임라인으로 봅니다.",
                    f"{LOCK}WorkBench 관리자", new_tab=True,

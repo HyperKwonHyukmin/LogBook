@@ -33,6 +33,7 @@ from . import board as board_mod
 from . import board_api
 from . import cases as cases_mod
 from . import events as events_mod
+from . import focus as focus_mod
 from . import insights as insights_mod
 from . import lb_updates
 from . import manual_notes
@@ -108,7 +109,7 @@ class Config:
 
     def __init__(self, path: Path = CONFIG_FILE):
         self.path = path
-        self._mtime: float | None = None
+        self._mtime: tuple[int, int] | None = None   # (고친 시각 ns, 크기)
         self._lock = threading.Lock()
         self.redirects: dict[str, dict] = {}
         self.legacy: dict[str, dict] = {}         # 예전 호스트 이름 → 통째로 넘길 곳(logbook.hd.com → 9095)
@@ -127,7 +128,8 @@ class Config:
 
     def get(self) -> "Config":
         try:
-            mtime = self.path.stat().st_mtime
+            st = self.path.stat()
+            mtime = (st.st_mtime_ns, st.st_size)   # 크기도 같이 본다: 같은 시각 눈금 안에 다시 쓰면 고친 시각이 같다(2026-12-11)
         except OSError:
             return self
         with self._lock:
@@ -290,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/docs/"):
             return self._doc(path[len("/docs/"):], send_body)
         if path in ("/lab", "/lab/", "/lab/council", "/lab/ops", "/lab/ops/", "/lab/strategy", "/lab/strategy/view", "/lab/logout", "/council",
-                    "/lab/videos") or re.fullmatch(r"/lab/videos/file/[0-9a-f]{12}", path):   # 영상(계획 87)
+                    "/lab/videos", "/lab/focus") or re.fullmatch(r"/lab/videos/file/[0-9a-f]{12}", path) or focus_mod.TASK_PATH.fullmatch(path):   # 영상(계획 87), 중점 과제(계획 90)
             return self._lab(path.rstrip("/") or "/lab", query, send_body)
         if path in ("/api/board/posts", "/api/board/notes") or re.fullmatch(r"/api/board/posts/\d+", path):   # 답변 초안 API(계획 85, 토큰)
             return self._board_api_get(path, query, send_body)
@@ -841,6 +843,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._count(go="videos")
             current = (parse_qs(query).get("v") or [""])[0]
             return self._page(HTTPStatus.OK, videos_mod.render(videos_mod.load(folder), current, self.page.font, user), send_body)
+        if path == "/lab/focus" or path.startswith("/lab/focus/"):   # 90 — 중점 과제 경과(연구실 전원). Atlas 가 발행한 git 밖 파일을 읽기만 한다
+            try:
+                data = focus_mod.load(focus_path(lab))
+            except focus_mod.Broken:                # 파일은 있는데 못 읽음: '아직 없음'이나 404 로 보이지 않게 장애로 알린다
+                return self._page(HTTPStatus.SERVICE_UNAVAILABLE, views.message("중점 과제 경과", focus_mod.BROKEN, user, self.page.font), send_body)
+            current = path[len("/lab/focus/"):]     # 과제 하나는 /lab/focus/<id>(확인하러 갔다가 그 과제로 돌아온다)
+            if current and focus_mod.find(data, current) is None:
+                return self._not_found(send_body)
+            if send_body:
+                self._count(go="focus")
+            return self._page(HTTPStatus.OK, focus_mod.render(data, current, self.page.font, user), send_body)
         if path == "/lab/council":
             if not admin:
                 return self._page(HTTPStatus.FORBIDDEN, views.message(
@@ -857,7 +870,11 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             strategy_date = ""
         videos = videos_mod.summary(videos_mod.load(Path(lab["videos_dir"])) if lab["videos_dir"] else None)
-        return self._page(HTTPStatus.OK, views.lab_page(user, self.page.font, council=admin, strategy_date=strategy_date,
+        try:
+            focus_date = focus_mod.published_date(focus_mod.load(focus_path(lab)))
+        except focus_mod.Broken:                    # 첫 화면은 그대로 열고 행의 상태 칸에만 알린다
+            focus_date = None
+        return self._page(HTTPStatus.OK, views.lab_page(user, self.page.font, council=admin, strategy_date=strategy_date, focus_date=focus_date,
                                                         videos=videos), send_body)
 
     # ── 사용자 게시판 ──────────────────────────────────────────────
@@ -928,6 +945,38 @@ class Handler(BaseHTTPRequestHandler):
             self._api_json(HTTPStatus.UNAUTHORIZED, {"error": "token_invalid"}, send_body)
             return False
         return True
+
+    def _focus_publish(self, length: int):
+        """중점 과제 발행(계획 90): Atlas 가 보낸 묶음으로 발행본을 통째로 갈아 끼운다. 토큰은 답변 초안 API 와 같다(같은 개발자의 손).
+        본문을 읽기 전에 토큰부터 본다. 토큰이 맞으면 한도를 넘는 본문도 읽고 버린 뒤 답한다(안 읽고 닫으면 Windows 가 연결을 끊는다)."""
+        token = board_api.load_token()
+        if not token or not board_api.authorized(self.headers.get("Authorization"), token):
+            if 0 < length <= 64 * 1024:
+                self.rfile.read(length)
+            if not token:
+                return self._api_json(HTTPStatus.NOT_FOUND, {"error": "api_off"})
+            return self._api_json(HTTPStatus.UNAUTHORIZED, {"error": "token_invalid"})
+        if length < 0 or length > focus_mod.BODY_MAX:
+            left = length if 0 < length <= FOCUS_DRAIN_MAX else 0
+            while left > 0:
+                chunk = self.rfile.read(min(65536, left))
+                if not chunk:
+                    break
+                left -= len(chunk)
+            return self._api_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "too_large", "max": focus_mod.BODY_MAX})
+        body = self.rfile.read(length) if length else b""
+        try:
+            cleaned = focus_mod.clean(json.loads(body.decode("utf-8")))
+        except focus_mod.Reject as exc:
+            return self._api_json(HTTPStatus.BAD_REQUEST, {"error": str(exc.args[0])})
+        except (ValueError, RecursionError):         # JSON 이 아니거나 UTF-8 이 아님, 너무 깊게 겹친 JSON(Codex 검토)
+            return self._api_json(HTTPStatus.BAD_REQUEST, {"error": "bad_json"})
+        try:
+            saved = focus_mod.save(focus_path(self.config.get().lab), cleaned, time.strftime("%Y-%m-%dT%H:%M:%S"))
+        except OSError as exc:
+            print(f"WARNING: 중점 과제 발행본을 쓰지 못했습니다({type(exc).__name__}: {exc})", flush=True)
+            return self._api_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "save_failed"})
+        return self._api_json(HTTPStatus.OK, {"tasks": len(saved["tasks"]), "published_at": saved["published_at"]})
 
     def _api_json(self, status, data: dict, send_body: bool = True):
         return self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", send_body, "no-store")
@@ -1410,6 +1459,8 @@ class Handler(BaseHTTPRequestHandler):
             if 0 < length <= 64 * 1024:   # 작은 본문은 읽고 버린 뒤 답한다(안 읽고 닫으면 Windows 가 연결을 끊어 응답을 못 받음)
                 self.rfile.read(length)
             return self._send(HTTPStatus.FORBIDDEN, b"forbidden", "text/plain; charset=utf-8", True, "no-store")
+        if path == "/api/lab/focus":               # 중점 과제 발행(계획 90, 토큰). 본문 한도가 달라 아래 검사보다 먼저 받는다
+            return self._focus_publish(length)
         board_form = path == "/board/new" or re.fullmatch(r"/board/\d+/(answer|reply)", path) is not None
         event_form = path == "/events/new" or re.fullmatch(r"/events/\d+/(edit|files)", path) is not None   # 자료와 긴 내용 정리(계획 86)
         if path.startswith("/events/"):
@@ -1940,7 +1991,8 @@ STATS_DOORS = (
                  ("history", "개발 연대기", "넘긴 횟수"))),
     ("소통", (("board", "사용자 게시판", "목록을 연 횟수"), ("events", "일정", "목록을 연 횟수"))),
     ("연구실", (("lab", "연구실 전용", "화면을 연 횟수"), ("labops", "연구실 운영", "넘긴 횟수"),
-                  ("strategy", "전략 지도", "화면을 연 횟수"), ("videos", "Hi-TESS 영상", "화면을 연 횟수"),
+                  ("strategy", "전략 지도", "화면을 연 횟수"), ("focus", "중점 과제 경과", "화면을 연 횟수"),
+                  ("videos", "Hi-TESS 영상", "화면을 연 횟수"),
                   ("council", "협의체", "넘긴 횟수"))),
     ("자료", (("docs", "관련 자료", "자료를 연 횟수"), ("cases", "문제 해결 사례", "화면을 연 횟수"))),
 )
@@ -1954,6 +2006,14 @@ LEGACY_CLEAR_DAYS = 14             # 예전 주소(logbook.hd.com)가 이만큼 
 FRAMED_STRATEGY_CSS = b"<style>.bar .logo img,.bar .logo b{display:none}</style>"
 STREAM_MIN = 8 * 1024 * 1024       # 이보다 큰 그림, 영상, 자료는 통째로 읽지 않고 구간만 읽어 보낸다(_send_media)
 STRATEGY_FILE = REPO_ROOT / "backend" / "logs" / "portal" / "strategy-map.html"   # git 밖(.gitignore 의 backend/logs/)
+# 중점 과제 발행본(계획 90). Atlas 가 /api/lab/focus 로 보낸 묶음. git 밖: 공개 저장소에 과제 내용을 넣지 않는다. portal.json lab.focus_file 로 바꿀 수 있다
+FOCUS_FILE = REPO_ROOT / "backend" / "logs" / "portal" / "focus.json"
+FOCUS_DRAIN_MAX = 4 * 1024 * 1024   # 한도를 넘은 발행 본문도 이만큼까지는 읽고 버린 뒤 413 으로 답한다
+
+
+def focus_path(lab: dict) -> Path:
+    return Path(lab["focus_file"]) if lab.get("focus_file") else FOCUS_FILE
+
 NAV_CACHE_SEC = 30.0               # 누구나 여는 화면의 메뉴용 신원 기억(초). LogBook 이 느려도 메인 페이지가 늦지 않게
 NAV_TIMEOUT = 1.0                  # 그때 LogBook 에 묻는 시간 한도(초). 넘으면 메뉴만 접힌 채로 보인다
 LAB_COOKIE = "hitess_portal"       # LogBook routers/portal_auth.py 가 남기는 쿠키(포트를 가리지 않아 80번도 받는다)
@@ -1999,6 +2059,7 @@ def parse_lab(raw) -> dict:
         if isinstance(ops_port, int) and 0 < ops_port < 65536 and ops_path and re.fullmatch(r"[A-Za-z0-9._~/-]*", ops_path) else None,
         "strategy_file": str(lab.get("strategy_file") or "").strip(),   # 비면 STRATEGY_FILE
         "videos_dir": str(lab.get("videos_dir") or "").strip(),         # 87 — WorkBench 백엔드 Videos/(145 같은 PC). 비면 영상 화면이 안내만
+        "focus_file": str(lab.get("focus_file") or "").strip(),         # 90 — 중점 과제 발행본. 비면 FOCUS_FILE
     }
     for key in ("whoami_url", "council_url"):
         if not re.fullmatch(r"https?://[^\s\"'<>]+", out[key]):
