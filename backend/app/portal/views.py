@@ -199,6 +199,23 @@ input::placeholder,textarea::placeholder{color:var(--n-500)}
 .composer h2{font-size:15px}
 .state{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--n-700)}
 .state select{height:34px;padding:0 10px;font-size:14px}
+/* 처리 상태 단추(2026-12-11): 상태 알약과 같은 색. 고른 것만 색을 채운다 */
+.state-pick{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.sp-label{margin-right:6px;font-size:13px;font-weight:600;color:var(--n-700)}
+.sp{position:relative;cursor:pointer}
+.sp input{position:absolute;width:1px;height:1px;opacity:0}
+.sp span{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--n-250);border-radius:16px;background:var(--n-0);font-size:13.5px;font-weight:500;color:var(--n-700)}
+.sp span i{width:7px;height:7px;border-radius:50%;background:var(--n-400)}
+.sp small{font-size:11px;font-weight:500;color:var(--n-500)}
+.sp:hover span{border-color:var(--n-400)}
+.sp input:focus-visible + span{outline:2px solid var(--brand-ring);outline-offset:2px}
+.sp input:checked + span{font-weight:600;border-color:currentColor}
+.sp input:checked + span small{color:inherit}
+.sp.s0 i{background:#2E507F} .sp.s0 input:checked + span{background:var(--brand-subtle);color:#2E507F}
+.sp.s1 i{background:var(--warn)} .sp.s1 input:checked + span{background:var(--warn-subtle);color:var(--warn)}
+.sp.s2 i{background:var(--navy-900)} .sp.s2 input:checked + span{background:var(--brand-muted);color:var(--navy-900)}
+.sp.s3 i{background:var(--ok)} .sp.s3 input:checked + span{background:var(--ok-subtle);color:var(--ok)}
+.sp.s4 i{background:var(--n-500)} .sp.s4 input:checked + span{border-style:dashed;color:var(--n-700)}
 .composer textarea{min-height:180px}
 .c-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .c-foot .hint{flex:1 1 100%;order:-1}
@@ -825,6 +842,18 @@ document.querySelectorAll('textarea[data-submit]').forEach(function (ta) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); ta.form.requestSubmit(); }
   });
 });
+// 내용과 붙인 파일이 없고 다른 상태를 골랐으면 등록 단추를 '상태만 바꾸기'로(2026-12-11).
+// 파일만 붙여도 답변이 생기고 메일이 가므로 붙인 목록(.thumbs)이 바뀔 때도 다시 맞춘다(Codex 지적)
+document.querySelectorAll('.state-pick').forEach(function (g) {
+  var f = g.closest('form'), ta = f.querySelector('textarea'), b = f.querySelector('button[type=submit]'), list = f.querySelector('.thumbs');
+  function sync() {
+    var on = f.querySelector('input[name=status]:checked'), files = list ? list.children.length : 0;
+    b.textContent = (!ta.value.trim() && !files && on && on.value !== g.dataset.now) ? '상태만 바꾸기' : b.dataset.label;
+  }
+  g.addEventListener('change', sync); ta.addEventListener('input', sync);
+  if (list && window.MutationObserver) new MutationObserver(sync).observe(list, { childList: true });
+  sync();
+});
 document.querySelectorAll('form[data-once]').forEach(function (f) {
   f.addEventListener('submit', function () { var b = f.querySelector('button[type=submit]'); if (b) { b.disabled = true; b.textContent = '보내는 중'; } });
 });
@@ -1038,23 +1067,28 @@ def board_post(post: dict, user: dict, font: str = "", note: str = "", replies: 
             pick = board_mod.STATUSES[1] if post["status"] == board_mod.STATUSES[0] else post["status"]
             if status_pick in board_mod.STATUSES:   # 저장 오류 뒤에는 처음 고른 상태를 지킨다(Codex 지적: 기본값으로 바뀌어 다시 내면 상태가 바뀌었다)
                 pick = status_pick
-            options = "".join(f'<option value="{esc(s)}"{" selected" if s == pick else ""}>{esc(s)}'
-                              f'{" (지금)" if s == post["status"] else ""}</option>' for s in board_mod.STATUSES)
-            extra = f'<label class="state">처리 상태<select name="status">{options}</select></label>'
+            # 처리 상태는 누르는 단추(2026-12-11 사용자 요청: 드롭다운은 완료로 바꾸는 곳인지 몰랐다). 라디오라 키보드 화살표로도 고른다
+            options = "".join(f'<label class="sp {STATUS_CLASS.get(s, "")}"><input type="radio" name="status" value="{esc(s)}"{" checked" if s == pick else ""}>'
+                              f'<span><i aria-hidden="true"></i>{esc(s)}{"<small>지금</small>" if s == post["status"] else ""}</span></label>'
+                              for s in board_mod.STATUSES)
+            extra = ""
+            state_row = (f'<div class="state-pick" role="radiogroup" aria-labelledby="state-label" data-now="{esc(post["status"])}">'
+                         f'<span class="sp-label" id="state-label">처리 상태</span>{options}</div>')
             heading, button, ph = f"{board_mod.ANSWER_NAME} 이름으로 답변", "답변 등록", "확인한 내용, 처리 계획, 고친 판 번호를 적어 주세요."
-            hint = "캡처는 Ctrl+V 로, PDF와 CSV 는 끌어다 놓거나 단추로 붙입니다. 처리 상태만 바꿀 때는 내용을 비우고 등록하세요(메일은 가지 않습니다)."
+            hint = "캡처는 Ctrl+V 로, PDF와 CSV 는 끌어다 놓거나 단추로 붙입니다. 상태만 바꿀 때는 상태를 누르고 내용 없이 [상태만 바꾸기]를 누르세요(메일은 가지 않습니다)."
         else:
+            state_row = ""
             extra, heading, button, ph = "", "덧붙이기", "덧붙이기", "더 알게 된 점이나 아직 안 되는 점을 적어 주세요."
             hint = "캡처는 Ctrl+V 로, PDF와 CSV 는 끌어다 놓거나 단추로 붙입니다."
         composer = draft_box + (f'<form class="composer" method="post" action="/board/{post["id"]}/reply" enctype="multipart/form-data" data-once data-pics>{err}'
-                    f'<div class="c-head"><h2 id="composer-title">{heading}</h2>{extra}</div>'
+                    f'<div class="c-head"><h2 id="composer-title">{heading}</h2>{extra}</div>{state_row}'
                     f'<label class="sr" for="reply-body">{heading} 내용</label>'
                     f'<textarea id="reply-body" name="content" maxlength="{board_mod.ANSWER_MAX}" placeholder="{esc(ph)}" data-submit{focus}'
                     f'{" aria-describedby=composer-error" if error else ""}>{esc(draft)}</textarea>'
                     f'{PICK_LIST}{_cc_field(cc or [], mine) if is_dev else ""}{draft_at}'
                     f'<div class="c-foot">{_pick_button("reply-images")}<span class="hint">{hint}</span>'
                     f'<span class="keys" aria-hidden="true"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span>'
-                    f'<button class="btn" type="submit">{button}</button></div></form>')
+                    f'<button class="btn" type="submit" data-label="{esc(button)}">{button}</button></div></form>')
     else:
         composer = f'<p class="readonly">답변은 {esc(board_mod.ANSWER_NAME)}와 이 요청을 쓴 사람만 남길 수 있습니다. 같은 문제를 겪었다면 오른쪽 [저도 같은 문제예요]를 눌러 주세요.</p>'
     remove = ""

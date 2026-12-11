@@ -1332,8 +1332,8 @@ def test_board_side_status_change(member_server):
     port, store, _ = member_server
     assert _post(port, "/board/new", {"target": "WorkBench", "title": "t", "content": "c"}, "kim")[0] == 302
     _, _, page = _lab(port, "/board/1", "admin")
-    assert 'id="side-status"' not in page and 'name="only_status"' not in page and page.count('name="status"') == 1
-    assert "처리 상태<select" in page
+    assert 'id="side-status"' not in page and 'name="only_status"' not in page and page.count('class="state-pick"') == 1
+    assert page.count('type="radio" name="status"') == 5 and "<small>지금</small>" in page   # 상태는 누르는 단추(2026-12-11)
     assert _post(port, "/board/1/reply", {"content": "", "status": "진행 중"}, "admin")[0] == 302 and store.get(1)["status"] == "진행 중"
     assert _post(port, "/board/1/reply", {"only_status": "1", "status": "검토 중"}, "admin")[0] == 302 and store.get(1)["status"] == "검토 중"
     assert _post(port, "/board/1/reply", {"only_status": "1", "status": "완료"}, "admin")[0] == 302 and store.get(1)["status"] == "완료"
@@ -1801,7 +1801,7 @@ def test_board_layout_mine_tab_status_default_and_notes_below(member_server, tmp
     assert 'class="mytab"' not in admin and 'name="mine"' in admin              # 관리자는 체크박스 그대로
     assert admin.index('class="reqs"') < admin.index('href="/stats"')            # 접속 통계는 목록 아래
     post = _lab(port, "/board/1", "admin")[2]
-    assert 'value="검토 중" selected' in post                                     # 접수 글은 '검토 중'을 미리 고른다
+    assert 'value="검토 중" checked' in post                                     # 접수 글은 '검토 중'을 미리 고른다
     assert "위\n\n아래" in post                                                 # 연속 빈 줄은 화면에서 하나로
     import time
     t0 = time.perf_counter()
@@ -1809,7 +1809,7 @@ def test_board_layout_mine_tab_status_default_and_notes_below(member_server, tmp
     assert portal.views._squeeze_blank_lines("a\r\n \n\t\n\nb\n\nc") == "a\n \nb\n\nc"
     assert time.perf_counter() - t0 < 0.5
     status, _, again = _post(port, "/board/1/reply", {"content": "답", "status": "접수", "cc": "bad@x"}, "admin")
-    assert status == 400 and 'value="접수" selected' in again                   # 저장 오류 뒤에는 고른 상태 그대로
+    assert status == 400 and 'value="접수" checked' in again                   # 저장 오류 뒤에는 고른 상태 그대로
     assert _post(port, "/board/1/notes", {"note": "lb:2026-12-04-search"}, "admin")[0] == 302
     other = _lab(port, "/board/1", "lee")[2]
     assert other.index('class="turns"') < other.index('id="notes"')              # 반영 안내는 대화 아래
